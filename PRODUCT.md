@@ -14,7 +14,7 @@ People who run their own station. Each person installs Diphy Labs on their own c
 
 Diphy Labs is a bench of RF tools that share a set of radios, one record of what was heard, and one look. Today the tools are:
 
-- **Observatory:** sweeps 500 kHz–2 GHz, detects and identifies signals, and stores them.
+- **Observatory:** sweeps the spectrum as far as the radios reach (up to 6 GHz on a HackRF), detects and identifies signals, and stores them.
 - **Aircraft:** ADS-B and Mode S decoding, with a live map and flight history.
 - **Vessels:** AIS ship positions on a live map, with every passage kept.
 - **Sensors:** weather stations, tyre sensors, meters and remotes (rtl_433, over SoapySDR on any radio), with their readings kept.

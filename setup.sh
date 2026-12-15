@@ -513,10 +513,8 @@ pull_image() {
 	docker pull --quiet --platform "$platform" "$1" >/dev/null 2>"$TMP/pull.err" && return
 	case $(cat "$TMP/pull.err") in
 	*denied* | *unauthorized* | *authentication*)
-		die "ghcr.io refused $1: its images need a GitHub login with read:packages. Log in with
-  gh auth refresh -s read:packages
-  gh auth token | docker login ghcr.io -u YOUR_GITHUB_NAME --password-stdin
-then run this again, or run it with --images build." ;;
+		die "ghcr.io refused $1: no release has published it yet, or Docker has an old
+ghcr.io login (docker logout ghcr.io clears it). Run this again, or run it with --images build." ;;
 	esac
 	die "Could not download $1: $(tail -n 1 "$TMP/pull.err")"
 }

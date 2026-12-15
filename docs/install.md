@@ -12,12 +12,7 @@ It needs only Docker with the Compose plugin. It checks the computer, finds the 
 ./setup.sh --mode linux --location JO22hh --yes
 ```
 
-The images come from GitHub's registry by default: each release publishes every one but Relay to `ghcr.io/diphylabs/diphy/<service>` (amd64), which takes a few minutes in place of ten or more for a build. On Apple Silicon the Receiver comes as its own arm64 image (`receiver:latest-arm64`). Only Relay, a Linux trial that is off unless chosen, is still built here. The packages are private, so Docker needs a GitHub login that can read them first:
-
-```bash
-gh auth refresh -s read:packages
-gh auth token | docker login ghcr.io -u YOUR_GITHUB_NAME --password-stdin
-```
+The images come from GitHub's registry by default: each release publishes every one but Relay to `ghcr.io/diphylabs/diphy/<service>` (amd64), which takes a few minutes in place of ten or more for a build. On Apple Silicon the Receiver comes as its own arm64 image (`receiver:latest-arm64`). Only Relay, a Linux trial that is off unless chosen, is still built here. The packages are public, so no login is needed.
 
 `--images build` (or the "build" answer) builds every image from this folder instead, for changing the code. The answer is kept in `.env` as `DIPHY_IMAGES`, so later `docker compose pull --ignore-pull-failures && docker compose up -d` updates a station to the latest release (the flag passes over the images built here, which no registry has; `./setup.sh --yes` does the same and rebuilds those).
 

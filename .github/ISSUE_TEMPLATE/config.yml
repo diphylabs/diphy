@@ -6,7 +6,6 @@ contact_links:
   - name: Documentation
     url: https://github.com/diphylabs/diphy/tree/main/docs
     about: Setup, configuration and how each tool works. The Handbook inside the app (/handbook/) explains every band.
-  # TODO(maintainers): add the Discord invite once it is public:
-  # - name: Questions and chat (Discord)
-  #   url: https://discord.gg/…
-  #   about: Ask how to set up a station or a tool, or show what you heard.
+  - name: Questions and chat (Discord)
+    url: https://discord.gg/Tjb8PrbCw5
+    about: Ask how to set up a station or a tool, or show what you heard.

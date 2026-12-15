@@ -2,9 +2,8 @@
 # scanned when a change can affect them, and published to ghcr.io/<owner>/<repo>/<target> only
 # on a release tag.
 #
-# Built to spend few runner minutes: the repository is private, so every minute is billed, and
-# each job is billed in whole minutes. So there is one job per architecture, not one per check
-# or per image:
+# Built to spend few runner minutes (a private fork is billed per job, in whole minutes), so
+# there is one job per architecture, not one per check or per image:
 #   ci     (ubuntu-latest) in order:
 #            changes     the images to build (.github/images.yaml, changed-images.sh)
 #            DCO (on a pull request, every commit it adds is signed off: CONTRIBUTING.md),

@@ -31,9 +31,9 @@ scanned again before a release. The Dockerfile, the CI files and `trivy-ignore.y
 all. Release tags, the Monday run and manual runs build every image. When the Dockerfile copies
 something new into an image, add it to `images.yaml`; CI fails until you do.
 
-The repository is private, so CI is billed by the minute, each job rounded up to a whole one:
-the checks and the images run in one job (one more for arm64), and the images are built in a
-single `docker buildx bake`, so shared stages and the Go binaries are built once.
+CI is built to spend few runner minutes (a private fork is billed per job, rounded up to a whole
+minute): the checks and the images run in one job (one more for arm64), and the images are built
+in a single `docker buildx bake`, so shared stages and the Go binaries are built once.
 
 Reports (tables in the job log; JSON, SARIF and a CycloneDX SBOM per image) are attached to
 each run as the `reports` artifact, kept for 14 days. A release keeps the SBOMs: each image's is

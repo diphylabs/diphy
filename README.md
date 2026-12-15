@@ -5,20 +5,18 @@
 <p align="center">
   <a href="#quick-start"><img alt="Quick start" height="34" src="https://img.shields.io/badge/Quick_start-2f6feb?style=for-the-badge"></a>&nbsp;
   <a href="https://discord.gg/Tjb8PrbCw5"><img alt="Join the Discord" height="34" src="https://img.shields.io/badge/Discord-243049?style=for-the-badge&logo=discord&logoColor=white"></a>&nbsp;
-  <a href="https://buymeacoffee.com/diphy"><img alt="Buy me a coffee" height="34" src="https://img.shields.io/badge/Buy_me_a_coffee-243049?style=for-the-badge&logo=buymeacoffee&logoColor=white"></a>
+  <a href="https://buymeacoffee.com/diphy"><img alt="Buy me a coffee" title="Buy me a coffee" height="34" src="https://img.shields.io/badge/-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/diphylabs/diphy/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/diphylabs/diphy?style=flat-square&label=release&labelColor=0b0f17&color=243049"></a>
-  <a href="https://github.com/diphylabs/diphy/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/diphylabs/diphy/ci.yml?event=push&style=flat-square&label=CI&labelColor=0b0f17"></a>
-  <a href="docs/install.md"><img alt="Platform: Linux | macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-243049?style=flat-square&labelColor=0b0f17"></a>
-  <a href="docs/install.md"><img alt="SDR: RTL-SDR | HackRF" src="https://img.shields.io/badge/sdr-RTL--SDR_%7C_HackRF-243049?style=flat-square&labelColor=0b0f17"></a>
+  <a href="https://github.com/diphylabs/diphy/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/diphylabs/diphy/ci.yml?event=push&style=flat-square&label=CI&labelColor=0b0f17"></a>&nbsp;
+  <a href="https://github.com/diphylabs/diphy/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/diphylabs/diphy?style=flat-square&label=release&labelColor=0b0f17&color=243049"></a>&nbsp;
+  <a href="docs/install.md"><img alt="SDR: HackRF | RTL-SDR" src="https://img.shields.io/badge/sdr-HackRF_%7C_RTL--SDR-2f6feb?style=flat-square&labelColor=0b0f17"></a>&nbsp;
+  <a href="docs/install.md"><img alt="Platform: Linux | macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-243049?style=flat-square&labelColor=0b0f17"></a>&nbsp;
   <a href="LICENSE"><img alt="License: AGPL-3.0-or-later" src="https://img.shields.io/badge/license-AGPL--3.0-243049?style=flat-square&labelColor=0b0f17"></a>
 </p>
 
-<!-- The home page screenshot goes here once it is taken (docs/images/home.png, 2400 × 1350, dark theme, from the simulator):
-<p align="center"><img src="docs/images/home.png" width="100%" alt="The Diphy Labs home page: a card for each tool, each with the radio it is using and what it heard in the last hour"></p>
--->
+<p align="center"><img src="docs/images/home.png" width="100%" alt="The Diphy Labs home page with three radios connected. System cards for the Logbook (1,349 things on record), the Watchlist and the Radios; tool cards for the Observatory (24 MHz to 2 GHz swept), Aircraft (34 aircraft, nearest 23 km) and Vessels (2 ships, nearest 8 km); and connectors sending to flight and vessel trackers, beside the Assistant"></p>
 
 ---
 
@@ -26,20 +24,20 @@
 
 | Feature | What it does | Built on | Status |
 |---|---|---|---|
-| **Radios** | Lend each radio to one tool at a time, move it between tools without restarting, or free it for SDR++, GQRX or rtl_433 | [SoapyRemote](https://github.com/pothosware/SoapyRemote) | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
-| **Observatory** | Sweeps the spectrum as far as your radios reach, up to 6 GHz on a HackRF, then detects, identifies and stores signals | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
-| **Logbook** | Everything every tool heard, searchable, with tags, notes and watches | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
-| **Receiver** | A web receiver with decoders | [OpenWebRX+](https://github.com/luarvique/openwebrx) | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
-| **Aircraft** | ADS-B and Mode S on a live map, with flight history | [dump1090&#8209;fa](https://github.com/flightaware/dump1090) | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
-| **Vessels** | AIS ships on a live map, with every passage kept | [AIS-catcher](https://github.com/jvde-github/AIS-catcher) | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
-| **Sensors** | Weather stations, tyre sensors, meters and remotes | [rtl_433](https://github.com/merbanan/rtl_433) | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
-| **Exposure** | Estimates the cellular field and compares it with exposure limits | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
-| **Connectors** | Send traffic on to Flightradar24, MarineTraffic, VesselFinder and AISHub | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
-| **Assistant** | Answers questions about the station, with or without a language model | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
-| **Drones** | Remote ID drones and their pilots, over Bluetooth LE | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-d29922?style=flat-square"> |
-| **Satellites** | Predicts, records and decodes weather and amateur satellite passes | [SatDump](https://github.com/SatDump/SatDump) | <img alt="experimental" src="https://img.shields.io/badge/experimental-d29922?style=flat-square"> |
-| **Science** | Meteor echoes, the hydrogen line and ionospheric Doppler | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-d29922?style=flat-square"> |
-| **Wildlife** | Radio tags on birds, bats and insects (Motus), and tracking collars | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-d29922?style=flat-square"> |
+| **Radios** | Lend each radio to one tool at a time, move it between tools without restarting, or free it for SDR++, GQRX or rtl_433 | [SoapyRemote](https://github.com/pothosware/SoapyRemote) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Observatory** | Sweeps the spectrum as far as your radios reach, up to 6 GHz on a HackRF, then detects, identifies and stores signals | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Logbook** | Everything every tool heard, searchable, with tags, notes and watches | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Receiver** | A web receiver with decoders | [OpenWebRX+](https://github.com/luarvique/openwebrx) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Aircraft** | ADS-B and Mode S on a live map, with flight history | [dump1090&#8209;fa](https://github.com/flightaware/dump1090) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Vessels** | AIS ships on a live map, with every passage kept | [AIS-catcher](https://github.com/jvde-github/AIS-catcher) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Sensors** | Weather stations, tyre sensors, meters and remotes | [rtl_433](https://github.com/merbanan/rtl_433) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Exposure** | Estimates the cellular field and compares it with exposure limits | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Connectors** | Send traffic on to Flightradar24, MarineTraffic, VesselFinder and AISHub | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Assistant** | Answers questions about the station, with or without a language model | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Drones** | Remote ID drones and their pilots, over Bluetooth LE | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-FFDD00?style=flat-square"> |
+| **Satellites** | Predicts, records and decodes weather and amateur satellite passes | [SatDump](https://github.com/SatDump/SatDump) | <img alt="experimental" src="https://img.shields.io/badge/experimental-FFDD00?style=flat-square"> |
+| **Science** | Meteor echoes, the hydrogen line and ionospheric Doppler | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-FFDD00?style=flat-square"> |
+| **Wildlife** | Radio tags on birds, bats and insects (Motus), and tracking collars | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-FFDD00?style=flat-square"> |
 
 **Experimental** tools are not yet tested on real signals, so they may miss or misread what they hear. Each loses the label after its first real test: if you run one, [tell us how it went](CONTRIBUTING.md).
 

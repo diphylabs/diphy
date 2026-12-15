@@ -16,11 +16,13 @@
   <a href="LICENSE"><img alt="License: AGPL-3.0-or-later" src="https://img.shields.io/badge/license-AGPL--3.0-243049?style=flat-square&labelColor=0b0f17"></a>
 </p>
 
-<p align="center"><img src="docs/images/home.png" width="100%" alt="The Diphy Labs home page with three radios connected. System cards for the Logbook (1,349 things on record), the Watchlist and the Radios; tool cards for the Observatory (24 MHz to 2 GHz swept), Aircraft (34 aircraft, nearest 23 km) and Vessels (2 ships, nearest 8 km); and connectors sending to flight and vessel trackers, beside the Assistant"></p>
-
 ---
 
-## Features
+<h3 align="center">A place where the radios are shared, and the waves that pass are not forgotten.</h3>
+
+<p align="center"><img src="docs/images/home.png" width="100%" alt="The Diphy Labs home page with three radios connected. System cards for the Logbook (1,349 things on record), the Watchlist and the Radios; tool cards for the Observatory (24 MHz to 2 GHz swept), Aircraft (34 aircraft, nearest 23 km) and Vessels (2 ships, nearest 8 km); and connectors sending to flight and vessel trackers, beside the Assistant"></p>
+
+<p align="center"><em>The home page: every radio, tool and connector at a glance.</em></p>
 
 | Feature | What it does | Built on | Status |
 |---|---|---|---|

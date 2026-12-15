@@ -44,7 +44,10 @@ cmd/shipfeeds/          the Vessel trackers connector (the ship-feeds service)
 cmd/assistant/          the Assistant connector (the assistant service)
 internal/core/          platform: config, db, models (devices, radio hosts), sdr runners, band plan, ident, iq,
                         broker (inventory, assignments, expiring leases), events, labs (API, discovery, proxy),
-                        labsclient (how a tool talks to Labs), ism (sensor keys shared by Sensors and the Receiver)
+                        labsclient (how a tool talks to Labs), ism (sensor keys shared by Sensors and the Receiver),
+                        service (what every service's main does alike: settings, check-in, leases, background
+                        work, serving and stopping), httpx (JSON answers), geo (locations, distances),
+                        maptiles (the map tools' base map), text (truncating, durations)
 tools/observatory/      the Observatory: detect, spectrum, scan, api, model (signals, observations, sweeps), web/
 tools/aircraft/         Aircraft: decoder (runs dump1090-fa), receivers (assigned radios), track (live picture,
                         flights), acdb (aircraft database), api, model (aircraft, flights, positions), web/

@@ -5,7 +5,6 @@ package api
 
 import (
 	"encoding/csv"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -15,6 +14,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"diphy/internal/core/httpx"
 	"diphy/tools/science/measure"
 	"diphy/tools/science/model"
 	"diphy/tools/science/receivers"
@@ -38,26 +38,15 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/doppler.csv", s.dopplerCSV)
 }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
-}
-
 func (s *Server) live(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, struct {
+	httpx.WriteJSON(w, 200, struct {
 		Radios []receivers.Status `json:"radios"`
 		record.View
 	}{s.Radios.Statuses(), s.Recorder.View()})
 }
 
 func (s *Server) radios(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
+	httpx.WriteJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
 }
 
 // hours reads ?hours (default def, at most 90 days).
@@ -103,7 +92,7 @@ func (s *Server) hydrogen(w http.ResponseWriter, r *http.Request) {
 	}
 	var rows []model.Spectrum
 	if err := q.Order("time").Limit(20000).Find(&rows).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	lsr := len(rows) > 0
@@ -151,7 +140,7 @@ func (s *Server) hydrogen(w http.ResponseWriter, r *http.Request) {
 	if lsr {
 		frame = "lsr"
 	}
-	writeJSON(w, 200, map[string]any{"hours": h, "frame": frame, "spectra": list,
+	httpx.WriteJSON(w, 200, map[string]any{"hours": h, "frame": frame, "spectra": list,
 		"grid":      map[string]any{"v0": vLo, "dv": vStep, "n": vN},
 		"waterfall": map[string]any{"times": times, "rows": wf, "per": per},
 		"average":   map[string]any{"ratio": avg, "count": len(rows), "noise": noise}})
@@ -225,7 +214,7 @@ func (s *Server) meteors(w http.ResponseWriter, r *http.Request) {
 	h := hours(r, 24)
 	f, err := freq(r)
 	if err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	q := func() *gorm.DB {
@@ -237,7 +226,7 @@ func (s *Server) meteors(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := []model.Echo{}
 	if err := q().Omit("img").Order("time").Limit(20000).Find(&rows).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	counts := []struct {
@@ -247,34 +236,34 @@ func (s *Server) meteors(w http.ResponseWriter, r *http.Request) {
 	}{}
 	if err := q().Select("date_trunc('hour', time) AS hour, count(*) FILTER (WHERE NOT long) AS n, count(*) FILTER (WHERE long) AS long").
 		Group("hour").Order("hour").Scan(&counts).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"hours": h, "echoes": rows, "per_hour": counts})
+	httpx.WriteJSON(w, 200, map[string]any{"hours": h, "echoes": rows, "per_hour": counts})
 }
 
 // echo: one echo with its picture (?time, RFC 3339, and ?freq).
 func (s *Server) echo(w http.ResponseWriter, r *http.Request) {
 	t, err := time.Parse(time.RFC3339Nano, r.URL.Query().Get("time"))
 	if err != nil {
-		writeErr(w, 400, errors.New("want ?time=<RFC 3339>"))
+		httpx.WriteErr(w, 400, errors.New("want ?time=<RFC 3339>"))
 		return
 	}
 	f, err := freq(r)
 	if err != nil || f == 0 {
-		writeErr(w, 400, errors.New("want ?freq=<Hz>"))
+		httpx.WriteErr(w, 400, errors.New("want ?freq=<Hz>"))
 		return
 	}
 	var row model.Echo
 	err = s.DB.Where("time BETWEEN ? AND ? AND freq_hz = ?", t.Add(-time.Millisecond), t.Add(time.Millisecond), f).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		writeErr(w, 404, errors.New("no such echo"))
+		httpx.WriteErr(w, 404, errors.New("no such echo"))
 		return
 	} else if err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, record.EchoOf(row))
+	httpx.WriteJSON(w, 200, record.EchoOf(row))
 }
 
 // meteorsCSV: echoes per hour (UTC) from ?from to ?to (dates, default this
@@ -282,12 +271,12 @@ func (s *Server) echo(w http.ResponseWriter, r *http.Request) {
 func (s *Server) meteorsCSV(w http.ResponseWriter, r *http.Request) {
 	from, to, err := dates(r)
 	if err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	f, err := freq(r)
 	if err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	q := s.DB.Model(&model.Echo{}).Where("time >= ? AND time < ? AND NOT long", from, to)
@@ -299,7 +288,7 @@ func (s *Server) meteorsCSV(w http.ResponseWriter, r *http.Request) {
 		N    int
 	}
 	if err := q.Select("date_trunc('hour', time AT TIME ZONE 'UTC') AS hour, count(*) AS n").Group("hour").Scan(&counts).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	by := map[string]int{}
@@ -351,7 +340,7 @@ func (s *Server) doppler(w http.ResponseWriter, r *http.Request) {
 	h := hours(r, 24)
 	f, err := freq(r)
 	if err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	var freqs []float64
@@ -362,7 +351,7 @@ func (s *Server) doppler(w http.ResponseWriter, r *http.Request) {
 	}
 	var rows []model.Reading
 	if err := q.Order("time").Limit(200000).Find(&rows).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	by := map[float64][]model.Reading{}
@@ -373,7 +362,7 @@ func (s *Server) doppler(w http.ResponseWriter, r *http.Request) {
 	for fz, rs := range by {
 		out[strconv.FormatFloat(fz, 'f', -1, 64)] = thin(rs)
 	}
-	writeJSON(w, 200, map[string]any{"hours": h, "carriers": freqs, "readings": out})
+	httpx.WriteJSON(w, 200, map[string]any{"hours": h, "carriers": freqs, "readings": out})
 }
 
 func thin(rs []model.Reading) []model.Reading {
@@ -402,17 +391,17 @@ func thin(rs []model.Reading) []model.Reading {
 func (s *Server) dopplerCSV(w http.ResponseWriter, r *http.Request) {
 	from, to, err := dates(r)
 	if err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	f, err := freq(r)
 	if err != nil || f == 0 {
-		writeErr(w, 400, errors.New("want ?freq=<Hz>"))
+		httpx.WriteErr(w, 400, errors.New("want ?freq=<Hz>"))
 		return
 	}
 	var rows []model.Reading
 	if err := s.DB.Where("time >= ? AND time < ? AND freq_hz = ?", from, to, f).Order("time").Limit(1000000).Find(&rows).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")

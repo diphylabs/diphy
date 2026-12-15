@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"diphy/internal/core/events"
+	"diphy/internal/core/text"
 	"diphy/tools/observatory/detect"
 	"diphy/tools/observatory/model"
 	"diphy/tools/observatory/recordings"
@@ -123,7 +124,7 @@ func (b *bandActivity) signal(kind string, s model.Signal, at time.Time) {
 		b.mu.Unlock()
 		b.emit(events.Event{
 			Time: at, Kind: "band.signal", Source: "observatory", FreqHz: s.CenterHz, LevelDb: s.SNRDb,
-			Summary: truncate(summary, 255),
+			Summary: text.Truncate(summary, 255),
 			Data:    events.JSON(map[string]any{"what": what, "signal_id": s.ID, "freq_hz": s.CenterHz, "label": s.Label, "new": kind == "signal.new"}),
 			Entity:  b.entity(l, at),
 		})
@@ -135,7 +136,7 @@ func (b *bandActivity) entity(l model.Lock, at time.Time) *events.Entity {
 	if name == "" {
 		name = fmt.Sprintf("%.4f – %.4f MHz", l.Lo/1e6, l.Hi/1e6)
 	}
-	return &events.Entity{Kind: "band", Key: model.BandKey(l.Lo, l.Hi), Name: truncate(name, 128), Source: "observatory",
+	return &events.Entity{Kind: "band", Key: model.BandKey(l.Lo, l.Hi), Name: text.Truncate(name, 128), Source: "observatory",
 		FreqHz: (l.Lo + l.Hi) / 2, Attrs: model.BandAttrs(l.Lo, l.Hi), FirstSeen: at, LastSeen: at}
 }
 
@@ -151,7 +152,7 @@ func (b *bandActivity) recording(s model.Signal, in recordings.Info, band [2]flo
 		if s.Label != "" {
 			sig = s.Label + " on " + sig
 		}
-		ev.Summary = truncate(fmt.Sprintf("IQ recording of %s, %.1f s", sig, in.Seconds), 255)
+		ev.Summary = text.Truncate(fmt.Sprintf("IQ recording of %s, %.1f s", sig, in.Seconds), 255)
 		ev.Entity = b.entity(l, in.Start)
 		return ev, true
 	}
@@ -209,7 +210,7 @@ func (b *bandActivity) heard(l model.Lock, fc float64, label string, n int, at t
 		what += fmt.Sprintf(" and %d more", n-1)
 	}
 	b.emit(events.Event{
-		Time: at, Kind: "band.active", Source: "observatory", FreqHz: fc, Summary: truncate("Active: "+what, 255),
+		Time: at, Kind: "band.active", Source: "observatory", FreqHz: fc, Summary: text.Truncate("Active: "+what, 255),
 		Data:   events.JSON(map[string]any{"signals": n, "freq_hz": fc, "label": label}),
 		Entity: b.entity(l, at),
 	})

@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"diphy/internal/core/broker"
+	"diphy/internal/core/geo"
 	"diphy/internal/core/labs"
 	"diphy/internal/core/sdr"
 	"diphy/tools/drones/decoder"
@@ -85,7 +86,7 @@ func (m *Manager) ConfigFor(r Radio) (decoder.Config, error) {
 			return c, fmt.Errorf("frequency correction %q: want whole ppm between -150 and 150", p)
 		}
 	}
-	lat, lon, err := decoder.ParseLocation(get("location"))
+	lat, lon, err := geo.ParseLocation(get("location"))
 	if err != nil {
 		return c, err
 	}

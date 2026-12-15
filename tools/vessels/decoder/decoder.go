@@ -148,24 +148,6 @@ func (c Config) Key() string {
 	return strings.Join([]string{c.Name, c.Kind, c.Args, c.Gain, strconv.Itoa(c.SampleRate), strconv.Itoa(c.PPM), c.DeviceSettings, c.Location()}, "|")
 }
 
-// ParseLocation reads "lat,lon" in decimal degrees ("" is no location).
-func ParseLocation(s string) (lat, lon *float64, err error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil, nil, nil
-	}
-	parts := strings.Split(s, ",")
-	if len(parts) != 2 {
-		return nil, nil, fmt.Errorf("location %q: want latitude,longitude", s)
-	}
-	la, err1 := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
-	lo, err2 := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
-	if err1 != nil || err2 != nil || la < -90 || la > 90 || lo < -180 || lo > 180 {
-		return nil, nil, fmt.Errorf("location %q: want latitude,longitude in degrees, e.g. 52.31,4.77", s)
-	}
-	return &la, &lo, nil
-}
-
 // SampleRates are the rates AIS-catcher's decoder handles.
 var SampleRates = []int{192000, 288000, 384000, 576000, 768000, 1152000, 1536000, 2304000, 3072000, 6144000, 12288000}
 

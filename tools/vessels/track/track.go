@@ -20,6 +20,8 @@ import (
 	"gorm.io/gorm/clause"
 
 	"diphy/internal/core/events"
+	"diphy/internal/core/geo"
+	"diphy/internal/core/text"
 	"diphy/tools/vessels/decoder"
 	"diphy/tools/vessels/flag"
 	"diphy/tools/vessels/model"
@@ -296,7 +298,7 @@ func (t *Tracker) merge(e *entry, cfg decoder.Config, at time.Time, m *decoder.M
 		e.Lat, e.Lon, e.PosAt = &lat, &lon, at
 		e.RangeKm = nil
 		if cfg.Lat != nil && cfg.Lon != nil {
-			r := Haversine(*cfg.Lat, *cfg.Lon, lat, lon)
+			r := geo.Haversine(*cfg.Lat, *cfg.Lon, lat, lon)
 			e.RangeKm = &r
 		}
 		t.maybeStore(e)
@@ -346,10 +348,10 @@ func (t *Tracker) updatePassage(e *entry, radio string) {
 	p.End = e.LastSeen
 	p.Messages = e.Messages
 	if e.Name != "" {
-		p.Name = truncate(e.Name, 32)
+		p.Name = text.Truncate(e.Name, 32)
 	}
 	if e.Destination != "" {
-		p.Destination = truncate(e.Destination, 32)
+		p.Destination = text.Truncate(e.Destination, 32)
 	}
 	if e.SOG != nil && *e.SOG > p.MaxSpeedKn {
 		p.MaxSpeedKn = *e.SOG
@@ -475,7 +477,7 @@ func (t *Tracker) closePassage(e *entry) {
 	p.Open = false
 	t.savePassage(e)
 	if e.announced {
-		sum := fmt.Sprintf("%s out of range after %s", nameOf(e), fmtDuration(p.End.Sub(p.Start).Round(time.Minute)))
+		sum := fmt.Sprintf("%s out of range after %s", nameOf(e), text.Duration(p.End.Sub(p.Start).Round(time.Minute)))
 		if p.MaxRangeKm > 0 {
 			sum += fmt.Sprintf(", up to %.0f km away", p.MaxRangeKm)
 		}
@@ -485,8 +487,8 @@ func (t *Tracker) closePassage(e *entry) {
 
 // saveVessel upserts the vessel row with the messages since the last save.
 func (t *Tracker) saveVessel(e *entry, newPassages int) {
-	v := model.Vessel{MMSI: e.MMSI, Class: e.Class, Name: truncate(e.Name, 32), Callsign: truncate(e.Callsign, 8), IMO: e.IMO,
-		ShipType: e.ShipType, Length: e.Length, Beam: e.Beam, Draught: e.Draught, Destination: truncate(e.Destination, 32),
+	v := model.Vessel{MMSI: e.MMSI, Class: e.Class, Name: text.Truncate(e.Name, 32), Callsign: text.Truncate(e.Callsign, 8), IMO: e.IMO,
+		ShipType: e.ShipType, Length: e.Length, Beam: e.Beam, Draught: e.Draught, Destination: text.Truncate(e.Destination, 32),
 		FirstSeen: e.FirstSeen, LastSeen: e.LastSeen, Passages: newPassages, Messages: e.Messages - e.savedMsgs}
 	if p := e.passage; p != nil {
 		v.MaxRangeKm = p.MaxRangeKm
@@ -544,8 +546,8 @@ func (t *Tracker) emit(e *entry, kind, summary string) {
 	}
 	t.Emit(events.Event{
 		Time: e.LastSeen, Kind: kind, Source: "vessels", FreqHz: freqHz, LevelDb: e.Signal,
-		Summary: truncate(summary, 255), Data: events.JSON(data),
-		Entity: &events.Entity{Kind: "vessel", Key: fmt.Sprintf("ais/mmsi/%d", e.MMSI), Name: truncate(nameOf(e), 128), Source: "vessels",
+		Summary: text.Truncate(summary, 255), Data: events.JSON(data),
+		Entity: &events.Entity{Kind: "vessel", Key: fmt.Sprintf("ais/mmsi/%d", e.MMSI), Name: text.Truncate(nameOf(e), 128), Source: "vessels",
 			FreqHz: freqHz, Attrs: events.JSON(attrs), FirstSeen: e.FirstSeen, LastSeen: e.LastSeen},
 	})
 }
@@ -645,15 +647,6 @@ func (t *Tracker) DropRadio(name string) {
 
 // ---------------------------------------------------------------- helpers
 
-// Haversine is the great-circle distance in km.
-func Haversine(lat1, lon1, lat2, lon2 float64) float64 {
-	const r = 6371.0
-	rad := math.Pi / 180
-	dLat, dLon := (lat2-lat1)*rad, (lon2-lon1)*rad
-	a := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
-	return 2 * r * math.Asin(math.Min(1, math.Sqrt(a)))
-}
-
 // NameOf is how a station is called: its name, or what it is and its MMSI.
 func NameOf(l Live) string {
 	if l.Name != "" {
@@ -714,25 +707,4 @@ func where(e *entry) string {
 		s += fmt.Sprintf(", %.0f km away", *e.RangeKm)
 	}
 	return s
-}
-
-func fmtDuration(d time.Duration) string {
-	if d < time.Minute {
-		return "less than a minute"
-	}
-	h, m := int(d.Hours()), int(d.Minutes())%60
-	if h == 0 {
-		return fmt.Sprintf("%d min", m)
-	}
-	return fmt.Sprintf("%d h %02d min", h, m)
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n]
 }

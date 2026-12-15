@@ -275,21 +275,6 @@ func parseHz(s string) (float64, error) {
 	return v * mul, err
 }
 
-// ParseLocation reads "lat,lon" ("" is none).
-func ParseLocation(s string) (lat, lon *float64, err error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil, nil, nil
-	}
-	a, b, ok := strings.Cut(s, ",")
-	la, e1 := strconv.ParseFloat(strings.TrimSpace(a), 64)
-	lo, e2 := strconv.ParseFloat(strings.TrimSpace(b), 64)
-	if !ok || e1 != nil || e2 != nil || math.Abs(la) > 90 || math.Abs(lo) > 180 {
-		return nil, nil, fmt.Errorf("location %q: want latitude,longitude, e.g. 52.31,4.77", s)
-	}
-	return &la, &lo, nil
-}
-
 // homeName names the start profile for visitors: where the operator set the radio
 // to start, e.g. "Home: 98 MHz, wide FM".
 func homeName(hz float64, mode string) string {

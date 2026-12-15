@@ -23,6 +23,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"diphy/internal/core/events"
+	"diphy/internal/core/text"
 	"diphy/tools/sensors/decoder"
 	"diphy/tools/sensors/model"
 )
@@ -321,9 +322,9 @@ func (t *Tracker) saveSensor(e *entry) {
 		radios = append(radios, r)
 	}
 	sort.Strings(radios)
-	s := model.Sensor{Key: e.Key, Model: truncate(e.Model, 64), SensorID: truncate(e.ID, 64), Channel: truncate(e.Channel, 16), Category: e.Category,
+	s := model.Sensor{Key: e.Key, Model: text.Truncate(e.Model, 64), SensorID: text.Truncate(e.ID, 64), Channel: text.Truncate(e.Channel, 16), Category: e.Category,
 		FreqHz: e.FreqHz, FirstSeen: e.FirstSeen, LastSeen: e.LastSeen, Messages: e.Messages - e.savedMsgs, Last: string(last),
-		Radios: truncate(strings.Join(radios, ","), 255)}
+		Radios: text.Truncate(strings.Join(radios, ","), 255)}
 	if e.SNR != nil {
 		s.SNR = *e.SNR
 	}
@@ -363,8 +364,8 @@ func (t *Tracker) emit(e *entry, kind, sum string) {
 	}
 	t.Emit(events.Event{
 		Time: e.LastSeen, Kind: kind, Source: "sensors", FreqHz: e.FreqHz, LevelDb: level,
-		Summary: truncate(sum, 255), Data: events.JSON(data),
-		Entity: &events.Entity{Kind: "sensor", Key: e.Key, Name: truncate(e.Name, 128), Source: "sensors",
+		Summary: text.Truncate(sum, 255), Data: events.JSON(data),
+		Entity: &events.Entity{Kind: "sensor", Key: e.Key, Name: text.Truncate(e.Name, 128), Source: "sensors",
 			FreqHz: e.FreqHz, Attrs: events.JSON(attrs), FirstSeen: e.FirstSeen, LastSeen: e.LastSeen},
 	})
 }
@@ -667,14 +668,4 @@ func fmtDuration(d time.Duration) string {
 		return fmt.Sprintf("%d h", h)
 	}
 	return fmt.Sprintf("%d h %02d min", h, m)
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n]
 }

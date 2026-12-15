@@ -118,24 +118,6 @@ func (c Config) Key() string {
 	return strings.Join([]string{c.Name, c.Kind, c.Args, c.Gain, strconv.FormatBool(c.Adaptive), c.DeviceSettings, c.Location()}, "|")
 }
 
-// ParseLocation reads "lat,lon" in decimal degrees ("" is no location).
-func ParseLocation(s string) (lat, lon *float64, err error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil, nil, nil
-	}
-	parts := strings.Split(s, ",")
-	if len(parts) != 2 {
-		return nil, nil, fmt.Errorf("location %q: want latitude,longitude", s)
-	}
-	la, err1 := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
-	lo, err2 := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
-	if err1 != nil || err2 != nil || la < -90 || la > 90 || lo < -180 || lo > 180 {
-		return nil, nil, fmt.Errorf("location %q: want latitude,longitude in degrees, e.g. 52.31,4.77", s)
-	}
-	return &la, &lo, nil
-}
-
 // SoapyArgs returns the device string dump1090 opens: remote radios always
 // stream over TCP (UDP needs the radio host to connect back, which NAT breaks).
 func (c Config) SoapyArgs() string {

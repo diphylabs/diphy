@@ -39,7 +39,7 @@ type truthEntry struct {
 // likely junk).
 func score(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("score", flag.ExitOnError)
-	path := fs.String("truth", envOr("TRUTH_FILE", "config/groundtruth.yaml"), "known emitters and spurs (YAML)")
+	path := fs.String("truth", config.Env("TRUTH_FILE", "config/groundtruth.yaml"), "known emitters and spurs (YAML)")
 	since := fs.Duration("since", 24*time.Hour, "score signals seen within this long")
 	_ = fs.Parse(args)
 

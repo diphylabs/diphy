@@ -164,21 +164,6 @@ func ParseChannels(s string) ([]int, error) {
 	return out, nil
 }
 
-// ParseLocation reads "lat,lon" in degrees ("" is no location).
-func ParseLocation(s string) (lat, lon *float64, err error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil, nil, nil
-	}
-	a, b, ok := strings.Cut(s, ",")
-	la, err1 := strconv.ParseFloat(strings.TrimSpace(a), 64)
-	lo, err2 := strconv.ParseFloat(strings.TrimSpace(b), 64)
-	if !ok || err1 != nil || err2 != nil || la < -90 || la > 90 || lo < -180 || lo > 180 {
-		return nil, nil, fmt.Errorf("location %q: want latitude,longitude in degrees, e.g. 52.31,4.77", s)
-	}
-	return &la, &lo, nil
-}
-
 // ---------------------------------------------------------------- what it prints
 
 // Adv is one advertisement with Remote ID in it.

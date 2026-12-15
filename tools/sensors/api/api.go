@@ -13,6 +13,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"diphy/internal/core/httpx"
 	"diphy/tools/sensors/model"
 	"diphy/tools/sensors/receivers"
 	"diphy/tools/sensors/track"
@@ -31,23 +32,12 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/radios", s.radios)
 }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
-}
-
 func (s *Server) live(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.Tracker.View())
+	httpx.WriteJSON(w, 200, s.Tracker.View())
 }
 
 func (s *Server) radios(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
+	httpx.WriteJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
 }
 
 // SensorRow is a stored sensor with its last values decoded.
@@ -86,14 +76,14 @@ func (s *Server) sensors(w http.ResponseWriter, r *http.Request) {
 	}
 	var rows []model.Sensor
 	if err := q.Order("last_seen DESC").Limit(1000).Find(&rows).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	out := make([]SensorRow, len(rows))
 	for i, m := range rows {
 		out[i] = rowOf(m)
 	}
-	writeJSON(w, 200, map[string]any{"sensors": out, "hours": hours})
+	httpx.WriteJSON(w, 200, map[string]any{"sensors": out, "hours": hours})
 }
 
 const maxPoints = 1500
@@ -104,7 +94,7 @@ const maxPoints = 1500
 func (s *Server) sensor(w http.ResponseWriter, r *http.Request) {
 	key := r.URL.Query().Get("key")
 	if !strings.HasPrefix(key, "sensor/") {
-		writeErr(w, 400, errors.New("want ?key=sensor/<model>/<id>"))
+		httpx.WriteErr(w, 400, errors.New("want ?key=sensor/<model>/<id>"))
 		return
 	}
 	hours, err := strconv.ParseFloat(r.URL.Query().Get("hours"), 64)
@@ -117,14 +107,14 @@ func (s *Server) sensor(w http.ResponseWriter, r *http.Request) {
 	if err := s.DB.First(&m, "key = ?", key).Error; err == nil {
 		out["sensor"] = rowOf(m)
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	if l, ok := s.Tracker.LiveOf(key); ok {
 		out["live"] = l
 	}
 	if out["sensor"] == nil && out["live"] == nil {
-		writeErr(w, 404, errors.New(key+" not heard"))
+		httpx.WriteErr(w, 404, errors.New(key+" not heard"))
 		return
 	}
 	var rows []model.Reading
@@ -150,5 +140,5 @@ func (s *Server) sensor(w http.ResponseWriter, r *http.Request) {
 		pts[i] = point{Time: rd.Time, Values: json.RawMessage(rd.Data), SNR: rd.SNR}
 	}
 	out["readings"], out["total"] = pts, total
-	writeJSON(w, 200, out)
+	httpx.WriteJSON(w, 200, out)
 }

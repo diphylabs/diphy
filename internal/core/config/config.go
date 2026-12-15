@@ -48,29 +48,30 @@ type Config struct {
 
 func Load() Config {
 	return Config{
-		HTTPAddr:            env("HTTP_ADDR", ":8080"),
-		DatabaseURL:         env("DATABASE_URL", "postgres://observatory:observatory@localhost:5432/observatory?sslmode=disable"),
-		ScannersFile:        env("SCANNERS_FILE", "config/scanners.yaml"),
-		WebRoot:             env("WEB_ROOT", "."),
+		HTTPAddr:            Env("HTTP_ADDR", ":8080"),
+		DatabaseURL:         Env("DATABASE_URL", "postgres://observatory:observatory@localhost:5432/observatory?sslmode=disable"),
+		ScannersFile:        Env("SCANNERS_FILE", "config/scanners.yaml"),
+		WebRoot:             Env("WEB_ROOT", "."),
 		Signals:             envBool("OBSERVATORY_SIGNALS", true),
-		ThresholdDB:         envFloat("DETECT_THRESHOLD_DB", 10),
-		ConfirmHits:         int(envFloat("DETECT_CONFIRM_HITS", 2)),
+		ThresholdDB:         EnvFloat("DETECT_THRESHOLD_DB", 10),
+		ConfirmHits:         int(EnvFloat("DETECT_CONFIRM_HITS", 2)),
 		ConfirmWindow:       envDur("DETECT_CONFIRM_WINDOW", 10*time.Minute),
-		InactiveAfter:       int(envFloat("DETECT_INACTIVE_AFTER", 3)),
+		InactiveAfter:       int(EnvFloat("DETECT_INACTIVE_AFTER", 3)),
 		InactiveMin:         envDur("DETECT_INACTIVE_MIN", 15*time.Second),
-		MinSNRDb:            envFloat("DETECT_MIN_SNR_DB", 15),
-		PFA:                 envFloat("DETECT_PFA", 1e-9),
+		MinSNRDb:            EnvFloat("DETECT_MIN_SNR_DB", 15),
+		PFA:                 EnvFloat("DETECT_PFA", 1e-9),
 		IdentifyInterval:    envDur("IDENTIFY_INTERVAL", time.Minute),
 		ObservationInterval: envDur("OBSERVATION_INTERVAL", 60*time.Second),
 		SweepLogInterval:    envDur("SWEEP_LOG_INTERVAL", 60*time.Second),
 		LiveWindow:          envDur("LIVE_WINDOW", time.Hour),
 		TrackRetain:         envDur("TRACK_RETAIN", 7*24*time.Hour),
-		RetentionDays:       int(envFloat("RETENTION_DAYS", 14)),
-		EventsRetentionDays: int(envFloat("EVENTS_RETENTION_DAYS", 90)),
+		RetentionDays:       int(EnvFloat("RETENTION_DAYS", 14)),
+		EventsRetentionDays: int(EnvFloat("EVENTS_RETENTION_DAYS", 90)),
 	}
 }
 
-func env(k, def string) string {
+// Env is the environment variable k, or def when it is unset or empty.
+func Env(k, def string) string {
 	if v, ok := os.LookupEnv(k); ok && v != "" {
 		return v
 	}
@@ -78,7 +79,7 @@ func env(k, def string) string {
 }
 
 func envBool(k string, def bool) bool {
-	switch strings.ToLower(env(k, "")) {
+	switch strings.ToLower(Env(k, "")) {
 	case "1", "true", "on", "yes":
 		return true
 	case "0", "false", "off", "no":
@@ -87,15 +88,24 @@ func envBool(k string, def bool) bool {
 	return def
 }
 
-func envFloat(k string, def float64) float64 {
-	if v, err := strconv.ParseFloat(env(k, ""), 64); err == nil {
+// EnvFloat is the environment variable k as a number, or def when it is unset or not a number.
+func EnvFloat(k string, def float64) float64 {
+	if v, err := strconv.ParseFloat(Env(k, ""), 64); err == nil {
+		return v
+	}
+	return def
+}
+
+// EnvInt is the environment variable k as a whole number, or def when it is unset or not one.
+func EnvInt(k string, def int) int {
+	if v, err := strconv.Atoi(Env(k, "")); err == nil {
 		return v
 	}
 	return def
 }
 
 func envDur(k string, def time.Duration) time.Duration {
-	if v, err := time.ParseDuration(env(k, "")); err == nil {
+	if v, err := time.ParseDuration(Env(k, "")); err == nil {
 		return v
 	}
 	return def

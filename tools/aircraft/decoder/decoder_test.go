@@ -53,20 +53,6 @@ func TestCommand(t *testing.T) {
 	}
 }
 
-func TestParseLocation(t *testing.T) {
-	if la, lo, err := ParseLocation(" 52.3105, 4.7683 "); err != nil || *la != 52.3105 || *lo != 4.7683 {
-		t.Fatalf("got %v %v %v", la, lo, err)
-	}
-	if la, _, err := ParseLocation(""); la != nil || err != nil {
-		t.Fatal("empty location should be none")
-	}
-	for _, bad := range []string{"52.3", "95,4", "a,b"} {
-		if _, _, err := ParseLocation(bad); err == nil {
-			t.Errorf("%q accepted", bad)
-		}
-	}
-}
-
 func TestSnapshotJSON(t *testing.T) {
 	raw := `{"now":1760650000.1,"messages":1234,"aircraft":[
 		{"hex":"f0d101","flight":"DPH101  ","alt_baro":4475,"gs":210.3,"track":91.2,"lat":52.47,"lon":4.77,"seen_pos":0.4,"messages":88,"seen":0.1,"rssi":-12.5},

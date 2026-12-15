@@ -4,7 +4,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -14,6 +13,8 @@ import (
 
 	"gorm.io/gorm"
 
+	"diphy/internal/core/httpx"
+	"diphy/internal/core/maptiles"
 	"diphy/tools/vessels/flag"
 	"diphy/tools/vessels/model"
 	"diphy/tools/vessels/nmea"
@@ -26,7 +27,7 @@ type Server struct {
 	Tracker *track.Tracker
 	Radios  *receivers.Manager
 	NMEA    *nmea.Hub
-	Tiles   Tiles
+	Tiles   maptiles.Tiles
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -50,7 +51,7 @@ func (s *Server) nmea(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, receivers.ErrSimulated) {
 			code = http.StatusConflict
 		}
-		writeErr(w, code, err)
+		httpx.WriteErr(w, code, err)
 		return
 	}
 	sub := s.NMEA.Subscribe(radio)
@@ -76,36 +77,16 @@ func (s *Server) nmea(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Tiles is the map's base map, for the page: a MapLibre GL style (vector tiles),
-// or a raster tile server when Style is empty. The same as the Aircraft tool's.
-type Tiles struct {
-	Style       string `json:"style,omitempty"` // MapLibre GL style URL
-	URL         string `json:"url"`             // {z}/{x}/{y} template
-	Attribution string `json:"attribution"`     // HTML
-	DarkFilter  bool   `json:"dark_filter"`     // darken light tiles in the dark theme
-}
-
 func (s *Server) config(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"tiles": s.Tiles})
-}
-
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
+	httpx.WriteJSON(w, 200, map[string]any{"tiles": s.Tiles})
 }
 
 func (s *Server) live(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.Tracker.View())
+	httpx.WriteJSON(w, 200, s.Tracker.View())
 }
 
 func (s *Server) radios(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
+	httpx.WriteJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
 }
 
 // VesselRow is a stored vessel with what its MMSI and type say.
@@ -143,7 +124,7 @@ func (s *Server) track(passageID uint) []model.Position {
 func (s *Server) vessel(w http.ResponseWriter, r *http.Request) {
 	n, err := strconv.ParseUint(r.PathValue("mmsi"), 10, 32)
 	if err != nil {
-		writeErr(w, 400, errors.New("bad MMSI"))
+		httpx.WriteErr(w, 400, errors.New("bad MMSI"))
 		return
 	}
 	mmsi := uint32(n)
@@ -152,7 +133,7 @@ func (s *Server) vessel(w http.ResponseWriter, r *http.Request) {
 	if err := s.DB.First(&v, "mmsi = ?", mmsi).Error; err == nil {
 		out["vessel"] = rowOf(v)
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	if l, ok := s.Tracker.LiveOf(mmsi); ok {
@@ -167,10 +148,10 @@ func (s *Server) vessel(w http.ResponseWriter, r *http.Request) {
 		out["track"] = []model.Position{}
 	}
 	if out["vessel"] == nil && out["live"] == nil {
-		writeErr(w, 404, errors.New("MMSI "+r.PathValue("mmsi")+" not heard"))
+		httpx.WriteErr(w, 404, errors.New("MMSI "+r.PathValue("mmsi")+" not heard"))
 		return
 	}
-	writeJSON(w, 200, out)
+	httpx.WriteJSON(w, 200, out)
 }
 
 // PassageRow is a passage with what is known about its vessel.
@@ -206,7 +187,7 @@ func (s *Server) passages(w http.ResponseWriter, r *http.Request) {
 	}
 	var rows []PassageRow
 	if err := q.Order("p.start DESC").Limit(limit).Scan(&rows).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	if rows == nil {
@@ -220,19 +201,19 @@ func (s *Server) passages(w http.ResponseWriter, r *http.Request) {
 			rows[i].TypeName, rows[i].Group = track.ShipType(rows[i].ShipType)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"passages": rows, "hours": hours})
+	httpx.WriteJSON(w, 200, map[string]any{"passages": rows, "hours": hours})
 }
 
 // passage: one passage with its vessel and track.
 func (s *Server) passage(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, 400, errors.New("bad passage id"))
+		httpx.WriteErr(w, 400, errors.New("bad passage id"))
 		return
 	}
 	var p model.Passage
 	if err := s.DB.First(&p, id).Error; err != nil {
-		writeErr(w, 404, errors.New("no such passage"))
+		httpx.WriteErr(w, 404, errors.New("no such passage"))
 		return
 	}
 	out := map[string]any{"passage": p, "track": s.track(p.ID)}
@@ -240,5 +221,5 @@ func (s *Server) passage(w http.ResponseWriter, r *http.Request) {
 	if s.DB.First(&v, "mmsi = ?", p.MMSI).Error == nil {
 		out["vessel"] = rowOf(v)
 	}
-	writeJSON(w, 200, out)
+	httpx.WriteJSON(w, 200, out)
 }

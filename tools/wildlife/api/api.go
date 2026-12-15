@@ -17,6 +17,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"diphy/internal/core/httpx"
 	"diphy/tools/wildlife/model"
 	"diphy/tools/wildlife/receivers"
 	"diphy/tools/wildlife/track"
@@ -44,19 +45,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tags/import", s.importTags)
 }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
-}
-
 func (s *Server) live(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.Tracker.View())
+	httpx.WriteJSON(w, 200, s.Tracker.View())
 }
 
 // pulses: the pulses of the last ?seconds (default 60, at most the 5 minutes
@@ -70,11 +60,11 @@ func (s *Server) pulses(w http.ResponseWriter, r *http.Request) {
 	if s.Radios != nil {
 		rs = append(rs, s.Radios.Receivers()...)
 	}
-	writeJSON(w, 200, map[string]any{"now": float64(time.Now().UnixNano()) / 1e9, "seconds": sec, "pulses": s.Tracker.Scope(sec), "receivers": rs})
+	httpx.WriteJSON(w, 200, map[string]any{"now": float64(time.Now().UnixNano()) / 1e9, "seconds": sec, "pulses": s.Tracker.Scope(sec), "receivers": rs})
 }
 
 func (s *Server) radios(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
+	httpx.WriteJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
 }
 
 // registry reads the registry, by key.
@@ -113,7 +103,7 @@ func named(x model.Transmitter, reg map[string]model.Tag) Named {
 func (s *Server) known(w http.ResponseWriter, r *http.Request) {
 	var txs []model.Transmitter
 	if err := s.DB.Order("last_seen DESC").Limit(2000).Find(&txs).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	reg := s.registry()
@@ -125,7 +115,7 @@ func (s *Server) known(w http.ResponseWriter, r *http.Request) {
 			out = append(out, n)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"transmitters": out})
+	httpx.WriteJSON(w, 200, map[string]any{"transmitters": out})
 }
 
 const maxHits = 20000
@@ -143,7 +133,7 @@ func (s *Server) hits(detectionID uint) []model.Hit {
 func (s *Server) transmitter(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.URL.Query().Get("key"), "wildlife/")
 	if key == "" {
-		writeErr(w, 400, errors.New("want ?key=<transmitter key>"))
+		httpx.WriteErr(w, 400, errors.New("want ?key=<transmitter key>"))
 		return
 	}
 	out := map[string]any{"key": key}
@@ -152,7 +142,7 @@ func (s *Server) transmitter(w http.ResponseWriter, r *http.Request) {
 	if err := s.DB.First(&x, "key = ?", key).Error; err == nil {
 		out["transmitter"] = named(x, reg)
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	if t, ok := reg[key]; ok {
@@ -170,10 +160,10 @@ func (s *Server) transmitter(w http.ResponseWriter, r *http.Request) {
 		out["hits"] = []model.Hit{}
 	}
 	if out["transmitter"] == nil && out["live"] == nil && out["tag"] == nil {
-		writeErr(w, 404, errors.New(key+" not heard"))
+		httpx.WriteErr(w, 404, errors.New(key+" not heard"))
 		return
 	}
-	writeJSON(w, 200, out)
+	httpx.WriteJSON(w, 200, out)
 }
 
 // DetectionRow is a detection with its transmitter's name.
@@ -190,10 +180,10 @@ type DetectionRow struct {
 func (s *Server) detections(w http.ResponseWriter, r *http.Request) {
 	rows, hours, err := s.findDetections(r, 1000)
 	if err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"detections": rows, "hours": hours})
+	httpx.WriteJSON(w, 200, map[string]any{"detections": rows, "hours": hours})
 }
 
 func (s *Server) findDetections(r *http.Request, limit int) ([]DetectionRow, float64, error) {
@@ -243,12 +233,12 @@ func (s *Server) findDetections(r *http.Request, limit int) ([]DetectionRow, flo
 func (s *Server) detection(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, 400, errors.New("bad detection id"))
+		httpx.WriteErr(w, 400, errors.New("bad detection id"))
 		return
 	}
 	var d model.Detection
 	if err := s.DB.First(&d, id).Error; err != nil {
-		writeErr(w, 404, errors.New("no such detection"))
+		httpx.WriteErr(w, 404, errors.New("no such detection"))
 		return
 	}
 	out := map[string]any{"detection": d, "hits": s.hits(d.ID)}
@@ -256,7 +246,7 @@ func (s *Server) detection(w http.ResponseWriter, r *http.Request) {
 	if s.DB.First(&x, "key = ?", d.Key).Error == nil {
 		out["transmitter"] = named(x, s.registry())
 	}
-	writeJSON(w, 200, out)
+	httpx.WriteJSON(w, 200, out)
 }
 
 // hitsCSV exports the hits of the last ?hours (default 24) as CSV, one line a
@@ -269,7 +259,7 @@ func (s *Server) hitsCSV(w http.ResponseWriter, r *http.Request) {
 	}
 	var hs []model.Hit
 	if err := s.DB.Where("time >= ?", time.Now().Add(-time.Duration(hours*float64(time.Hour)))).Order("time").Limit(500000).Find(&hs).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	reg := s.registry()
@@ -306,7 +296,7 @@ func (s *Server) hitsCSV(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tags(w http.ResponseWriter, _ *http.Request) {
 	all := []model.Tag{}
 	if err := s.DB.Order("kind, freq_hz, motus_id, id").Find(&all).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	type row struct {
@@ -317,7 +307,7 @@ func (s *Server) tags(w http.ResponseWriter, _ *http.Request) {
 	for i, t := range all {
 		out[i] = row{Tag: t, Key: t.Key()}
 	}
-	writeJSON(w, 200, map[string]any{"tags": out})
+	httpx.WriteJSON(w, 200, map[string]any{"tags": out})
 }
 
 // Check validates a registry tag.
@@ -374,18 +364,18 @@ func (s *Server) reload() {
 func (s *Server) saveTag(w http.ResponseWriter, r *http.Request) {
 	var t model.Tag
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&t); err != nil {
-		writeErr(w, 400, errors.New("want a tag as JSON"))
+		httpx.WriteErr(w, 400, errors.New("want a tag as JSON"))
 		return
 	}
 	if err := Check(&t); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	if idStr := r.PathValue("id"); idStr != "" {
 		id, err := strconv.ParseUint(idStr, 10, 64)
 		var old model.Tag
 		if err != nil || s.DB.First(&old, id).Error != nil {
-			writeErr(w, 404, errors.New("no such tag"))
+			httpx.WriteErr(w, 404, errors.New("no such tag"))
 			return
 		}
 		t.ID, t.CreatedAt = old.ID, old.CreatedAt
@@ -395,30 +385,30 @@ func (s *Server) saveTag(w http.ResponseWriter, r *http.Request) {
 	if t.MotusID > 0 {
 		var other model.Tag
 		if s.DB.Where("motus_id = ? AND id <> ?", t.MotusID, t.ID).First(&other).Error == nil {
-			writeErr(w, 409, fmt.Errorf("Motus tag %d is already in the registry", t.MotusID))
+			httpx.WriteErr(w, 409, fmt.Errorf("Motus tag %d is already in the registry", t.MotusID))
 			return
 		}
 	}
 	if err := s.DB.Save(&t).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	s.reload()
-	writeJSON(w, 200, map[string]any{"tag": t, "key": t.Key()})
+	httpx.WriteJSON(w, 200, map[string]any{"tag": t, "key": t.Key()})
 }
 
 func (s *Server) deleteTag(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, 400, errors.New("bad tag id"))
+		httpx.WriteErr(w, 400, errors.New("bad tag id"))
 		return
 	}
 	if res := s.DB.Delete(&model.Tag{}, id); res.Error != nil || res.RowsAffected == 0 {
-		writeErr(w, 404, errors.New("no such tag"))
+		httpx.WriteErr(w, 404, errors.New("no such tag"))
 		return
 	}
 	s.reload()
-	writeJSON(w, 200, map[string]any{"deleted": id})
+	httpx.WriteJSON(w, 200, map[string]any{"deleted": id})
 }
 
 // importTags reads a CSV of tags (the body) and adds or updates them: the
@@ -429,7 +419,7 @@ func (s *Server) deleteTag(w http.ResponseWriter, r *http.Request) {
 func (s *Server) importTags(w http.ResponseWriter, r *http.Request) {
 	tags, skipped, err := ParseCSV(io.LimitReader(r.Body, 8<<20))
 	if err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	added, updated := 0, 0
@@ -474,7 +464,7 @@ func (s *Server) importTags(w http.ResponseWriter, r *http.Request) {
 	if len(skipped) > 20 {
 		skipped = append(skipped[:20], fmt.Sprintf("and %d more", len(skipped)-20))
 	}
-	writeJSON(w, 200, map[string]any{"added": added, "updated": updated, "skipped": skipped})
+	httpx.WriteJSON(w, 200, map[string]any{"added": added, "updated": updated, "skipped": skipped})
 }
 
 // ParseCSV reads tags from a CSV (see importTags). Lines that are not a tag

@@ -12,7 +12,7 @@ It needs only Docker with the Compose plugin. It checks the computer, finds the 
 ./setup.sh --mode linux --location JO22hh --yes
 ```
 
-The images come from GitHub's registry by default: each release publishes every one but Relay to `ghcr.io/diphylabs/diphy/<service>` (amd64), which takes a few minutes in place of ten or more for a build. The Receiver is published for arm64 as well, under the same tag, so Apple Silicon runs it natively. Only Relay, a Linux trial that is off unless chosen, is still built here. The packages are public, so no login is needed.
+The images come from GitHub's registry by default: each release publishes every one but Relay to `ghcr.io/diphylabs/diphy/<service>`, for amd64 and arm64 under the same tag, which takes a few minutes in place of ten or more for a build. On an Apple Silicon Mac setup.sh sets `DIPHY_PLATFORM=linux/arm64` in `.env`, so every service runs natively there. Only Relay, a Linux trial that is off unless chosen, is still built here. The packages are public, so no login is needed.
 
 `--images build` (or the "build" answer) builds every image from this folder instead, for changing the code. The answer is kept in `.env` as `DIPHY_IMAGES`, so later `docker compose pull --ignore-pull-failures && docker compose up -d` updates a station to the latest release (the flag passes over the images built here, which no registry has; `./setup.sh --yes` does the same and rebuilds those).
 
@@ -41,11 +41,11 @@ The radios are served natively by SoapySDRServer; everything else runs in Docker
 ```bash
 radios/macos/install-soapyremote.sh                # once: Homebrew modules + patched SoapySDRServer
 ~/.diphy/soapy/bin/SoapySDRServer --bind=0.0.0.0:55132    # keep running (127.0.0.1 if only this Mac uses it)
-docker compose -f docker-compose.yml -f docker-compose.mac.yml --profile all up -d --build
+DIPHY_PLATFORM=linux/arm64 docker compose --profile all up -d --build   # Apple Silicon; or put it in .env
 open http://localhost:8080
 ```
 
-On Apple Silicon, `docker-compose.mac.yml` runs the Receiver natively (arm64: each release publishes `receiver:latest` for both platforms). Under Docker Desktop's Rosetta emulation, OpenWebRX+'s radio connector crashes (`signal: trace/breakpoint trap`, "mremap with old_size 0 is unsupported"), so no radio works in the Receiver. The other services stay `linux/amd64`. Add the same `-f` pair to the commands below.
+On Apple Silicon, `DIPHY_PLATFORM=linux/arm64` runs every service natively (each release publishes every image for both platforms). Under Docker Desktop's Rosetta emulation, OpenWebRX+'s radio connector crashes (`signal: trace/breakpoint trap`, "mremap with old_size 0 is unsupported"), so no radio works in the Receiver. Keep the setting in `.env` (setup.sh writes it there) so the commands below use it too.
 
 Then, in Labs, open **Radios** (or press R). The host "This computer" (`host.docker.internal:55132`) lists the RTL-SDR and HackRF. Set **Used by → Observatory** on each one. Its defaults match the antennas here: the RTL-SDR sweeps 500 kHz–24 MHz at 1 kHz on the loop and identifies new signals from IQ, and the HackRF sweeps 24–2000 MHz at 100 kHz with LNA 32 / VGA 20. Change them under **Settings for Observatory**.
 

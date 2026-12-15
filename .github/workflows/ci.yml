@@ -16,11 +16,11 @@
 #                        and the Go binaries are built once), pushed to the job's own registry,
 #                        scanned by Trivy (OS packages, Go binaries, other libraries, secrets),
 #                        and on a v* tag copied to ghcr.io exactly as scanned
-#   arm64  (ubuntu-24.04-arm) the images also built for arm64 (the Receiver), the same way,
-#          after ci passed. Native: under QEMU, apt in the Receiver's base fails to read its
-#          package lists ("getline (12: Cannot allocate memory)"). On a v* tag both jobs push
-#          these images by digest, and this one tags a multi-arch index of the two
-#          (publish-index.sh), so receiver:<tag> serves amd64 and arm64.
+#   arm64  (ubuntu-24.04-arm) the same images again for linux/arm64, the same way, after ci
+#          passed. Native: under QEMU, apt in the Receiver's base fails to read its package
+#          lists ("getline (12: Cannot allocate memory)"). On a v* tag both jobs push their
+#          images by digest, and this one tags a multi-arch index of each pair
+#          (publish-index.sh), so labs:<tag> serves amd64 and arm64.
 #   release (v* tag only, once the images are published) the GitHub release, with the source of
 #          the GPL and AGPL programs in the images (release-sources.sh) and the CycloneDX SBOM of
 #          each published image (release-sboms.sh) attached, and a signed SLSA build provenance
@@ -207,8 +207,8 @@ jobs:
         run: |
           read -ra targets <<< "$TARGETS"
           .github/scripts/scan-images.sh "" "${targets[@]}"
-      # Copies the images that were scanned, not a rebuild of them. Those also built for arm64
-      # get no tag here: the arm64 job tags their multi-arch index.
+      # Copies the images that were scanned, not a rebuild of them, by digest: the arm64 job
+      # tags the multi-arch index of each.
       - id: publish
         name: Publish
         if: steps.changes.outputs.any == 'true' && env.PUBLISH == 'true'
@@ -251,6 +251,12 @@ jobs:
           path: ~/.cache/trivy
           key: trivy-db-${{ steps.day.outputs.date }}
           restore-keys: trivy-db-
+      # Every image needs more disk than the runner leaves free; none of these SDKs is used.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/share/powershell
+          df -h /
       - name: Start the job's registry
         run: docker run -d --name registry -p 127.0.0.1:5000:5000 "$REGISTRY_IMAGE"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

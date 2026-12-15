@@ -37,9 +37,18 @@
 #   No hardware:
 #       RADIO_HOSTS="Simulator=radios-sim:55132" docker compose --profile all --profile sim up -d --build
 #
-# Every service is pinned to linux/amd64 (the x86_64 server, which has no internet): images
-# are built and pulled for it on the laptop, then copied over with docker save / docker load.
-# On an Apple Silicon Mac they run under emulation, so they are slower there.
+# Every service runs as DIPHY_PLATFORM: linux/amd64 unless .env says otherwise. setup.sh sets
+# linux/arm64 on an Apple Silicon Mac, where every image runs natively (under Rosetta,
+# OpenWebRX+'s radio connector crashes, so the Receiver hears nothing). Each image is published
+# for both platforms under one tag.
+#
+# For a server with no internet, pull or build its images on a laptop and copy them over with
+# docker save / docker load. On an Apple Silicon Mac that takes Docker's containerd image store
+# (Docker Desktop: Settings, General, "Use containerd for pulling and storing images"), which
+# keeps both platforms of a tag:
+#   DIPHY_PLATFORM=linux/amd64 docker compose --profile all pull
+#   docker save --platform linux/amd64 -o labs.tar $(docker compose --profile all config --images)
+# A build here (--build) makes images for DIPHY_PLATFORM only, under the same names.
 #
 # Each release (a v* tag) publishes every image but relay to ghcr.io/diphylabs/diphy/<service>. With
 # DIPHY_IMAGES=ghcr.io/diphylabs/diphy/ in .env (setup.sh's "download" answer), the services
@@ -53,7 +62,7 @@ services:
     # without the other releases and extensions it carries (Dockerfile, target db).
     build: { context: ., target: db }
     image: ${DIPHY_IMAGES:-diphy-}db:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     # Needed for data directories created by plain postgres (new ones get it from initdb).
     command: ["postgres", "-c", "shared_preload_libraries=timescaledb", "-c", "timescaledb.license=apache"]
     restart: unless-stopped
@@ -74,7 +83,7 @@ services:
   labs:
     build: { context: ., target: labs, args: { MAP_DATE: "${MAP_DATE:-}" } }
     image: ${DIPHY_IMAGES:-diphy-}labs:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -102,7 +111,7 @@ services:
     profiles: ["observatory", "all"]
     build: { context: ., target: observatory }
     image: ${DIPHY_IMAGES:-diphy-}observatory:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -142,7 +151,7 @@ services:
     profiles: ["aircraft", "all"]
     build: { context: ., target: aircraft, args: { AIRCRAFT_DATA_DATE: "${AIRCRAFT_DATA_DATE:-}" } }
     image: ${DIPHY_IMAGES:-diphy-}aircraft:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -171,7 +180,7 @@ services:
     profiles: ["vessels", "all"]
     build: { context: ., target: vessels }
     image: ${DIPHY_IMAGES:-diphy-}vessels:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -196,7 +205,7 @@ services:
     profiles: ["sensors", "all"]
     build: { context: ., target: sensors }
     image: ${DIPHY_IMAGES:-diphy-}sensors:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -218,7 +227,7 @@ services:
     profiles: ["exposure", "all"]
     build: { context: ., target: exposure }
     image: ${DIPHY_IMAGES:-diphy-}exposure:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -242,7 +251,7 @@ services:
     profiles: ["relay"]
     build: { context: ., target: relay }
     image: diphy-relay:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -290,7 +299,7 @@ services:
     profiles: ["ship-feeds", "all"]
     build: { context: ., target: ship-feeds }
     image: ${DIPHY_IMAGES:-diphy-}ship-feeds:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -310,7 +319,7 @@ services:
     profiles: ["assistant", "all"]
     build: { context: ., target: assistant }
     image: ${DIPHY_IMAGES:-diphy-}assistant:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -332,7 +341,7 @@ services:
     profiles: ["drones", "all"]
     build: { context: ., target: drones }
     image: ${DIPHY_IMAGES:-diphy-}drones:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -357,7 +366,7 @@ services:
     profiles: ["science", "all"]
     build: { context: ., target: science }
     image: ${DIPHY_IMAGES:-diphy-}science:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -382,7 +391,7 @@ services:
     profiles: ["wildlife", "all"]
     build: { context: ., target: wildlife }
     image: ${DIPHY_IMAGES:-diphy-}wildlife:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -407,7 +416,7 @@ services:
     profiles: ["satellites", "all"]
     build: { context: ., target: satellites, args: { ELEMENTS_DATE: "${ELEMENTS_DATE:-}" } }
     image: ${DIPHY_IMAGES:-diphy-}satellites:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
       db:
@@ -437,7 +446,7 @@ services:
     profiles: ["receiver", "all"]
     build: { context: ., target: receiver }
     image: ${DIPHY_IMAGES:-diphy-}receiver:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     init: true                              # reaps the helpers OpenWebRX+ leaves behind
     depends_on:
@@ -464,7 +473,7 @@ services:
     profiles: ["radios"]
     build: { context: ., target: radios }
     image: ${DIPHY_IMAGES:-diphy-}radios:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     network_mode: host
     volumes:
@@ -476,7 +485,7 @@ services:
     profiles: ["sim"]
     build: { context: ., target: radios }
     image: ${DIPHY_IMAGES:-diphy-}radios:latest
-    platform: linux/amd64
+    platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     environment:
       SOAPY_SDR_PLUGIN_PATH: /opt/diphy-sim

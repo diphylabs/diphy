@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Publishes the multi-arch images of a release: for each image built for both platforms, one
 # OCI index of the amd64 and arm64 images publish-images.sh pushed by digest, tagged as
-# release-tags.sh lists (receiver:1.2.0, receiver:latest ...). Docker pulls the platform it
+# release-tags.sh lists (labs:1.2.0, labs:latest ...). Docker pulls the platform it
 # needs from it. The images themselves are not copied again: the index names them by digest.
 #
 # Adds each index to reports/published.sha256, so the release job attests it as well as the

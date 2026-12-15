@@ -8,7 +8,7 @@
 #   anything else             none
 # Writes to $GITHUB_OUTPUT:
 #   amd64  the images to build for linux/amd64, space-separated
-#   arm64  those of them also built for linux/arm64 (listed under arm64 in images.yaml)
+#   arm64  the images to build for linux/arm64: the same ones
 #   any    true when amd64 is not empty
 # Also fails if a COPY source in the Dockerfile belongs to no image and is not unpublished.
 # Needs yq (v4), jq and the full git history.
@@ -92,10 +92,7 @@ case "${EVENT:-}:${GITHUB_REF:-}" in
     echo "${EVENT:-no event} ${GITHUB_REF:-}: no image" ;;
 esac
 
-arm64=()
-for i in "${selected[@]+"${selected[@]}"}"; do
-  if yq -e ".arm64 // [] | contains([\"$i\"])" "$cfg" > /dev/null 2>&1; then arm64+=("$i"); fi
-done
+arm64=("${selected[@]+"${selected[@]}"}")
 
 if [ "${#selected[@]}" -eq 0 ]; then
   echo "No image to build"

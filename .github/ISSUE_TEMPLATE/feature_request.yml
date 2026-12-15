@@ -1,0 +1,24 @@
+name: Idea or feature request
+description: A tool, decoder, radio or change you'd like to see.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What you'd like
+      description: What it would let you do, and why. Links to the signal, protocol or radio help.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How you do it today
+      description: Another program, a workaround, or not at all.
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you work on it?
+      options:
+        - "Yes, with some pointers"
+        - "I can test it on my station"
+        - "No"

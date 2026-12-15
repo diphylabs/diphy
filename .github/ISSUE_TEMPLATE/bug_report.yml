@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in Labs or one of its tools doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it. For a security vulnerability, don't use this form: see [SECURITY.md](https://github.com/diphylabs/diphy/blob/main/SECURITY.md).
+        Before posting logs or screenshots, remove what you'd rather not share: your location, passwords and tokens, and anything the station decoded about other people.
+  - type: dropdown
+    id: tool
+    attributes:
+      label: Where
+      options:
+        - Labs (home page, radios, sign-in, Logbook)
+        - Observatory
+        - Aircraft
+        - Vessels
+        - Drones
+        - Sensors
+        - Satellites
+        - Receiver
+        - Science
+        - Wildlife
+        - Exposure
+        - Connectors (Flight trackers, Vessel trackers)
+        - Assistant
+        - setup.sh (the installer)
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: The steps that lead to it, if you know them.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release (e.g. v0.2.0), or the commit if you built it yourself.
+    validations:
+      required: true
+  - type: textarea
+    id: station
+    attributes:
+      label: Station
+      description: The host (Raspberry Pi 5, Linux PC, Mac…), the OS, how it is installed (setup.sh, docker compose), and the radios (RTL-SDR v4, HackRF, the simulator…).
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "The service's log around the time it happened: `docker compose logs --since 10m <service>`."
+      render: text

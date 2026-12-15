@@ -1,0 +1,3047 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Observatory · Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<script src="/ui/howto.js"></script>
+<script src="/ui/heard.js"></script>
+<style>
+  /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css. */
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 var(--font); }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 14px; padding: 8px 16px; border-bottom: 1px solid var(--line);
+    background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; letter-spacing: .2px; white-space: nowrap; }
+  header h1 span { color: var(--muted); font-weight: 400; }
+  .group { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  header { flex-wrap: nowrap; gap: 10px; }
+  .hgroup { display: flex; align-items: center; gap: 6px; padding-left: 10px; border-left: 1px solid var(--line); }
+  .hgroup.status { border-left: 0; padding-left: 0; }
+  button.icon { padding: 4px 8px; display: inline-flex; align-items: center; justify-content: center; min-height: 27px; }
+  #pause[aria-pressed="true"] { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); }
+  .range { display: inline-flex; align-items: center; gap: 8px; }
+  .range b { font-weight: 600; min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
+  #scan-pill[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
+  .pnote { margin: 0; color: var(--muted); font-size: 11.5px; }
+  .hgroup.status { gap: 6px; }
+  #scan-pop { right: 0; left: auto; }
+  header button, header select, header .pill, header h1 { flex-shrink: 0; white-space: nowrap; }
+  #band-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; }
+  #band-btn[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
+  #band-label { overflow: hidden; text-overflow: ellipsis; }
+  .band-pop { left: 0; right: auto; width: 780px; padding: 10px 10px 8px; display: grid; gap: 8px 12px;
+    grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: "q q" "list info" "keys keys"; }
+  .band-pop[hidden] { display: none; }
+  #band-q { grid-area: q; }
+  #band-list { grid-area: list; }
+  .band-keys { grid-area: keys; }
+  #band-side { grid-area: info; align-self: start; position: sticky; top: 0; display: flex; flex-direction: column; gap: 8px;
+    font-size: 12px; line-height: 1.5; }
+  #band-info, #band-lock { border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
+  #band-info { padding: 10px 12px; }
+  #band-lock { padding: 9px 12px 11px; }
+  #band-lock h6 { margin: 0 0 6px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  #band-lock .bl-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+  #band-lock label { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 10.5px; }
+  #band-lock input { width: 100%; padding: 3px 7px; }
+  #band-lock input[aria-invalid="true"] { border-color: var(--err); }
+  #band-lock .chips { margin-bottom: 2px; }
+  #band-lock .err { margin: 4px 0 0; }
+  #band-lock .err:empty { display: none; }
+  #band-lock .wide-btn { margin-top: 6px; }
+  #band-info h5 { margin: 0 0 2px; font-size: 13.5px; color: var(--strong); display: flex; align-items: center; gap: 7px; }
+  #band-info h5 i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  #band-info .bi-range { color: var(--muted); font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+  #band-info .bi-svc { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 8px; background: var(--chip); color: var(--text-soft); margin-bottom: 8px; }
+  #band-info p { margin: 0 0 8px; color: var(--text); }
+  #band-info dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; margin: 0; font-size: 11.5px; }
+  #band-info dt { color: var(--muted); }
+  #band-info dd { margin: 0; color: var(--text-soft); }
+  @media (max-width: 900px) {
+    .band-pop { width: min(560px, calc(100vw - 24px)); grid-template-columns: 1fr; grid-template-areas: "q" "list" "info" "keys"; }
+    #band-list { max-height: 40vh; }
+    #band-side { position: static; max-height: 300px; overflow-y: auto; }
+  }
+  #band-q { width: 100%; padding: 6px 10px; }
+  #band-list { max-height: min(60vh, 520px); overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+  .bgroup { margin: 8px 2px 3px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  .bitem { display: grid; grid-template-columns: 10px 1fr auto 64px; align-items: center; gap: 8px; padding: 5px 6px;
+    border-radius: 6px; cursor: pointer; font-variant-numeric: tabular-nums; }
+  .bitem.active { background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--sel-line); }
+  .bitem.current .bname::after { content: ' · in view'; color: var(--muted); font-weight: 400; font-size: 10.5px; }
+  .bitem .sw { width: 10px; height: 10px; border-radius: 3px; }
+  .bitem .bname { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bitem .brange { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .bitem .bpos { position: relative; height: 6px; border-radius: 3px; background: var(--chip); }
+  .bitem .bpos i { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 2px; }
+  .band-empty { padding: 14px 6px; color: var(--muted); }
+  .band-keys kbd { background: var(--kbd); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--text); font: inherit; font-size: 10.5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chips button { padding: 1px 7px; font-size: 11px; border-radius: 10px; }
+  .chips button.on { border-color: var(--primary); color: var(--primary); }
+  .lk-preview { margin: 6px 0 0; font-variant-numeric: tabular-nums; color: var(--text); font-size: 12px; min-height: 1em; }
+  .lk-preview small { color: var(--muted); }
+  .lk-preview:empty { display: none; }
+  .wide-btn { width: 100%; margin-top: 8px; display: inline-flex; justify-content: center; align-items: center; gap: 8px; }
+  .wide-btn kbd { background: var(--kbd); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font: inherit; font-size: 10.5px; }
+  @media (max-width: 1320px) { header { gap: 8px; } .hgroup { padding-left: 8px; } #band-btn { max-width: 160px; } }
+  @media (max-width: 1100px) { header { flex-wrap: wrap; row-gap: 8px; } }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; }
+  .seg button.on { background: var(--seg-on); color: var(--strong); }
+  button, select, input, textarea { font: inherit; color: var(--text); background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--line-hi); }
+  button.primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); }
+  input[type=range] { padding: 0; accent-color: var(--primary); }
+  label.chk { display: flex; align-items: center; gap: 5px; color: var(--muted); cursor: pointer; }
+  .seed { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .spacer { flex: 1; }
+
+  #overview-wrap { height: 92px; border-bottom: 1px solid var(--line); position: relative; background: var(--ov-bg); }
+  canvas { display: block; }
+  #overview { width: 100%; height: 100%; cursor: crosshair; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  #spiral-wrap { flex: 1; position: relative; min-width: 0; }
+  #spiral { width: 100%; height: 100%; cursor: crosshair; }
+  #hud { position: absolute; left: 12px; top: 10px; pointer-events: none; font-variant-numeric: tabular-nums;
+    background: var(--overlay); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+  #hud b { color: var(--strong); font-weight: 600; }
+  #hud .m { color: var(--muted); }
+  #help { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 11.5px; pointer-events: none;
+    background: var(--overlay); border-radius: 8px; padding: 6px 10px; line-height: 1.6; }
+  #help kbd { background: var(--kbd); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--text); font: inherit; }
+  #legend { position: absolute; right: 12px; bottom: 10px; background: var(--overlay-strong); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; width: 250px; font-size: 11px; }
+  #cbar { height: 9px; border-radius: 3px; margin: 4px 0 2px; }
+  .legend-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; color: var(--muted); }
+  .metric-seg button { padding: 2px 10px; font-size: 11.5px; }
+  #cbar-title { color: var(--text-soft); font-size: 11px; line-height: 1.35; }
+  #legend label.hold { margin-top: 6px; font-size: 11px; }
+  #legend label.hold[hidden] { display: none; }
+  .cbar-lbl { display: flex; justify-content: space-between; color: var(--muted); }
+  .svc { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; margin-top: 8px; }
+  .svc span { display: flex; align-items: center; gap: 5px; color: var(--muted); white-space: nowrap; }
+  .svc i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; flex: none; }
+  #tooltip { position: absolute; pointer-events: none; background: var(--tooltip-bg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; font-size: 12px; display: none; max-width: 320px;
+    box-shadow: 0 6px 20px var(--shadow); font-variant-numeric: tabular-nums; }
+  #tooltip .f { font-size: 14px; font-weight: 600; color: var(--strong); }
+  #tooltip .m { color: var(--muted); }
+  #tooltip .sig { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
+
+  aside { width: 430px; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 12px 14px 20px;
+    display: flex; flex-direction: column; }
+  .side-tabs { position: sticky; top: -12px; z-index: 5; display: flex; gap: 4px; margin: -12px -14px 12px; padding: 10px 14px 0;
+    background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
+  .side-tabs button { flex: 1; border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 8px 6px 9px;
+    font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid transparent; }
+  .side-tabs button:hover { color: var(--text); }
+  .side-tabs button[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--primary); }
+  .tcount { font-weight: 500; letter-spacing: 0; color: var(--muted); }
+  .tcount:not(:empty)::before { content: '· '; }
+  .side-pane[hidden] { display: none; }
+  aside[hidden] { display: none; }
+  #aside-resizer { flex: none; width: 8px; margin: 0 -4px; position: relative; cursor: col-resize; z-index: 6; touch-action: none; }
+  #aside-resizer.collapsed { cursor: default; }
+  #aside-resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background .15s; }
+  #aside-resizer:hover::after, #aside-resizer:focus-visible::after, #aside-resizer.dragging::after { background: var(--primary); }
+  /* The arrow tab sits inside the sidebar's left padding while it is shown, and flush with the
+     window's right edge (in the spiral area's margin) while it is hidden: never over the diagram. */
+  #aside-toggle { position: absolute; top: 50%; left: 4px; transform: translateY(-50%); width: 14px; height: 44px; padding: 0;
+    display: flex; align-items: center; justify-content: center; border-radius: 0 6px 6px 0; border-left: 0;
+    background: var(--panel2); color: var(--muted); cursor: pointer; }
+  #aside-toggle:hover { color: var(--strong); border-color: var(--line-hi); }
+  #aside-toggle svg { transition: transform .2s; }
+  #aside-resizer.collapsed #aside-toggle { left: -10px; border-radius: 6px 0 0 6px; border-left: 1px solid var(--line); border-right: 0; }
+  #aside-resizer.collapsed #aside-toggle svg { transform: rotate(180deg); }
+  /* Signals off (the server's OBSERVATORY_SIGNALS): a spectrum analyser, without the signal lists. */
+  body.nosig .side-tabs, body.nosig #pane-latest, body.nosig #ident-sec, body.nosig #labels-row { display: none !important; }
+  body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; }
+  #pane-locked > .card { flex: none; }
+  #pane-latest { flex: 1 0 320px; display: flex; flex-direction: column; min-height: 0; }
+  #pane-latest[hidden], #pane-locked[hidden] { display: none; }
+  /* Locked bands tab: about 1 px smaller than the rest of the page. */
+  #pane-locked { font-size: 12px; }
+  #pane-locked .lock .bw { font-size: 10.5px; }
+  #pane-locked .lock button { font-size: 11px; }
+  #pane-locked .study-head h2 { font-size: 13px; }
+  #pane-locked #st-sub { font-size: 10.5px; }
+  #pane-locked .stat span { font-size: 9.5px; }
+  #pane-locked .stat b { font-size: 11.5px; }
+  #pane-locked h3 { font-size: 11px; }
+  #pane-locked .chip { font-size: 10px; }
+  #pane-locked .cap { font-size: 9.5px; }
+  #pane-locked .hint { font-size: 11px; }   /* the id rules above would otherwise win over [hidden] */
+  /* The Latest signals tab fills the sidebar; its table scrolls inside. */
+  #pane-latest > #latest-card { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; margin-bottom: 0; }
+  #latest-wrap, #band-wrap { flex: 1 1 0; max-height: none; min-height: 0; }
+  #latest-card .tbl-wrap[hidden] { display: none; }
+  .scope-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; min-height: 26px; }
+  .scope-chip { display: inline-flex; align-items: center; gap: 7px; padding: 2px 4px 2px 9px; border-radius: 13px;
+    background: var(--sel-bg); border: 1px solid var(--sel-line); color: var(--text); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .scope-chip i { width: 9px; height: 9px; border-radius: 2px; }
+  .scope-chip b { font-weight: 600; }
+  .scope-chip button { padding: 0 6px; border: 0; background: transparent; color: var(--muted); font-size: 12px; }
+  .scope-chip button:hover { color: var(--text); }
+  .scope-row .pnote b { color: var(--text); font-weight: 600; }
+  .scope-row > button { padding: 2px 9px; font-size: 11.5px; }
+  .h2-count { color: var(--muted); font-weight: 500; letter-spacing: 0; text-transform: none; }
+  aside h2 { font-size: 13px; margin: 0 0 8px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  aside h3 { font-size: 12px; margin: 14px 0 6px; font-weight: 600; color: var(--heading); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .row label { display: flex; flex-direction: column; gap: 3px; flex: 1; color: var(--muted); font-size: 11px; }
+  .row input { width: 100%; }
+  .hint { color: var(--muted); font-size: 11.5px; margin: 4px 0 0; }
+  .err { color: var(--err); font-size: 11.5px; min-height: 1em; margin: 2px 0 0; }
+  #lock-list { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
+  .lock { display: flex; align-items: center; gap: 7px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 7px;
+    cursor: pointer; font-variant-numeric: tabular-nums; }
+  .lock.on { border-color: var(--sel-line); background: var(--sel-bg); }
+  .lock .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .lock .rng { flex: 1; }
+  .lock .bw { color: var(--muted); font-size: 11px; }
+  .lock button { padding: 1px 6px; font-size: 12px; }
+  /* log: a signal picked for the Logbook. */
+  button[data-log][aria-pressed="true"], button[data-watch][aria-pressed="true"] { background: var(--sel-bg); border-color: var(--sel-line); color: var(--ok); }
+  /* Identified: a green seal before the name. Not yet: the allocation, in grey. */
+  svg.idmark { width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px; fill: var(--ok); }
+  svg.idmark .tick { fill: none; stroke: var(--card); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  td.lbl.unid { color: var(--muted); }
+  /* A signal's buttons, as icons. */
+  td.ibs { white-space: nowrap; }
+  button.ib { padding: 2px 4px; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; }
+  button.ib svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .logged { display: inline-block; font-size: 9.5px; padding: 0 4px; border-radius: 4px; margin-left: 4px; vertical-align: 1px;
+    border: 1px solid var(--sel-line); color: var(--text-soft); }
+  #study-empty { color: var(--muted); }
+  .study-head { display: flex; align-items: center; gap: 8px; }
+  .study-head h2 { margin: 0; flex: 1; text-transform: none; letter-spacing: 0; color: var(--strong); font-size: 14px; }
+  .study-head .sw { width: 12px; height: 12px; border-radius: 3px; }
+  #st-sub { color: var(--muted); font-size: 11.5px; margin: 3px 0 10px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+  .stat { background: var(--stat); border-radius: 7px; padding: 5px 7px; }
+  .stat span { display: block; color: var(--muted); font-size: 10.5px; }
+  .stat b { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  #st-spec { width: 100%; height: 190px; border-radius: 6px; cursor: crosshair; }
+  #st-wf { width: 100%; height: 130px; border-radius: 6px; margin-top: 4px; background: var(--cv-wf-bg); cursor: crosshair; }
+  #st-receiver svg { width: 11px; height: 11px; fill: currentColor; flex: none; }
+  #st-log svg, #st-watch svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  #st-log[aria-pressed="true"], #st-watch[aria-pressed="true"] { color: var(--ok); }
+  #st-receiver[hidden] { display: none; }
+  .cap { color: var(--muted); font-size: 10.5px; display: flex; justify-content: space-between; margin-top: 2px; }
+  .tbl-wrap { max-height: 230px; overflow: auto; border: 1px solid var(--line); border-radius: 7px; }
+  .tbl-wrap td.lbl { min-width: 130px; }
+  .h3n { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 4px 6px; text-align: left; white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--th); color: var(--muted); font-weight: 500; }
+  tbody tr { cursor: pointer; border-top: 1px solid var(--row-line); }
+  tbody tr:hover { background: var(--row-hover); }
+  td.lbl { white-space: normal; color: var(--text-soft); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dot-off2); display: inline-block; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  td button { padding: 0 5px; font-size: 11px; }
+  #st-alloc { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 10px; background: var(--chip);
+    font-size: 11px; color: var(--text-soft); }
+  .chip i { width: 8px; height: 8px; border-radius: 2px; }
+  textarea { width: 100%; min-height: 64px; resize: vertical; }
+
+  #dev-list { display: flex; flex-direction: column; gap: 6px; }
+  #hw-out { white-space: pre-wrap; font-size: 10.5px; color: var(--heading); background: var(--cv-plot-bg); border-radius: 6px; padding: 6px;
+    max-height: 180px; overflow: auto; margin: 8px 0 0; }
+  #db-stats { color: var(--muted); font-size: 11.5px; margin: 0 0 8px; }
+  td.ago { color: var(--muted); }
+  .src { display: inline-block; font-size: 9.5px; padding: 0 4px; border-radius: 4px; margin-left: 4px; vertical-align: 1px;
+    border: 1px solid var(--line); color: var(--muted); }
+  .src.iq { border-color: var(--ok); color: var(--ok); }
+  .src.spectrum { border-color: var(--accent2); color: var(--accent2); }
+  td button.busy { opacity: .6; }
+  td.lbl[data-rename] { cursor: text; }
+  /* A phone: the page scrolls, the spiral takes the width (a square, at most 62 % of the height), its
+     colour key goes under it, and the sidebar under that at full width. The mouse and key hints are left out. */
+  @media (max-width: 700px) {
+    html, body { height: auto; }
+    body { overflow: auto; }
+    main { flex-direction: column; }
+    #spiral-wrap { flex: none; }
+    #spiral { height: min(100vw, 62vh); }
+    #hud { max-width: calc(100% - 24px); }
+    #help, #aside-resizer { display: none; }
+    #legend { position: static; width: auto; margin: 8px 12px 0; }
+    aside { width: auto !important; border-left: 0; border-top: 1px solid var(--line); margin-top: 12px; overflow: visible; }
+    .side-tabs { top: 0; }
+    aside#sidebar[hidden] { display: flex !important; } /* its hide tab is gone here, so it always shows */
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Observatory</h1>
+
+  <span class="spacer"></span>
+  <div class="hgroup" role="group" aria-label="Navigate">
+    <button id="pause" class="icon" title="Pause the display (Space). Pan and zoom still work." aria-label="Pause" aria-pressed="false"></button>
+    <div class="pop-wrap">
+      <button id="band-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="band-pop" title="Find and jump to a band (J or /)">
+        <span id="band-label">Bands</span> ▾</button>
+      <div id="band-pop" class="pop band-pop" role="dialog" aria-label="Bands" hidden>
+        <input id="band-q" type="search" placeholder="Search a band, service or frequency (e.g. airband, 433, 145.5M)"
+          aria-label="Search bands" aria-controls="band-list" autocomplete="off" spellcheck="false" />
+        <div id="band-list" role="listbox" aria-label="Bands"></div>
+        <div id="band-side">
+          <div id="band-info" aria-live="polite"></div>
+          <form id="band-lock" autocomplete="off" aria-label="Lock this band">
+            <h6>Lock this band</h6>
+            <div class="bl-row">
+              <label>Centre<input id="bl-center" spellcheck="false" /></label>
+              <label>Width<input id="bl-bw" spellcheck="false" /></label>
+            </div>
+            <div class="chips" id="bl-widths"></div>
+            <p class="lk-preview" id="bl-preview"></p>
+            <p class="err" id="bl-err" role="alert"></p>
+            <button type="submit" class="primary wide-btn">Lock</button>
+          </form>
+        </div>
+        <p class="pnote band-keys"><kbd>↑</kbd><kbd>↓</kbd> choose · <kbd>Enter</kbd> go · <kbd>Shift</kbd>+<kbd>Enter</kbd> lock · <kbd>Esc</kbd> close</p>
+      </div>
+    </div>
+    <button id="reset" class="icon" aria-label="Whole spectrum" title="Whole spectrum, 500 kHz – 2 GHz (0)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
+  </div>
+
+
+  <div class="hgroup status" role="status">
+    <button class="pill" id="conn" title="Live connection to the observatory server"><i></i><span>connecting…</span></button>
+  <div class="pop-wrap">
+      <button class="pill" id="scan-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="scan-pop"
+        title="Scanners (S)"><i></i><span>scanners</span> ▾</button>
+      <div id="scan-pop" class="pop wide-pop" role="dialog" aria-label="Scanners" hidden>
+        <section>
+          <h4>Coverage <span class="h4-note" id="scan-summary"></span></h4>
+          <div id="coverage"></div>
+        </section>
+        <section>
+          <h4>Scanners</h4>
+          <div id="dev-list"><span class="hint">Waiting for the server…</span></div>
+        </section>
+        <section id="ident-sec">
+          <h4>IQ identification</h4>
+          <p class="pnote" id="ident-status">—</p>
+        </section>
+        <section>
+          <h4>Hardware</h4>
+          <div class="prow"><span class="pnote">Lists the radios the server can see. A radio busy scanning reports as in use.</span>
+            <button id="hw-probe">Probe</button></div>
+          <pre id="hw-out" hidden></pre>
+        </section>
+      </div>
+    </div>
+  </div>
+  <div class="hbtns"><span id="howto-mount"></span>
+  <div id="view-mount" hidden>
+      <section id="view-spiral">
+        <h2>Spiral</h2>
+        <div class="prow"><span>Frequency scale</span>
+          <div class="seg"><button id="scale-log" class="on" aria-pressed="true">Log</button><button id="scale-lin" aria-pressed="false">Linear</button></div>
+        </div>
+        <div class="prow"><span>Fibonacci tiles</span>
+          <span class="range"><input id="tiles" type="range" min="7" max="15" value="12" aria-label="Fibonacci tiles" /><b id="tiles-val">12</b></span>
+        </div>
+        <label class="prow chk" id="labels-row"><span>Signal labels</span><input id="labels" type="checkbox" checked /></label>
+      </section>
+  </div></div>
+</header>
+<script>
+// The View menu: the spiral's settings, then the theme and signal palette every Labs page shares.
+Diphy.view({ id: 'view', mount: document.getElementById('view-mount'), sections: [document.getElementById('view-spiral')], manage: false, key: 'V' });
+// How to use the Observatory: the standard guide (ui/howto.js), with the keyboard shortcuts.
+Howto.button('observatory', document.getElementById('howto-mount'));
+</script>
+
+<div id="overview-wrap"><canvas id="overview"></canvas></div>
+
+<main>
+  <section id="spiral-wrap">
+    <canvas id="spiral"></canvas>
+    <div id="hud"></div>
+    <div id="help">
+      <kbd>wheel</kbd> zoom at cursor · <kbd>click</kbd> a tile to drill into its band · <kbd>drag</kbd> ←→ pan · <kbd>right-click</kbd> back<br />
+      <kbd>shift</kbd>+<kbd>drag</kbd> on spiral / overview / study plot → lock bandwidth · <kbd>L</kbd> lock current view<br />
+      drag the overview window to pan · <kbd>←</kbd><kbd>→</kbd> pan · <kbd>+</kbd><kbd>−</kbd> zoom
+    </div>
+    <div id="legend">
+      <div class="legend-head">
+        <span>Colour by</span>
+        <div class="seg metric-seg" role="group" aria-label="Colour the spectrum by">
+          <button id="metric-power" class="on" aria-pressed="true" title="Received signal level right now (M)">Level</button><button id="metric-occ" aria-pressed="false" title="How often each frequency was busy over recent sweeps (M)">Activity</button>
+        </div>
+      </div>
+      <div id="cbar-title"></div>
+      <div id="cbar"></div>
+      <div class="cbar-lbl"><span id="cbar-lo"></span><span id="cbar-mid"></span><span id="cbar-hi"></span></div>
+      <label class="chk hold" id="maxhold-row" title="Keep the highest level seen in each bin until you change the view"><input id="maxhold" type="checkbox" /> Hold peaks</label>
+      <div class="svc" id="svc-legend"></div>
+    </div>
+    <div id="tooltip"></div>
+  </section>
+
+  <div id="aside-resizer" role="separator" aria-orientation="vertical" aria-controls="sidebar" tabindex="0"
+    aria-label="Sidebar width" title="Drag to resize the sidebar · double-click to reset · ←/→ when focused">
+    <button id="aside-toggle" aria-controls="sidebar" aria-expanded="true" aria-label="Hide sidebar" title="Hide sidebar (\)"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg></button>
+  </div>
+  <aside id="sidebar">
+    <div class="side-tabs" role="tablist" aria-label="Sidebar">
+      <button role="tab" id="tab-locked" aria-controls="pane-locked" aria-selected="true" title="Locked bands and the study of the selected one (T)">Locked bands <span class="tcount" id="tab-locked-count"></span></button>
+      <button role="tab" id="tab-latest" aria-controls="pane-latest" aria-selected="false" tabindex="-1" title="The signals in the locked bands, newest first (T)">Latest signals <span class="tcount" id="tab-latest-count"></span></button>
+    </div>
+    <div id="pane-locked" class="side-pane" role="tabpanel" aria-labelledby="tab-locked">
+
+    <section class="card">
+      <div id="lock-list"></div>
+    </section>
+
+    <section class="card" id="study">
+      <div id="study-empty">No band locked yet. Lock one to study it in detail.</div>
+      <div id="study-body" hidden>
+        <div class="study-head">
+          <span class="sw" id="st-sw"></span>
+          <h2 id="st-title"></h2>
+          <button id="st-receiver" class="icon" aria-label="Play in the Receiver" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1 L9 5 L2 9 Z"/></svg></button>
+          <button id="st-log" class="icon" aria-label="Log this band" aria-pressed="false"></button>
+          <button id="st-watch" class="icon" aria-label="Watch this band" aria-pressed="false"></button>
+          <button id="st-zoom" class="icon" aria-label="Zoom to this band" title="Zoom the spiral to this band">⤢</button>
+          <button id="st-unlock" class="icon" aria-label="Unlock this band" title="Unlock this band">✕</button>
+        </div>
+        <div id="st-sub"></div>
+        <div class="stats" id="st-stats"></div>
+        <canvas id="st-spec"></canvas>
+        <div class="cap"><span><span style="color:var(--cv-live)">━</span> live · <span style="color:var(--cv-avg)">━</span> average · <span style="color:var(--cv-peak)">━</span> peak hold · <span style="color:var(--cv-floor)">┄</span> floor + 10 dB</span><span>drag here or on the waterfall → sub-lock</span></div>
+        <canvas id="st-wf"></canvas>
+        <div class="cap"><span>waterfall · newest on top</span><span id="st-wf-time"></span></div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th></th><th>Frequency</th><th>BW</th><th>Mod</th><th>Avg</th><th>Duty</th><th>Identity</th><th>First seen</th><th></th></tr></thead>
+            <tbody id="st-sigs"></tbody>
+          </table>
+        </div>
+        <h3>Allocations overlapping</h3>
+        <div id="st-alloc"></div>
+        <h3>Analyst notes</h3>
+        <textarea id="st-notes" placeholder="Observations, hypotheses, follow-ups… (shared with everyone using the Observatory)"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button id="st-json">Export JSON</button>
+          <button id="st-csv">Export CSV</button>
+          <button id="st-reset">Reset averages</button>
+        </div>
+      </div>
+    </section>
+    </div>
+    <div id="pane-latest" class="side-pane" role="tabpanel" aria-labelledby="tab-latest" hidden>
+    <section class="card" id="latest-card">
+      <div class="scope-row" id="latest-scope"></div>
+      <p id="db-stats"></p>
+      <div class="tbl-wrap" id="band-wrap" hidden>
+        <table>
+          <thead><tr><th></th><th>Frequency</th><th>BW</th><th>Mod</th><th>Avg</th><th>Duty</th><th>Identity</th><th>First seen</th><th></th></tr></thead>
+          <tbody id="st-table"></tbody>
+        </table>
+      </div>
+      <div class="tbl-wrap" id="latest-wrap">
+        <table>
+          <thead><tr><th></th><th>Frequency</th><th>BW</th><th>Level</th><th>Identity</th><th>First seen</th></tr></thead>
+          <tbody id="latest"></tbody>
+        </table>
+      </div>
+    </section>
+    </div>
+  </aside>
+</main>
+
+<script>
+"use strict";
+
+// Watch (see “Watch: alerts from the Watchlist”): the glasses, the Logbook keys of bands and
+// signals, and which of them have a watch on them.
+const GLASSES = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.5" cy="15" r="3.5"/><circle cx="17.5" cy="15" r="3.5"/><path d="M10 15c1.3-1.2 2.7-1.2 4 0M3 15l2-8h2.5M21 15l-2-8h-2.5"/></svg>';
+const bandKey = L => `observatory/band/${Math.round(L.lo)}-${Math.round(L.hi)}`;
+const signalKey = id => `observatory/signal/${id}`;
+const watched = new Map(); // Logbook key of a band or signal → the id of a watch on it
+
+// ---------------------------------------------------------------- constants
+const F_MIN = 500e3, F_MAX = 2e9;
+const LN_MIN = Math.log(F_MIN), LN_MAX = Math.log(F_MAX);
+let DB_LO = -120, DB_HI = -20;   // colour scale, auto-ranged from live data
+const MIN_SPAN = 1000;
+const HALF_PI = Math.PI / 2, TAU = Math.PI * 2;
+const FONT = '"Red Hat Text", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const kHz = 1e3, MHz = 1e6;
+const LOCK_COLORS = ['#ff8fab', '#8ecae6', '#f15bb5', '#90be6d', '#fb8500', '#00f5d4', '#c77dff'];
+const STORE_KEY = 'observatory.v1';
+
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// The signal colour map is the Labs-wide palette (ui/diphy.js, picked in View).
+let CMAP, CMAP_CSS;
+function setCmap() { CMAP = Diphy.colormap(); CMAP_CSS = CMAP.map(([r, g, b]) => `rgb(${r},${g},${b})`); }
+const cIdx = v => clamp(Math.round(v * 255), 0, 255);
+
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+}
+
+// ---------------------------------------------------------------- formatting
+function fmtF(f, res) {
+  const unit = f >= 1e9 ? 1e9 : f >= 1e6 ? 1e6 : 1e3;
+  const suf = unit === 1e9 ? 'GHz' : unit === 1e6 ? 'MHz' : 'kHz';
+  const dec = clamp(res ? Math.ceil(Math.log10(unit / res) - 1e-9) : 3, 0, 6);
+  return (f / unit).toFixed(dec) + ' ' + suf;
+}
+function fmtBW(bw) {
+  const [unit, suf] = bw >= 1e9 ? [1e9, 'GHz'] : bw >= 1e6 ? [1e6, 'MHz'] : bw >= 1e3 ? [1e3, 'kHz'] : [1, 'Hz'];
+  return +(bw / unit).toPrecision(4) + ' ' + suf;
+}
+function fmtZoom(z) {
+  if (z >= 1e6) return '×' + (z / 1e6).toFixed(1) + 'M';
+  if (z >= 1e3) return '×' + (z / 1e3).toFixed(1) + 'k';
+  return '×' + z.toFixed(z < 10 ? 1 : 0);
+}
+function parseFreq(str) {
+  const m = /^\s*([\d.]+(?:e[+-]?\d+)?)\s*([kmg]?)\s*(?:hz)?\s*$/i.exec(str || '');
+  if (!m) return NaN;
+  const v = parseFloat(m[1]);
+  const s = m[2].toLowerCase();
+  if (s === 'k') return v * 1e3;
+  if (s === 'm') return v * 1e6;
+  if (s === 'g') return v * 1e9;
+  return v < 3000 ? v * 1e6 : v;
+}
+function niceStep(x) {
+  const p = Math.pow(10, Math.floor(Math.log10(x)));
+  const m = x / p;
+  return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------------------------------------------------------------- allocations (served by the backend)
+const SERVICES = {
+  broadcast: { label: 'Broadcast', color: '#ff6b6b' },
+  amateur:   { label: 'Amateur', color: '#ff8fab' },
+  aero:      { label: 'Aeronautical', color: '#4cc9f0' },
+  maritime:  { label: 'Maritime', color: '#3a86ff' },
+  mobile:    { label: 'Cellular', color: '#b388ff' },
+  land:      { label: 'Land mobile / PMR', color: '#90be6d' },
+  satellite: { label: 'Satellite / GNSS', color: '#06d6a0' },
+  ism:       { label: 'ISM / SRD', color: '#f8961e' },
+  science:   { label: 'Science / protected', color: '#f72585' },
+  unknown:   { label: 'Unidentified ◆', color: '#ffffff' },
+};
+const svcOf = s => SERVICES[s.svc] || SERVICES.unknown;
+const BASE_SVC = Object.fromEntries(Object.entries(SERVICES).map(([k, v]) => [k, v.color]));
+const BASE_LOCKS = [...LOCK_COLORS];
+// How a signal was identified: IQ fingerprint, spectrum features, or only the band it sits in.
+const SRC = { iq: ['IQ', 'identified from an IQ capture'], spectrum: ['≈', 'identified from its sweep spectrum'], band: ['band', 'only the allocation is known'] };
+const srcBadge = (src, score) => {
+  const [t, d] = SRC[src] || SRC.band;
+  return `<span class="src ${esc(src || 'band')}" title="${d}${score ? ` · score ${Math.round(score)}` : ''}">${t}</span>`;
+};
+function identTitle(s) {
+  const lines = [`${s.modulation || ''} — ${(SRC[s.ident_source] || SRC.band)[1]}${s.ident_score ? `, score ${Math.round(s.ident_score)}` : ''}`];
+  if (s.iq_summary) lines.push('IQ: ' + s.iq_summary);
+  try {
+    const c = JSON.parse(s.candidates || '[]');
+    if (c.length) lines.push('Candidates:', ...c.map(x => `  ${x.score} ${x.name} (${x.why || x.mod})`));
+  } catch { /* ignore */ }
+  if (s.label_locked) lines.push('Label set by you (clear it to return to automatic).');
+  lines.push('Double-click to rename.');
+  return lines.join('\n');
+}
+
+let BANDS = [];   // [{lo, hi, svc, name, mod}] from GET api/bands
+
+const PRESETS = [
+  ['Full spectrum', F_MIN, F_MAX],
+  ['MW AM broadcast', 520 * kHz, 1610 * kHz],
+  ['HF (3–30 MHz)', 3 * MHz, 30 * MHz],
+  ['20 m amateur', 13.99 * MHz, 14.36 * MHz],
+  ['CB / 27 MHz', 26.9 * MHz, 27.4 * MHz],
+  ['FM broadcast', 87.5 * MHz, 108 * MHz],
+  ['VHF airband', 108 * MHz, 137 * MHz],
+  ['Marine VHF + AIS', 156 * MHz, 162.1 * MHz],
+  ['DAB+ Band III', 174 * MHz, 240 * MHz],
+  ['433 MHz ISM', 432.9 * MHz, 434.9 * MHz],
+  ['UHF TV', 470 * MHz, 694 * MHz],
+  ['Cellular 700–960', 700 * MHz, 960 * MHz],
+  ['ADS-B 1090', 1085 * MHz, 1095 * MHz],
+  ['GNSS L-band', 1160 * MHz, 1610 * MHz],
+  ['1.7–2 GHz', 1700 * MHz, 2000 * MHz],
+];
+
+// Tracked emitters streamed by the server: {id, fc, bw, pwr, cur, peak, snr, duty, active, svc, band, label, mod, first, last, dev}
+let signals = [];
+const sigById = new Map();
+function setSignals(list) {
+  signals = list.map(s => ({ ...s, h: s.bw / 2 })).sort((a, b) => a.fc - b.fc);
+  sigById.clear();
+  for (const s of signals) sigById.set(s.id, s);
+}
+
+const fin = v => v === v && Math.abs(v) !== Infinity;
+const fmtDb = (v, d = 1) => fin(v) ? `${v.toFixed(d)} dB` : '—';
+function ago(t) {
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  return s < 60 ? `${s | 0}s ago` : s < 3600 ? `${(s / 60) | 0}m ago` : s < 86400 ? `${(s / 3600) | 0}h ago` : `${(s / 86400) | 0}d ago`;
+}
+
+
+// ---------------------------------------------------------------- themes and palettes
+// Themes set the interface colours (CSS tokens under :root[data-theme=...]; the
+// canvas palette P is read from them) plus service and lock colours.
+// Palettes set the colour map for signal levels, independently of the theme.
+const THEMES = {
+  midnight: { name: 'Midnight' },
+  daylight: { name: 'Daylight',
+    svc: { broadcast: '#d93b3b', amateur: '#b03a5b', aero: '#0a86b8', maritime: '#2f62d6', mobile: '#7a4fe0', land: '#4f8a2b',
+      satellite: '#078f6c', ism: '#c9650a', science: '#c2185b', unknown: '#111827' },
+    locks: ['#b03a5b', '#2b7fb0', '#c2187a', '#4f8a2b', '#d4620a', '#0a8a78', '#7a3fc6'] },
+};
+// The theme and the palette are shared by every Labs page (ui/diphy.js).
+const THEME_KEY = Diphy.THEME_KEY;
+let P = {};
+
+const store_ = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode: not remembered */ } } };
+
+
+function applyTheme(id) {
+  if (!THEMES[id]) id = 'midnight';
+  const th = THEMES[id];
+  document.documentElement.dataset.theme = id;
+  const cs = getComputedStyle(document.documentElement), v = name => cs.getPropertyValue('--' + name).trim();
+  P = {
+    tile: v('cv-tile'), wedge: v('cv-wedge'), nodata: v('cv-nodata'), grid: v('cv-grid'), arc: v('cv-arc'), tick: v('cv-tick'),
+    tickMajor: v('cv-tick-major'), tickMinor: v('cv-tick-minor'), caption: v('cv-caption'), captionStrong: v('cv-caption-strong'),
+    idle: v('cv-idle'), mark: v('cv-mark'), markDim: v('cv-mark-dim'), cursor: v('cv-cursor'), axisText: v('cv-axis-text'),
+    axisLine: v('cv-axis-line'), shade: v('cv-shade'), frame: v('cv-frame'), brush: v('cv-brush'), hover: v('cv-hover'),
+    labelBg: v('cv-label-bg'), labelText: v('cv-label-text'), plotBg: v('cv-plot-bg'), plotGrid: v('cv-plot-grid'),
+    plotText: v('cv-plot-text'), wfBg: v('cv-wf-bg'), live: v('cv-live'), avg: v('cv-avg'), peak: v('cv-peak'), floor: v('cv-floor'),
+    accent: v('accent'),
+  };
+  for (const k of Object.keys(SERVICES)) SERVICES[k].color = (th.svc && th.svc[k]) || BASE_SVC[k];
+  BASE_LOCKS.forEach((c, i) => { LOCK_COLORS[i] = (th.locks && th.locks[i]) || c; });
+  for (const L of state.locks) L.color = LOCK_COLORS[(L.n - 1) % LOCK_COLORS.length];
+  store_.set(THEME_KEY, id);
+}
+
+// Repaint everything that baked colours in.
+function rethemeUI() {
+  renderSvcLegend();
+  updateLegend();
+  renderLockList();
+  renderLatest();
+  renderSelTable();
+  if (study.lock) rebuildStudy();
+  dirty = true;
+}
+
+// Themes removed in favour of palettes carry over as the matching palette.
+const OLD_THEMES = { night: 'night', phosphor: 'phosphor', contrast: 'inferno' };
+function initialTheme() {
+  const t = Diphy.storedTheme();
+  if (THEMES[t]) return t;
+  if (OLD_THEMES[t] && !store_.get('diphy.palette') && !store_.get('observatory.palette')) Diphy.setPalette(OLD_THEMES[t]);
+  if (OLD_THEMES[t]) return 'midnight';
+  return matchMedia('(prefers-color-scheme: light)').matches ? 'daylight' : 'midnight';
+}
+
+// A palette change recolours what is drawn from now on; the waterfall history is restarted.
+function repaletteUI() {
+  updateLegend();
+  if (study.B) {
+    wfCtx.setTransform(1, 0, 0, 1, 0, 0);
+    wfCtx.fillStyle = P.wfBg; wfCtx.fillRect(0, 0, stWf.width, stWf.height);
+  }
+  dirty = true;
+}
+
+// ---------------------------------------------------------------- measurement bins (peak detector)
+// Display bins. Values come from the server (max-pooled per bin); NaN = no scanner covers the bin.
+function makeBins(n) {
+  const nan = () => new Float32Array(n).fill(NaN);
+  return { n, lo: new Float64Array(n), hi: new Float64Array(n), noise: nan(), live: nan(), occ: nan(), hold: nan() };
+}
+function lowerBoundHi(B, f) {
+  let a = 0, b = B.n;
+  while (a < b) { const m = (a + b) >> 1; if (B.hi[m] < f) a = m + 1; else b = m; }
+  return a;
+}
+function binOf(B, f) { return clamp(lowerBoundHi(B, f), 0, B.n - 1); }
+function updateHold(B) {
+  for (let k = 0; k < B.n; k++) { const v = B.live[k]; if (v === v && !(B.hold[k] >= v)) B.hold[k] = v; }
+}
+
+// ---------------------------------------------------------------- live connection
+// Each bins object is a "view": it is described to the server (B.desc: lo..hi on a log or
+// linear axis, cut into parts of equal bins; else its edges), which answers with binary
+// frames of live / noise / occupancy pooled onto exactly those bins. A view that keeps
+// changing (zoom, pan, a zoom's animation) is sent once it rests for VIEW_QUIET ms, and at
+// most every VIEW_EVERY ms while it moves; meanwhile the last frame is redrawn onto the new
+// bins (resampleView), and answers for edges sent since are still used the same way.
+const VIEW_QUIET = 150, VIEW_EVERY = 300;
+const live = { ws: null, open: false, views: new Map(), ver: {}, sched: new Map(), sent: new Map(), retry: 1000, devices: [], coverage: [] };
+const utf8 = new TextDecoder();
+
+function bindView(id, B) {
+  B.id = id;
+  B.ver = live.ver[id] = (live.ver[id] || 0) + 1;
+  live.views.set(id, B);
+  sendView(id);
+}
+function sendView(id) {
+  const s = live.sched.get(id) || {};
+  live.sched.set(id, s);
+  const now = performance.now();
+  if (!s.first) s.first = now;
+  clearTimeout(s.timer);
+  s.timer = setTimeout(() => flushView(id), Math.min(VIEW_QUIET, Math.max(0, s.first + VIEW_EVERY - now)));
+}
+function flushView(id) {
+  const s = live.sched.get(id);
+  if (s) { clearTimeout(s.timer); s.first = 0; }
+  const B = live.views.get(id);
+  if (!live.open || !B || !B.n) return;
+  const msg = { type: 'view', id, ver: B.ver };
+  if (B.desc) Object.assign(msg, B.desc);
+  else {
+    msg.edges = new Array(B.n + 1);
+    for (let k = 0; k < B.n; k++) msg.edges[k] = B.lo[k];
+    msg.edges[B.n] = B.hi[B.n - 1];
+  }
+  live.sent.set(id, { ver: B.ver, n: B.n, lo: B.lo.slice(), hi: B.hi.slice() });
+  live.ws.send(JSON.stringify(msg));
+}
+// Redraw a view's last frame onto its current bins: each bin takes the strongest level and
+// occupancy, and the mean noise, of the old bins it overlaps (NaN where none had data).
+function resampleView(B) {
+  const S = B.last;
+  if (!S) return;
+  let j = 0;
+  for (let k = 0; k < B.n; k++) {
+    const a = B.lo[k], b = B.hi[k];
+    while (j < S.n && S.hi[j] <= a) j++;
+    let lv = NaN, oc = NaN, ns = 0, nn = 0;
+    for (let i = j; i < S.n && S.lo[i] < b; i++) {
+      const l = S.live[i], o = S.occ[i], f = S.noise[i];
+      if (l === l && !(lv >= l)) lv = l;
+      if (o === o && !(oc >= o)) oc = o;
+      if (f === f) { ns += f; nn++; }
+    }
+    B.live[k] = lv; B.occ[k] = oc; B.noise[k] = nn ? ns / nn : NaN;
+  }
+}
+function setConn(cls, text) {
+  const el = document.getElementById('conn');
+  el.className = 'pill ' + cls;
+  el.lastElementChild.textContent = text;
+}
+function connectLive() {
+  // Relative to the page: it is served at /tools/observatory/ behind Labs, or at / on its own.
+  const wsURL = new URL('ws', location.href);
+  wsURL.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(wsURL);
+  ws.binaryType = 'arraybuffer';
+  live.ws = ws;
+  ws.onopen = () => {
+    live.open = true; live.retry = 1000;
+    setConn('ok', 'live');
+    if (state.paused) ws.send(JSON.stringify({ type: 'pause' }));   // before the views, so they are answered frozen
+    for (const id of live.views.keys()) flushView(id);
+  };
+  ws.onclose = () => {
+    if (live.ws !== ws) return;
+    live.open = false;
+    setConn('bad', 'reconnecting…');
+    setTimeout(connectLive, live.retry);
+    live.retry = Math.min(live.retry * 2, 15000);
+  };
+  ws.onerror = () => ws.close();
+  ws.onmessage = e => typeof e.data === 'string' ? onJson(JSON.parse(e.data)) : onSpectrum(e.data);
+}
+// While paused the server answers view changes (pan, zoom, new lock) from a
+// snapshot taken at the pause, so the frozen spectrum can still be explored.
+function onSpectrum(buf) {
+  const dv = new DataView(buf);
+  const idLen = dv.getUint8(1);
+  const id = utf8.decode(new Uint8Array(buf, 2, idLen));
+  let o = 2 + idLen;
+  const ver = dv.getUint32(o, true), n = dv.getUint32(o + 4, true);
+  o += 8;
+  const B = live.views.get(id), sent = live.sent.get(id);
+  // An answer for the edges last sent: the current ones, or (the view moved since) older ones,
+  // whose frame is then redrawn onto the current bins. Anything older is dropped.
+  if (!B || !sent || sent.ver !== ver || sent.n !== n) return;
+  const S = { n, lo: sent.lo, hi: sent.hi, live: new Float32Array(n), noise: new Float32Array(n), occ: new Float32Array(n) };
+  if (dv.getUint8(0) === 2) {   // a byte per value: base + v/2 dB, occupancy v/254, 255 no data
+    const base = dv.getFloat32(o, true), q = new Uint8Array(buf, o + 4, 3 * n);
+    for (let k = 0; k < n; k++) {
+      const l = q[k], f = q[n + k], c = q[2 * n + k];
+      S.live[k] = l === 255 ? NaN : base + l / 2;
+      S.noise[k] = f === 255 ? NaN : base + f / 2;
+      S.occ[k] = c === 255 ? NaN : c / 254;
+    }
+  } else {
+    const arr = i => new Float32Array(buf.slice(o + i * 4 * n, o + (i + 1) * 4 * n));
+    S.live.set(arr(0)); S.noise.set(arr(1)); S.occ.set(arr(2));
+  }
+  if (B.ver !== ver && B !== spiralB) return;   // only the spiral moves under its frames (the study averages them)
+  B.last = S;
+  if (B.ver === ver) { B.live.set(S.live); B.noise.set(S.noise); B.occ.set(S.occ); }
+  else resampleView(B);
+  if (B === spiralB) { if (state.maxHold) updateHold(B); tileOcc(); }
+  else if (B === ov.B) { if (!state.paused) autoRange(B); }
+  else if (B === study.B) { if (state.paused) drawStudySpec(); else studyTick(); }   // frozen: no averaging, no waterfall row
+  dirty = true;
+}
+// The server sends every live signal once, then only those that changed and
+// those gone. They are kept here while paused and shown on resume.
+const liveSigs = new Map();
+function onJson(m) {
+  if (m.type === 'signals') {
+    if (m.full) liveSigs.clear();
+    for (const s of m.signals || []) liveSigs.set(s.id, s);
+    for (const [id, fc, bw, pwr, cur, peak, snr, duty, active, last] of m.upd || []) {
+      const s = liveSigs.get(id);
+      if (s) Object.assign(s, { fc, bw, pwr, cur, peak, snr, duty, active: !!active, last });
+    }
+    for (const id of m.gone || []) liveSigs.delete(id);
+    if (!state.paused) showLiveSignals();
+  } else if (m.type === 'devices') {
+    live.devices = m.devices || [];
+    live.coverage = m.coverage || [];
+    renderDevices();
+    if (!study.rows.length) renderStudySignals(); // the "no radio sweeps it" note follows the radios
+  }
+}
+
+function showLiveSignals() {
+  setSignals([...liveSigs.values()]);
+  renderLatest();
+  if (study.B) updateStudyStats();
+  refreshSelDots();
+  dirty = true;
+}
+
+// Colour scale follows the data: SDR levels are uncalibrated and differ per device and gain.
+let rangeInit = false;
+function autoRange(B) {
+  const nf = [], lv = [];
+  for (let k = 0; k < B.n; k++) {
+    if (B.noise[k] === B.noise[k]) nf.push(B.noise[k]);
+    if (B.live[k] === B.live[k]) lv.push(B.live[k]);
+  }
+  if (!lv.length) return;
+  nf.sort((a, b) => a - b); lv.sort((a, b) => a - b);
+  const lo = (nf.length ? nf[Math.floor(nf.length * 0.05)] : lv[Math.floor(lv.length * 0.05)]) - 6;
+  const hi = Math.max(lo + 40, lv[lv.length - 1] + 3);
+  const a = rangeInit ? 0.1 : 1;
+  rangeInit = true;
+  const nlo = Math.round(lerp(DB_LO, lo, a)), nhi = Math.round(lerp(DB_HI, hi, a));
+  if (nlo !== DB_LO || nhi !== DB_HI) { DB_LO = nlo; DB_HI = nhi; updateLegend(); }
+}
+
+// ---------------------------------------------------------------- scanners & latest signals panels
+// Log position of f across 500 kHz – 2 GHz, in %.
+const covPct = f => clamp((Math.log(f) - LN_MIN) / (LN_MAX - LN_MIN), 0, 1) * 100;
+const scanDetailsOpen = new Set();   // keep "command" disclosures open across live refreshes
+
+function renderDevices() {
+  const devs = live.devices;
+  const live_ = d => d.last_row && !d.last_row.startsWith('0001');
+  // Coverage map: one bar per scanner, its segments placed on the log axis.
+  document.getElementById('coverage').innerHTML = devs.length ? devs.map(d => `
+    <div class="cov-row" title="${esc(d.name)}: ${esc(d.state)}"><span>${esc(d.name)}</span>
+      <div class="cov-bar ${esc(d.state)}">${(d.segments || []).map((g, i) =>
+        `<i class="${i === d.segment ? 'cur' : ''}" style="left:${covPct(g.lo)}%;width:${Math.max(0.6, covPct(g.hi) - covPct(g.lo))}%"
+          title="${fmtF(g.lo, g.bin_hz)} – ${fmtF(g.hi, g.bin_hz)}${g.band ? ` · ${esc(g.band)} · ${fmtBW(g.bin_hz)} bins every ${esc(g.revisit)}` : ''}"></i>`).join('')}</div></div>`).join('') +
+    `<div class="cov-axis">${[5e5, 1e7, 1e8, 2e9].map(f => `<span style="left:${covPct(f)}%">${fmtF(f, f)}</span>`).join('')}</div>`
+    : '<span class="hint">No scanners.</span>';
+
+  document.getElementById('dev-list').innerHTML = devs.length ? devs.map(d => {
+    const seg = d.segments?.[d.segment];
+    const btn = d.remote ? '' : d.enabled
+      ? `<button data-dev="${esc(d.name)}" data-act="stop">Stop</button>`
+      : `<button data-dev="${esc(d.name)}" data-act="start">Start</button>`;
+    const bands = (d.segments || []).filter(g => g.band);
+    const facts = [
+      seg && ['Now', `${fmtF(seg.lo, seg.bin_hz)} – ${fmtF(seg.hi, seg.bin_hz)} · ${fmtBW(seg.bin_hz)} bins` +
+        (seg.band ? ` · ${seg.band}` : d.segments.length - bands.length > 1 ? ` · segment ${d.segment + 1} of ${d.segments.length}` : '')],
+      bands.length ? ['Band layers', bands.map(g => `${fmtF(g.lo, g.bin_hz)} – ${fmtF(g.hi, g.bin_hz)} (${fmtBW(g.bin_hz)}, every ${g.revisit})`).join(' · ')] : null,
+      ['Data', d.rows ? `${d.rows.toLocaleString()} rows${live_(d) ? ` · last ${ago(Date.parse(d.last_row))}` : ''}` : 'none yet'],
+      d.restarts ? ['Restarts', d.restarts] : null,
+      d.remote ? ['Runs on', 'agent (remote machine)'] : null,
+    ].filter(Boolean);
+    return `<div class="dev"><div class="dev-top"><span class="sdot ${esc(d.state)}"></span><b title="${esc(d.name)}">${esc(Diphy.radioName(d.name))}</b>
+      <span class="tag">${esc(d.driver)}${d.remote ? ' · agent' : ''}</span><span class="spacer"></span>
+      <span class="m">${esc(d.state)}</span>${btn}</div>
+      <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(String(v))}</dd>`).join('')}</dl>
+      ${d.error ? `<div class="derr">${esc(d.error)}</div>` : ''}
+      ${d.command ? `<details data-dev="${esc(d.name)}" ${scanDetailsOpen.has(d.name) ? 'open' : ''}><summary>Command</summary><code>${esc(d.command)}</code></details>` : ''}
+    </div>`;
+  }).join('') : '<span class="hint">No scanners configured. Edit config/scanners.yaml or connect an agent.</span>';
+
+  const n = devs.filter(d => d.state === 'scanning').length;
+  Diphy.radioPill(document.getElementById('scan-pill'), devs.map(d => ({ name: d.name, on: d.state === 'scanning', state: d.state })), 'scanning', '(S)');
+  document.getElementById('scan-summary').textContent = devs.length ? `${n} of ${devs.length} scanning` : '';
+}
+document.getElementById('dev-list').addEventListener('toggle', e => {
+  const d = e.target.closest('details[data-dev]');
+  if (d) d.open ? scanDetailsOpen.add(d.dataset.dev) : scanDetailsOpen.delete(d.dataset.dev);
+}, true);
+document.getElementById('dev-list').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    const r = await fetch(`api/devices/${encodeURIComponent(b.dataset.dev)}/${b.dataset.act}`, { method: 'POST' });
+    if (r.ok) { live.devices = await r.json(); renderDevices(); }
+  } catch (err) { console.warn(err); }
+  b.disabled = false;
+});
+document.getElementById('hw-probe').addEventListener('click', async () => {
+  const out = document.getElementById('hw-out');
+  out.hidden = false;
+  out.textContent = 'Probing… (a dongle that is busy scanning reports as in use)';
+  try {
+    const j = await (await fetch('api/hardware')).json();
+    out.textContent = `HackRF (hackrf_info)\n${j.hackrf}\n\nRTL-SDR (rtl_test -t)\n${j.rtlsdr}`;
+  } catch (err) { out.textContent = String(err); }
+});
+
+const LATEST_MAX = 500;   // rows rendered at once; signals come from the last LIVE_WINDOW (1 h by default)
+function renderLatest() {
+  const all = [...signals].sort((a, b) => b.first - a.first), rows = all.slice(0, LATEST_MAX);
+  updateLatestScope();
+  document.getElementById('latest').innerHTML = rows.map(s => `
+    <tr data-sig="${s.id}"><td><span class="dot ${s.active ? 'on' : ''}"></span></td>
+      <td>${fmtF(s.fc, s.bw / 10)}</td><td>${fmtBW(s.bw)}</td><td>${fmtDb(s.cur, 0)}</td>
+      <td class="lbl" title="${esc(s.mod + (s.iq ? '\nIQ: ' + s.iq : ''))}"><span style="color:${svcOf(s).color}">■</span> ${esc(s.label)}${srcBadge(s.src, s.score)}${watched.has(signalKey(s.id)) ? '<span class="logged" title="In the Logbook, with a watch on it">watched</span>' : s.logged ? '<span class="logged" title="In the Logbook">logged</span>' : ''}</td><td class="ago">${ago(s.first)}</td></tr>`).join('')
+    || '<tr><td colspan="6" class="lbl">No signals detected yet.</td></tr>';
+}
+document.getElementById('latest').addEventListener('click', e => {
+  const s = sigById.get(+e.target.closest('tr[data-sig]')?.dataset.sig);
+  if (!s) return;
+  goToSignal(s.fc, s.bw);
+});
+// When the user scrolls, zooms or pans, Latest signals follows the range on screen
+// once the view settles: a custom range, or all bands at the whole spectrum. A band
+// picked in the band finder stays selected until the view moves away from it.
+let scopeTimer = null;
+function scheduleScopeFromView() {
+  clearTimeout(scopeTimer);
+  scopeTimer = setTimeout(scopeFromView, 400);
+}
+function scopeFromView() {
+  if (tween) return scheduleScopeFromView();
+  const { lo, hi } = state.view, eps = (hi - lo) * 1e-4;
+  const same = (a, b) => Math.abs(a[0] - b[0]) <= eps && Math.abs(a[1] - b[1]) <= eps;
+  if (lo <= F_MIN * 1.001 && hi >= F_MAX * 0.999) { if (sel.band) setSelectedBand(null); return; }
+  if (sel.band && !sel.band.custom && sel.expectView && same([lo, hi], sel.expectView)) return;
+  if (sel.band && sel.band.custom && same([lo, hi], [sel.band.lo, sel.band.hi])) return;
+  setSelectedBand({ name: 'Custom range', lo: Math.max(lo, F_MIN), hi, color: P.accent, custom: true });
+}
+
+// ---------------------------------------------------------------- Latest signals scope chip
+function updateLatestScope() {
+  document.getElementById('band-wrap').hidden = false;
+  document.getElementById('latest-wrap').hidden = true;
+  const n = Math.max(sel.total, sel.rows.length), k = state.locks.length;
+  document.getElementById('latest-scope').innerHTML = k
+    ? `<span class="pnote"><b>${k === 1 ? 'The locked band' : `All ${k} locked bands`}</b> · ${n} ${n === 1 ? 'signal' : 'signals'}, newest first</span>`
+    : '<span class="pnote">Nothing locked. Signals are tracked and identified inside locked bands, and in the bands, channels and signals saved in the Logbook.</span>';
+  document.getElementById('tab-latest-count').textContent = n || '';
+}
+
+// ---------------------------------------------------------------- sidebar tabs
+// Locked bands (list + study) and Latest signals share the sidebar; one is shown at a time.
+const SIDE_KEY = 'observatory.sidetab';
+// Whether the server tracks and stores signals (OBSERVATORY_SIGNALS); without them the page is a spectrum analyser.
+let SIGNALS = true;
+let sideTab = 'locked';   // Locked bands: the first tab, and where the page opens
+function setSideTab(id, remember = true) {
+  if ((id !== 'locked' && id !== 'latest') || !SIGNALS) id = 'locked';
+  const changed = id !== sideTab;
+  sideTab = id;
+  for (const t of ['locked', 'latest']) {
+    const on = t === id, tab = document.getElementById('tab-' + t);
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+    document.getElementById('pane-' + t).hidden = !on;
+  }
+  if (id === 'latest') renderLatest();
+  // The study plots were laid out while hidden (zero size): lay them out again now they are visible.
+  if (id === 'locked' && study.lock && Math.round(stSpec.getBoundingClientRect().width) !== Math.round(study.size?.W || 0)) rebuildStudy();
+  if (changed) document.querySelector('aside').scrollTop = 0;
+  if (remember) store_.set(SIDE_KEY, id);
+}
+document.querySelector('.side-tabs').addEventListener('click', e => {
+  const b = e.target.closest('[role=tab]');
+  if (b) setSideTab(b.id.replace('tab-', ''));
+});
+document.querySelector('.side-tabs').addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    setSideTab(sideTab === 'locked' ? 'latest' : 'locked');
+    document.getElementById('tab-' + sideTab).focus();
+    e.preventDefault();
+  }
+});
+
+// Show a signal in the largest Fibonacci tile, with some spectrum either side of it.
+function goToSignal(fc, bw) {
+  const half = Math.max(bw * 2.5, 2.5e3);
+  goToBigTile(fc - half, fc + half);
+}
+async function refreshDbStats() {
+  if (!SIGNALS) return;
+  try {
+    const j = await (await fetch('api/stats')).json();
+    document.getElementById('db-stats').textContent =
+      `${j.signals.toLocaleString()} stored · ${j.active.toLocaleString()} on air · ${j.unidentified.toLocaleString()} unidentified · ${j.observations.toLocaleString()} observations`;
+  } catch (err) { console.warn('stats', err); }
+}
+
+// ---------------------------------------------------------------- state
+const store = loadStore();
+const state = {
+  view: { lo: F_MIN, hi: F_MAX },
+  scale: 'log',
+  metric: 'power',
+  tiles: 12,
+  maxHold: false,
+  labels: true,
+  paused: false,
+  locks: [],          // the locked bands, from the server (shared by everyone)
+  activeLock: store.activeLock ?? null,
+  hover: null,
+  previewBand: null,   // band under the cursor in the band finder: outlined on the overview and spiral
+  history: [],
+};
+let dirty = true;
+let tween = null;
+let lastWheelPush = 0;
+
+function loadStore() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; }
+  catch (e) { console.warn('Could not read saved locks', e); return {}; }
+}
+// Only which lock is open stays in this browser; the locks themselves are on the server.
+function saveStore() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ activeLock: state.activeLock })); }
+  catch (e) { console.warn('Could not save the open lock', e); }
+}
+
+// ---------------------------------------------------------------- view mapping
+function fToU(f) {
+  const { lo, hi } = state.view;
+  return state.scale === 'log' ? (Math.log(f) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)) : (f - lo) / (hi - lo);
+}
+function uToF(u) {
+  const { lo, hi } = state.view;
+  return state.scale === 'log' ? Math.exp(lerp(Math.log(lo), Math.log(hi), u)) : lerp(lo, hi, u);
+}
+function centerF() {
+  const { lo, hi } = state.view;
+  return state.scale === 'log' ? Math.sqrt(lo * hi) : (lo + hi) / 2;
+}
+
+// minLo: the lowest start allowed (normally 500 kHz; a band jump may go lower so the
+// band can sit in the largest tile — the part below 500 kHz simply shows no data).
+function clampView(lo, hi, forceLog = false, minLo = F_MIN) {
+  if (hi < lo) [lo, hi] = [hi, lo];
+  if (hi - lo < MIN_SPAN) { const c = (lo + hi) / 2; lo = c - MIN_SPAN / 2; hi = c + MIN_SPAN / 2; }
+  const log = (forceLog || state.scale === 'log') && lo > 0;
+  if (lo < minLo) { hi = log ? hi * minLo / lo : hi + (minLo - lo); lo = minLo; }
+  if (hi > F_MAX) { lo = log ? lo * F_MAX / hi : lo - (hi - F_MAX); hi = F_MAX; }
+  lo = Math.max(lo, minLo); hi = Math.min(hi, F_MAX);
+  if (hi - lo < MIN_SPAN) { if (lo === minLo) hi = lo + MIN_SPAN; else lo = hi - MIN_SPAN; }
+  return [lo, hi];
+}
+
+function pushHistory() {
+  const { lo, hi } = state.view;
+  const last = state.history[state.history.length - 1];
+  if (last && last[0] === lo && last[1] === hi) return;
+  state.history.push([lo, hi]);
+  if (state.history.length > 60) state.history.shift();
+}
+function setViewRaw(lo, hi) {
+  state.view = { lo, hi };
+  applyView();
+}
+function animateView(lo, hi, push = true, minLo = F_MIN) {
+  [lo, hi] = clampView(lo, hi, false, minLo);
+  if (push) pushHistory();
+  tween = { from: [state.view.lo, state.view.hi], to: [lo, hi], t0: performance.now(), dur: 420 };
+}
+function stepTween(now) {
+  const p = clamp((now - tween.t0) / tween.dur, 0, 1);
+  const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+  const [a0, b0] = tween.from, [a1, b1] = tween.to;
+  setViewRaw(Math.exp(lerp(Math.log(a0), Math.log(a1), e)), Math.exp(lerp(Math.log(b0), Math.log(b1), e)));
+  if (p >= 1) tween = null;
+}
+function zoomAround(f, factor) {
+  const { lo, hi } = state.view;
+  let a, b;
+  if (state.scale === 'log') {
+    const L = Math.log(lo), H = Math.log(hi), A = Math.log(f);
+    a = Math.exp(A - (A - L) * factor); b = Math.exp(A + (H - A) * factor);
+  } else {
+    a = f - (f - lo) * factor; b = f + (hi - f) * factor;
+  }
+  const now = performance.now();
+  if (now - lastWheelPush > 900) pushHistory();
+  lastWheelPush = now;
+  tween = null;
+  setViewRaw(...clampView(a, b));
+}
+function panView(frac) {
+  const { lo, hi } = state.view;
+  tween = null;
+  if (state.scale === 'log') { const d = Math.exp(Math.log(hi / lo) * frac); setViewRaw(...clampView(lo * d, hi * d)); }
+  else { const d = (hi - lo) * frac; setViewRaw(...clampView(lo + d, hi + d)); }
+}
+function goBack() {
+  const v = state.history.pop();
+  if (v) animateView(v[0], v[1], false);
+}
+
+// ---------------------------------------------------------------- canvases
+const spiralCv = document.getElementById('spiral');
+const sctx = spiralCv.getContext('2d');
+const ovCv = document.getElementById('overview');
+const octx = ovCv.getContext('2d');
+const stSpec = document.getElementById('st-spec');
+const stCtx = stSpec.getContext('2d');
+const stWf = document.getElementById('st-wf');
+const wfCtx = stWf.getContext('2d');
+const tooltip = document.getElementById('tooltip');
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  return { W: r.width, H: r.height, dpr };
+}
+function rel(e, el) {
+  const r = el.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+// ---------------------------------------------------------------- Fibonacci geometry
+// Square i has side F(i). Each square holds one quarter-turn of the spiral and a share
+// of the visible band proportional to F(i), so frequency density along the arc is uniform.
+const geo = { W: 0, H: 0, dpr: 1, tiles: [], binTile: null, binA0: null, binA1: null, binU0: null, binU1: null, vals: null };
+let spiralB = null;
+
+function buildGeometry() {
+  Object.assign(geo, fitCanvas(spiralCv));
+  const N = state.tiles;
+  const fib = [1, 1];
+  while (fib.length < N) fib.push(fib[fib.length - 1] + fib[fib.length - 2]);
+
+  let sq = [{ x: 0, y: 0, s: 1, dir: 3 }];
+  let minX = 0, minY = 0, maxX = 1, maxY = 1;
+  for (let i = 1; i < N; i++) {
+    const s = fib[i], dir = (i - 1) % 4;
+    let x, y;
+    if (dir === 0) { x = maxX; y = minY; }
+    else if (dir === 1) { x = minX; y = maxY; }
+    else if (dir === 2) { x = minX - s; y = minY; }
+    else { x = minX; y = minY - s; }
+    sq.push({ x, y, s, dir });
+    minX = Math.min(minX, x); minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x + s); maxY = Math.max(maxY, y + s);
+  }
+  sq = sq.map(q => {
+    const c = [[q.x, q.y + q.s], [q.x, q.y], [q.x + q.s, q.y], [q.x + q.s, q.y + q.s]][q.dir];
+    return { ...q, cx: c[0], cy: c[1], a0: (q.dir - 1) * HALF_PI };
+  });
+  if ((geo.W >= geo.H) !== (maxX - minX >= maxY - minY)) {
+    sq = sq.map(q => ({ ...q, x: -(q.y + q.s), y: q.x, cx: -q.cy, cy: q.cx, a0: q.a0 + HALF_PI }));
+  }
+  minX = Math.min(...sq.map(q => q.x)); minY = Math.min(...sq.map(q => q.y));
+  maxX = Math.max(...sq.map(q => q.x + q.s)); maxY = Math.max(...sq.map(q => q.y + q.s));
+  // The spiral keeps its proportions (squares, quarter circles), centred with a margin;
+  // its frame is the whole canvas (drawn in renderSpiral), so the margin fills to the edges.
+  const bw = maxX - minX, bh = maxY - minY;
+  const pad = 28;
+  const sc = Math.max(0.1, Math.min((geo.W - 2 * pad) / bw, (geo.H - 2 * pad) / bh));
+  const ox = (geo.W - bw * sc) / 2 - minX * sc, oy = (geo.H - bh * sc) / 2 - minY * sc;
+  const total = fib.slice(0, N).reduce((a, b) => a + b, 0);
+  let acc = 0;
+  geo.tiles = sq.map((q, i) => {
+    const w = q.s / total;
+    const t = { i, fib: q.s, x: ox + q.x * sc, y: oy + q.y * sc, s: q.s * sc, cx: ox + q.cx * sc, cy: oy + q.cy * sc, a0: q.a0, u0: acc, u1: acc + w, w, occ: 0 };
+    acc += w;
+    return t;
+  });
+  geo.tiles[N - 1].u1 = 1;
+
+  const counts = geo.tiles.map(t => Math.max(4, Math.round(t.s * HALF_PI / 1.7)));
+  const n = counts.reduce((a, b) => a + b, 0);
+  geo.binTile = new Int16Array(n);
+  geo.binA0 = new Float32Array(n); geo.binA1 = new Float32Array(n);
+  geo.binU0 = new Float64Array(n); geo.binU1 = new Float64Array(n);
+  geo.vals = new Float32Array(n);
+  let k = 0;
+  geo.tiles.forEach((t, i) => {
+    const c = counts[i];
+    t.b0 = k;
+    for (let j = 0; j < c; j++, k++) {
+      geo.binTile[k] = i;
+      geo.binU0[k] = t.u0 + t.w * j / c; geo.binU1[k] = t.u0 + t.w * (j + 1) / c;
+      geo.binA0[k] = t.a0 + HALF_PI * j / c; geo.binA1[k] = t.a0 + HALF_PI * (j + 1) / c;
+    }
+    t.b1 = k;
+  });
+  spiralB = makeBins(n);
+}
+
+function applyView() {
+  const B = spiralB;
+  for (let k = 0; k < B.n; k++) { B.lo[k] = uToF(geo.binU0[k]); B.hi[k] = uToF(geo.binU1[k]); }
+  // The same bins, described: each tile's part of the axis, cut into its bins.
+  B.desc = { lo: state.view.lo, hi: state.view.hi, log: state.scale === 'log', parts: geo.tiles.map(t => [t.u0, t.u1, t.b1 - t.b0]) };
+  B.hold.fill(NaN);
+  resampleView(B);   // follow the move with the last frame until the server answers
+  bindView('spiral', B);
+  tileOcc();
+  updateHud();
+  dirty = true;
+}
+function tileOcc() {
+  const B = spiralB;
+  for (const t of geo.tiles) {
+    let sum = 0, m = 0;
+    for (let k = t.b0; k < t.b1; k++) { const o = B.occ[k]; if (o === o) { sum += o; m++; } }
+    t.occ = m ? sum / m : NaN;
+  }
+}
+
+function tileSpans(ua, ub, cb) {
+  ua = Math.max(0, ua); ub = Math.min(1, ub);
+  if (!(ub > ua)) return;
+  for (const t of geo.tiles) {
+    const a = Math.max(ua, t.u0), b = Math.min(ub, t.u1);
+    if (b <= a) continue;
+    cb(t, t.a0 + (a - t.u0) / t.w * HALF_PI, t.a0 + (b - t.u0) / t.w * HALF_PI);
+  }
+}
+function minAngle(t, A0, A1, px) {
+  if ((A1 - A0) * t.s >= px) return [A0, A1];
+  const m = (A0 + A1) / 2, d = px / Math.max(1, t.s) / 2;
+  return [m - d, m + d];
+}
+function freqPoint(f) {
+  const u = fToU(f);
+  if (!(u >= 0 && u <= 1)) return null;
+  const t = geo.tiles.find(t => u <= t.u1) || geo.tiles[geo.tiles.length - 1];
+  return { t, u, a: t.a0 + (u - t.u0) / t.w * HALF_PI };
+}
+// A point at angle a and radius r from a tile's centre corner.
+const px = (t, a, r) => t.cx + Math.cos(a) * r;
+const py = (t, a, r) => t.cy + Math.sin(a) * r;
+function arcE(ctx, t, r, A0, A1, ccw) { ctx.arc(t.cx, t.cy, r, A0, A1, ccw); }
+function hitSpiral(x, y) {
+  for (const t of geo.tiles) {
+    if (x < t.x || x >= t.x + t.s || y < t.y || y >= t.y + t.s) continue;
+    let d = Math.atan2(y - t.cy, x - t.cx) - t.a0;
+    d = ((d % TAU) + TAU) % TAU;
+    if (d > Math.PI * 1.25) d = 0;
+    const u = t.u0 + clamp(d / HALF_PI, 0, 1) * t.w;
+    return { t, u, f: uToF(u) };
+  }
+  return null;
+}
+function wedge(ctx, t, r0, r1, A0, A1) {
+  ctx.beginPath();
+  arcE(ctx, t, r1, A0, A1);
+  if (r0 > 0) arcE(ctx, t, r0, A1, A0, true); else ctx.lineTo(t.cx, t.cy);
+  ctx.closePath();
+}
+
+function viewTicks() {
+  const { lo, hi } = state.view;
+  const ticks = [];
+  if (state.scale === 'log' && hi / lo > 8) {
+    for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) {
+      for (const m of [1, 2, 5]) {
+        const f = m * Math.pow(10, e);
+        if (f >= lo && f <= hi) ticks.push({ f, major: m === 1, label: fmtF(f, f) });
+      }
+    }
+  } else {
+    const step = niceStep((hi - lo) / 12);
+    for (let i = Math.ceil(lo / step); i * step <= hi; i++) {
+      ticks.push({ f: i * step, major: i % 5 === 0, label: fmtF(i * step, step) });
+    }
+  }
+  return ticks;
+}
+
+function metricValues() {
+  const B = spiralB, out = geo.vals;
+  if (state.metric === 'occupancy') { out.set(B.occ); return out; }
+  const src = state.maxHold ? B.hold : B.live;
+  for (let k = 0; k < B.n; k++) out[k] = clamp((src[k] - DB_LO) / (DB_HI - DB_LO), 0, 1);
+  return out;
+}
+
+// ---------------------------------------------------------------- spiral rendering
+let spiralSel = null;   // shift-drag lock selection {f0, f1}
+let spiralDown = null;  // pending click or pan drag {x, y, t, moved, lo0, hi0}
+
+function renderSpiral() {
+  const ctx = sctx, { W, H, dpr } = geo;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const B = spiralB;
+  if (!B) return;
+  const vals = metricValues();
+  const tiles = geo.tiles;
+
+  // The frame: the whole canvas, the space around the spiral filled like its tiles.
+  ctx.fillStyle = P.tile; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = P.grid; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
+  for (const t of tiles) {
+    ctx.fillStyle = P.tile; ctx.fillRect(t.x, t.y, t.s, t.s);
+    wedge(ctx, t, 0, t.s, t.a0, t.a0 + HALF_PI);
+    ctx.fillStyle = P.wedge; ctx.fill();
+  }
+
+  // Allocation sectors (faint) and ring (inside the arc)
+  for (const b of BANDS) {
+    const c = SERVICES[b.svc].color;
+    tileSpans(fToU(b.lo), fToU(b.hi), (t, A0, A1) => {
+      [A0, A1] = minAngle(t, A0, A1, 1.2);
+      wedge(ctx, t, 0, t.s * 0.93, A0, A1); ctx.fillStyle = hexA(c, 0.06); ctx.fill();
+      if (t.s > 14) { wedge(ctx, t, t.s * 0.945, t.s * 0.99, A0, A1); ctx.fillStyle = hexA(c, 0.85); ctx.fill(); }
+    });
+  }
+
+  // Usage bars: fan wedges pointing at the tile's centre corner
+  for (let k = 0; k < B.n; k++) {
+    const t = tiles[geo.binTile[k]];
+    const has = vals[k] === vals[k], v = has ? vals[k] : 0;
+    const R0 = t.s * 0.93, rIn = R0 * (1 - (0.015 + 0.88 * v));
+    const a0 = geo.binA0[k], a1 = geo.binA1[k] + 0.004;
+    ctx.beginPath();
+    arcE(ctx, t, R0, a0, a1);
+    arcE(ctx, t, rIn, a1, a0, true);
+    ctx.closePath();
+    ctx.fillStyle = has ? CMAP_CSS[cIdx(v)] : P.nodata;
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = P.grid; ctx.lineWidth = 1;
+  for (const t of tiles) ctx.strokeRect(Math.round(t.x) + 0.5, Math.round(t.y) + 0.5, Math.round(t.s), Math.round(t.s));
+
+  ctx.beginPath();
+  for (const t of tiles) { ctx.moveTo(px(t, t.a0, t.s), py(t, t.a0, t.s)); arcE(ctx, t, t.s, t.a0, t.a0 + HALF_PI); }
+  ctx.strokeStyle = P.arc; ctx.lineWidth = 1.5; ctx.stroke();
+
+  // Locked bands
+  ctx.font = `600 11px ${FONT}`;
+  for (const L of state.locks) {
+    const act = L.id === state.activeLock;
+    let first = true;
+    tileSpans(fToU(L.lo), fToU(L.hi), (t, A0, A1) => {
+      [A0, A1] = minAngle(t, A0, A1, 3);
+      wedge(ctx, t, 0, t.s, A0, A1); ctx.fillStyle = hexA(L.color, act ? 0.2 : 0.1); ctx.fill();
+      ctx.beginPath(); arcE(ctx, t, t.s + 2.5, A0, A1);
+      ctx.strokeStyle = L.color; ctx.lineWidth = act ? 4 : 2.5; ctx.stroke();
+      if (first && t.s > 10) {
+        const r = t.s + 13;
+        ctx.fillStyle = L.color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('L' + L.n, px(t, A0, r), py(t, A0, r));
+      }
+      first = false;
+    });
+  }
+  if (state.previewBand) {
+    const pb = state.previewBand;
+    ctx.setLineDash([3, 3]);
+    tileSpans(fToU(pb.lo), fToU(pb.hi), (t, A0, A1) => {
+      [A0, A1] = minAngle(t, A0, A1, 3);
+      wedge(ctx, t, 0, t.s, A0, A1);
+      ctx.fillStyle = hexA(pb.color, 0.14); ctx.fill();
+      ctx.strokeStyle = pb.color; ctx.lineWidth = 1.5; ctx.stroke();
+    });
+    ctx.setLineDash([]);
+  }
+  if (spiralSel) {
+    ctx.setLineDash([5, 4]);
+    tileSpans(fToU(Math.min(spiralSel.f0, spiralSel.f1)), fToU(Math.max(spiralSel.f0, spiralSel.f1)), (t, A0, A1) => {
+      [A0, A1] = minAngle(t, A0, A1, 2);
+      wedge(ctx, t, 0, t.s, A0, A1);
+      ctx.fillStyle = hexA(P.accent, 0.15); ctx.fill();
+      ctx.strokeStyle = P.accent; ctx.lineWidth = 1.5; ctx.stroke();
+    });
+    ctx.setLineDash([]);
+  }
+
+  const placed = [];
+  const collides = (x, y, d) => placed.some(q => Math.hypot(q.x - x, q.y - y) < d);
+
+  // Tile captions in the outer corner of each square
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const t of tiles) {
+    if (t.s < 40) continue;
+    const am = t.a0 + HALF_PI / 2, r = t.s * 1.24;
+    const x = px(t, am, r), y = py(t, am, r);
+    const f0 = uToF(t.u0), f1 = uToF(t.u1), res = (f1 - f0) / 50;
+    const lines = [[`F${t.i + 1} = ${t.fib}`, P.caption, `600 10px ${FONT}`]];
+    if (t.s >= 90) {
+      lines.push([`${fmtF(f0, res)} – ${fmtF(f1, res)}`, P.captionStrong, `11px ${FONT}`]);
+      lines.push(fin(t.occ) ? [`usage ${(t.occ * 100).toFixed(0)} %`, CMAP_CSS[cIdx(0.45 + t.occ * 0.55)], `600 11px ${FONT}`] : ['no data', P.caption, `11px ${FONT}`]);
+    }
+    // keep the caption inside the canvas (the tiles reach its edges)
+    const half = Math.max(...lines.map(([txt, , font]) => { ctx.font = font; return ctx.measureText(txt).width; })) / 2 + 3;
+    const hh = lines.length * 7 + 3, cx = clamp(x, half, W - half), cy = clamp(y, hh, H - hh);
+    lines.forEach(([txt, col, font], i) => {
+      ctx.font = font; ctx.fillStyle = col;
+      ctx.fillText(txt, cx, cy + (i - (lines.length - 1) / 2) * 14);
+    });
+    placed.push({ x, y });
+  }
+
+  // Frequency ticks along the spiral
+  ctx.font = `10.5px ${FONT}`;
+  ctx.lineWidth = 1;
+  for (const tk of viewTicks()) {
+    const p = freqPoint(tk.f);
+    if (!p) continue;
+    const { t, a } = p;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const r1 = t.s + (tk.major ? 7 : 4);
+    ctx.beginPath(); ctx.moveTo(px(t, a, t.s), py(t, a, t.s)); ctx.lineTo(px(t, a, r1), py(t, a, r1));
+    ctx.strokeStyle = P.tick; ctx.stroke();
+    if (t.s < 26) continue;
+    const lx = px(t, a, t.s + 10), ly = py(t, a, t.s + 10);
+    if (collides(lx, ly, 44)) continue;
+    placed.push({ x: lx, y: ly });
+    const al = ca > 0.35 ? 'left' : ca < -0.35 ? 'right' : 'center', bl = sa > 0.35 ? 'top' : sa < -0.35 ? 'bottom' : 'middle';
+    ctx.textAlign = al; ctx.textBaseline = bl;
+    ctx.fillStyle = tk.major ? P.tickMajor : P.tickMinor;
+    // The tiles reach the canvas edges, so keep the label inside them.
+    const tw = ctx.measureText(tk.label).width, x0 = al === 'left' ? 0 : al === 'right' ? tw : tw / 2, m = 3;
+    const y0 = bl === 'top' ? 0 : bl === 'bottom' ? 12 : 6;
+    ctx.fillText(tk.label, clamp(lx, x0 + m, W - (tw - x0) - m), clamp(ly, y0 + m, H - (12 - y0) - m));
+  }
+
+  // Strongest emitters, labelled radially
+  if (state.labels) {
+    const { lo, hi } = state.view;
+    const cands = signals.filter(s => s.fc >= lo && s.fc <= hi).sort((a, b) => b.pwr - a.pwr).slice(0, 80);
+    let count = 0;
+    ctx.font = `10px ${FONT}`;
+    for (const s of cands) {
+      if (count >= 24) break;
+      const p = freqPoint(s.fc);
+      if (!p || p.t.s < 70) continue;
+      const tt = (p.u - p.t.u0) / p.t.w;
+      if (tt < 0.06 || tt > 0.94) continue;
+      const ca = Math.cos(p.a), sa = Math.sin(p.a);
+      const x = px(p.t, p.a, p.t.s + 9), y = py(p.t, p.a, p.t.s + 9);
+      if (collides(x, y, 15)) continue;
+      placed.push({ x, y });
+      ctx.save();
+      ctx.translate(x, y);
+      const flip = ca < 0;
+      ctx.rotate(flip ? p.a + Math.PI : p.a);
+      ctx.textAlign = flip ? 'right' : 'left'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = s.svc === 'unknown' ? P.mark : s.active ? hexA(svcOf(s).color, 0.95) : P.idle;
+      ctx.fillText(fmtF(s.fc, s.bw / 4) + (s.svc === 'unknown' ? ' ◆' : ''), 0, 0);
+      ctx.restore();
+      count++;
+    }
+  }
+
+  // Unidentified emitters: diamonds just outside the arc
+  for (const s of signals) {
+    if (s.svc !== 'unknown') continue;
+    const p = freqPoint(s.fc);
+    if (!p || p.t.s < 6) continue;
+    const r = p.t.s + 4, x = px(p.t, p.a, r), y = py(p.t, p.a, r);
+    ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 3.5, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 3.5, y); ctx.closePath();
+    ctx.fillStyle = s.active ? P.mark : P.markDim; ctx.fill();
+  }
+
+  // Hover cursor
+  const h = state.hover;
+  if (h) {
+    const p = freqPoint(h.f);
+    if (p) {
+      ctx.beginPath(); ctx.moveTo(p.t.cx, p.t.cy); ctx.lineTo(px(p.t, p.a, p.t.s), py(p.t, p.a, p.t.s));
+      ctx.setLineDash([3, 3]); ctx.strokeStyle = P.cursor; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(px(p.t, p.a, p.t.s), py(p.t, p.a, p.t.s), 4.5, 0, TAU);
+      ctx.fillStyle = P.mark; ctx.fill();
+    }
+  }
+}
+
+function signalsInRange(lo, hi) { return signals.filter(s => s.fc + s.h >= lo && s.fc - s.h <= hi); }
+function bandsAt(f) { return BANDS.filter(b => f >= b.lo && f <= b.hi); }
+
+function updateTooltip(mx, my) {
+  const h = state.hover;
+  if (!h || spiralSel) { tooltip.style.display = 'none'; return; }
+  const B = spiralB, k = binOf(B, h.f);
+  const res = Math.max(1, B.hi[k] - B.lo[k]);
+  const sigs = signalsInRange(B.lo[k], B.hi[k]).sort((a, b) => b.pwr - a.pwr).slice(0, 3);
+  const allocs = bandsAt(h.f);
+  let html = `<div class="f">${fmtF(h.f, res)}</div>`;
+  html += `<div class="m">bin ${fmtBW(res)} · tile F${h.t.i + 1} = ${h.t.fib}</div>`;
+  html += fin(B.live[k])
+    ? `<div>Level <b>${B.live[k].toFixed(1)} dB</b> <span class="m">(floor ${fmtDb(B.noise[k], 0)})</span> · Usage <b>${(B.occ[k] * 100).toFixed(0)} %</b></div>`
+    : `<div class="m">No data — not covered by a running scanner</div>`;
+  html += allocs.length
+    ? `<div class="m">${allocs.map(b => `<span style="color:${SERVICES[b.svc].color}">■</span> ${esc(b.name)}`).join('<br>')}</div>`
+    : `<div class="m">No allocation in the band plan</div>`;
+  for (const s of sigs) {
+    html += `<div class="sig"><b style="color:${svcOf(s).color}">${esc(s.label)}</b>${srcBadge(s.src, s.score)}<br>` +
+      `${fmtF(s.fc, s.bw / 10)} · ${fmtBW(s.bw)} · ${esc(s.mod)}<br>` +
+      (s.iq ? `<span class="m">IQ: ${esc(s.iq)}</span><br>` : '') +
+      `<span class="m">${s.pwr.toFixed(0)} dB avg · SNR ${s.snr.toFixed(0)} dB · duty ${(s.duty * 100).toFixed(0)} % · ${s.active ? 'on air' : 'idle, seen ' + ago(s.last)}</span></div>`;
+  }
+  tooltip.innerHTML = html;
+  tooltip.style.display = 'block';
+  const wrap = spiralCv.getBoundingClientRect();
+  const tw = tooltip.offsetWidth, th = tooltip.offsetHeight;
+  let x = mx + 16, y = my + 16;
+  if (x + tw > wrap.width - 8) x = mx - tw - 16;
+  if (y + th > wrap.height - 8) y = Math.max(8, my - th - 16);
+  tooltip.style.left = x + 'px'; tooltip.style.top = y + 'px';
+}
+
+spiralCv.addEventListener('mousemove', e => {
+  const { x, y } = rel(e, spiralCv);
+  const h = hitSpiral(x, y);
+  state.hover = h;
+  if (spiralSel && h) spiralSel.f1 = h.f;
+  if (spiralDown?.moved) { tooltip.style.display = 'none'; return; }   // panning, see below
+  spiralCv.style.cursor = e.shiftKey ? 'col-resize' : h ? 'zoom-in' : 'default';
+  updateTooltip(x, y);
+  dirty = true;
+});
+spiralCv.addEventListener('mouseleave', () => { state.hover = null; tooltip.style.display = 'none'; dirty = true; });
+spiralCv.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  const { x, y } = rel(e, spiralCv);
+  const h = hitSpiral(x, y);
+  if (e.shiftKey && h) { spiralSel = { f0: h.f, f1: h.f }; tooltip.style.display = 'none'; }
+  else spiralDown = { x, y, t: h?.t, moved: false, lo0: state.view.lo, hi0: state.view.hi };
+  e.preventDefault();
+});
+// Press and drag pans the spectrum: dragging right moves up in frequency, left moves
+// down. A full canvas width shifts one view span.
+window.addEventListener('mousemove', e => {
+  const d = spiralDown;
+  if (!d) return;
+  const { x, y } = rel(e, spiralCv);
+  if (!d.moved) {
+    if (Math.hypot(x - d.x, y - d.y) <= 4) return;
+    d.moved = true;
+    tween = null;
+    pushHistory();
+  }
+  const frac = (x - d.x) / Math.max(1, geo.W);
+  if (state.scale === 'log') {
+    const k = Math.exp(Math.log(d.hi0 / d.lo0) * frac);
+    setViewRaw(...clampView(d.lo0 * k, d.hi0 * k));
+  } else {
+    const sh = (d.hi0 - d.lo0) * frac;
+    setViewRaw(...clampView(d.lo0 + sh, d.hi0 + sh));
+  }
+  spiralCv.style.cursor = 'grabbing';
+});
+window.addEventListener('mouseup', () => {
+  if (spiralSel) {
+    const a = Math.min(spiralSel.f0, spiralSel.f1), b = Math.max(spiralSel.f0, spiralSel.f1);
+    spiralSel = null;
+    if (Math.abs(fToU(b) - fToU(a)) > 0.0005) addLock(a, b);
+    dirty = true;
+  } else if (spiralDown) {
+    const { t, moved } = spiralDown;
+    spiralDown = null;
+    spiralCv.style.cursor = 'default';
+    if (t && !moved) animateView(uToF(t.u0), uToF(t.u1));
+  }
+});
+spiralCv.addEventListener('contextmenu', e => { e.preventDefault(); goBack(); });
+spiralCv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const f = state.hover ? state.hover.f : centerF();
+  zoomAround(f, Math.exp(clamp(e.deltaY, -200, 200) * 0.0018));
+}, { passive: false });
+
+// ---------------------------------------------------------------- overview strip (always log, full range)
+const ov = { W: 0, H: 0, dpr: 1, B: null, drag: null, hoverX: null };
+const ovXToF = x => Math.exp(LN_MIN + clamp(x / ov.W, 0, 1) * (LN_MAX - LN_MIN));
+const ovFToX = f => (Math.log(f) - LN_MIN) / (LN_MAX - LN_MIN) * ov.W;
+const OV = { allocY: 4, allocH: 10, specY: 18, axisH: 18 };
+
+function buildOverview() {
+  Object.assign(ov, fitCanvas(ovCv));
+  const n = Math.max(1, Math.floor(ov.W));
+  const B = makeBins(n);
+  for (let k = 0; k < n; k++) { B.lo[k] = ovXToF(k); B.hi[k] = ovXToF(k + 1); }
+  B.desc = { lo: F_MIN, hi: F_MAX, log: true, parts: [[0, Math.min(1, n / ov.W), n]] };
+  ov.B = B;
+  bindView('overview', B);
+}
+
+function renderOverview() {
+  const ctx = octx, { W, H, dpr, B } = ov;
+  if (!B) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const specH = H - OV.specY - OV.axisH, base = OV.specY + specH;
+
+  for (const b of BANDS) {
+    const x0 = ovFToX(b.lo), x1 = ovFToX(b.hi);
+    ctx.fillStyle = hexA(SERVICES[b.svc].color, 0.85);
+    ctx.fillRect(x0, OV.allocY, Math.max(1, x1 - x0), OV.allocH);
+  }
+  const occ = state.metric === 'occupancy';
+  for (let k = 0; k < B.n; k++) {
+    const raw = occ ? B.occ[k] : (B.live[k] - DB_LO) / (DB_HI - DB_LO);
+    if (raw !== raw) continue;
+    const v = clamp(raw, 0, 1), h = Math.max(1, v * specH);
+    ctx.fillStyle = CMAP_CSS[cIdx(v)];
+    ctx.fillRect(k, base - h, 1, h);
+  }
+
+  ctx.font = `10px ${FONT}`; ctx.textBaseline = 'top'; ctx.fillStyle = P.axisText; ctx.strokeStyle = P.axisLine;
+  for (const f of [5e5, 1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8, 2e8, 5e8, 1e9, 2e9]) {
+    const x = Math.round(ovFToX(f)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, base); ctx.lineTo(x, base + 4); ctx.stroke();
+    ctx.textAlign = f === F_MIN ? 'left' : f === F_MAX ? 'right' : 'center';
+    ctx.fillText(fmtF(f, f), x, base + 5);
+  }
+
+  for (const L of state.locks) {
+    const x0 = ovFToX(L.lo), x1 = Math.max(x0 + 2, ovFToX(L.hi));
+    ctx.fillStyle = hexA(L.color, L.id === state.activeLock ? 0.28 : 0.15);
+    ctx.fillRect(x0, OV.specY, x1 - x0, specH);
+    ctx.fillStyle = L.color; ctx.fillRect(x0, OV.specY, x1 - x0, 2);
+  }
+
+  const wx0 = ovFToX(state.view.lo), wx1 = ovFToX(state.view.hi);
+  ctx.fillStyle = P.shade;
+  ctx.fillRect(0, OV.specY, wx0, specH); ctx.fillRect(wx1, OV.specY, W - wx1, specH);
+  ctx.strokeStyle = P.frame; ctx.lineWidth = 1.5;
+  const ww = Math.max(3, wx1 - wx0), wxa = wx1 - wx0 < 3 ? (wx0 + wx1) / 2 - 1.5 : wx0;
+  ctx.strokeRect(wxa, OV.specY - 1, ww, specH + 2);
+
+  if (state.previewBand) {
+    const pb = state.previewBand, x0 = ovFToX(pb.lo), x1 = Math.max(x0 + 2, ovFToX(pb.hi));
+    ctx.fillStyle = hexA(pb.color, 0.22); ctx.fillRect(x0, OV.specY, x1 - x0, specH);
+    ctx.setLineDash([3, 2]); ctx.strokeStyle = pb.color; ctx.lineWidth = 1;
+    ctx.strokeRect(x0 + 0.5, OV.specY + 0.5, x1 - x0 - 1, specH - 1); ctx.setLineDash([]);
+  }
+  const d = ov.drag;
+  if (d && (d.mode === 'brush' || d.mode === 'lock')) {
+    const a = Math.min(d.x0, d.x1), b = Math.max(d.x0, d.x1);
+    ctx.setLineDash([4, 3]);
+    ctx.fillStyle = d.mode === 'lock' ? hexA(P.accent, 0.2) : P.brush;
+    ctx.fillRect(a, OV.specY, b - a, specH);
+    ctx.strokeStyle = d.mode === 'lock' ? P.accent : P.frame; ctx.lineWidth = 1;
+    ctx.strokeRect(a + 0.5, OV.specY + 0.5, b - a, specH - 1);
+    ctx.setLineDash([]);
+  }
+
+  if (ov.hoverX != null && !d) {
+    const x = Math.round(ov.hoverX) + 0.5, k = clamp(Math.floor(ov.hoverX), 0, B.n - 1);
+    ctx.strokeStyle = P.hover; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, OV.specY); ctx.lineTo(x, base); ctx.stroke();
+    const f = ovXToF(ov.hoverX);
+    const txt = `${fmtF(f, f / 1000)} · ${fin(B.live[k]) ? B.live[k].toFixed(0) + ' dB' : 'no data'}`;
+    ctx.font = `600 11px ${FONT}`;
+    const tw = ctx.measureText(txt).width;
+    const tx = clamp(x + 8, 4, W - tw - 8);
+    ctx.fillStyle = P.labelBg; ctx.fillRect(tx - 4, OV.specY + 2, tw + 8, 16);
+    ctx.fillStyle = P.labelText; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(txt, tx, OV.specY + 10);
+  }
+}
+
+ovCv.addEventListener('mousedown', e => {
+  const { x } = rel(e, ovCv);
+  const wx0 = ovFToX(state.view.lo), wx1 = ovFToX(state.view.hi);
+  if (e.shiftKey) ov.drag = { mode: 'lock', x0: x, x1: x };
+  else if (wx1 - wx0 > 14 && Math.abs(x - wx0) < 6) { pushHistory(); ov.drag = { mode: 'resizeL' }; }
+  else if (wx1 - wx0 > 14 && Math.abs(x - wx1) < 6) { pushHistory(); ov.drag = { mode: 'resizeR' }; }
+  else if (x > wx0 - 4 && x < wx1 + 4) { pushHistory(); ov.drag = { mode: 'pan', x0: x, lo0: state.view.lo, hi0: state.view.hi }; }
+  else ov.drag = { mode: 'brush', x0: x, x1: x };
+  tween = null;
+  e.preventDefault();
+});
+ovCv.addEventListener('mousemove', e => {
+  if (ov.drag) return;
+  const { x } = rel(e, ovCv);
+  ov.hoverX = x;
+  const wx0 = ovFToX(state.view.lo), wx1 = ovFToX(state.view.hi);
+  ovCv.style.cursor = e.shiftKey ? 'col-resize'
+    : wx1 - wx0 > 14 && (Math.abs(x - wx0) < 6 || Math.abs(x - wx1) < 6) ? 'ew-resize'
+    : x > wx0 - 4 && x < wx1 + 4 ? 'grab' : 'crosshair';
+  dirty = true;
+});
+ovCv.addEventListener('mouseleave', () => { ov.hoverX = null; dirty = true; });
+ovCv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const { x } = rel(e, ovCv);
+  zoomAround(ovXToF(x), Math.exp(clamp(e.deltaY, -200, 200) * 0.0018));
+}, { passive: false });
+window.addEventListener('mousemove', e => {
+  const d = ov.drag;
+  if (!d) return;
+  const { x } = rel(e, ovCv);
+  const { lo, hi } = state.view;
+  if (d.mode === 'pan') {
+    const dl = Math.exp((x - d.x0) / ov.W * (LN_MAX - LN_MIN));
+    setViewRaw(...clampView(d.lo0 * dl, d.hi0 * dl, true));
+  } else if (d.mode === 'resizeL') setViewRaw(...clampView(Math.min(ovXToF(x), hi - MIN_SPAN), hi));
+  else if (d.mode === 'resizeR') setViewRaw(...clampView(lo, Math.max(ovXToF(x), lo + MIN_SPAN)));
+  else d.x1 = x;
+  dirty = true;
+});
+window.addEventListener('mouseup', () => {
+  const d = ov.drag;
+  if (!d) return;
+  ov.drag = null;
+  if (d.mode === 'brush') {
+    if (Math.abs(d.x1 - d.x0) < 3) {
+      const f = ovXToF(d.x0), r = Math.sqrt(state.view.hi / state.view.lo);
+      animateView(f / r, f * r);
+    } else animateView(ovXToF(Math.min(d.x0, d.x1)), ovXToF(Math.max(d.x0, d.x1)));
+  } else if (d.mode === 'lock' && Math.abs(d.x1 - d.x0) >= 3) {
+    addLock(ovXToF(Math.min(d.x0, d.x1)), ovXToF(Math.max(d.x0, d.x1)));
+  }
+  dirty = true;
+});
+
+// ---------------------------------------------------------------- locks
+function activeLock() { return state.locks.find(L => L.id === state.activeLock) || null; }
+
+// The locked bands live on the server: the Observatory tracks and identifies signals only
+// inside them, and everyone sees the same ones.
+const asLock = l => ({ id: String(l.id), sid: l.id, n: l.n, lo: l.lo, hi: l.hi, notes: l.notes || '', logged: l.logged,
+  created: l.created, color: LOCK_COLORS[(l.n - 1) % LOCK_COLORS.length] });
+async function lockAPI(method, path, body) {
+  const r = await fetch('api/locks' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.status === 204 ? null : r.json();
+}
+async function loadLocks() {
+  let rows;
+  try { rows = (await lockAPI('GET', '')).locks.map(asLock); } catch (err) { console.warn('locks', err); return; }
+  const was = activeLock(), key = ls => ls.map(L => [L.id, L.lo, L.hi, L.n, L.logged].join()).join('|');
+  const changed = key(rows) !== key(state.locks);
+  // Keep notes being typed here.
+  if (was && document.activeElement?.id === 'st-notes') { const r = rows.find(L => L.id === was.id); if (r) r.notes = was.notes; }
+  state.locks = rows;
+  if (!activeLock()) state.activeLock = rows.length ? rows[rows.length - 1].id : null;
+  if (!changed && was && activeLock()?.id === was.id) { study.lock = activeLock(); return; }
+  renderLockList();
+  loadSelSignals();
+  const now = activeLock();
+  if (!was || !now || was.id !== now.id || was.lo !== now.lo || was.hi !== now.hi) rebuildStudy();
+  else { study.lock = now; renderBandLog(); }
+  dirty = true;
+}
+async function addLock(lo, hi) {
+  if (hi < lo) [lo, hi] = [hi, lo];
+  lo = Math.max(F_MIN, lo); hi = Math.min(F_MAX, hi);
+  let L;
+  try { L = asLock(await lockAPI('POST', '', { lo, hi })); } catch (err) { alert('Could not lock the band: ' + err.message); return; }
+  state.locks.push(L);
+  state.activeLock = L.id;
+  saveStore();
+  renderLockList();
+  rebuildStudy();
+  loadSelSignals();
+  if (sidebar.hidden) setAsideHidden(false);
+  dirty = true;
+}
+async function removeLock(id) {
+  const L = state.locks.find(x => x.id === id);
+  if (!L) return;
+  try { await lockAPI('DELETE', '/' + L.sid); } catch (err) { alert('Could not unlock the band: ' + err.message); return; }
+  state.locks = state.locks.filter(L => L.id !== id);
+  if (state.activeLock === id) state.activeLock = state.locks.length ? state.locks[state.locks.length - 1].id : null;
+  saveStore();
+  renderLockList();
+  rebuildStudy();
+  loadSelSignals();
+  dirty = true;
+}
+// The view that shows [a, b] filling the largest Fibonacci tile. That tile is the
+// last one and holds the top of the view (u0..1), so the view ends at the band's
+// top and starts wherever puts the band's bottom exactly at u0. A small margin
+// keeps the band edges visible.
+function viewForBigTile(a, b) {
+  const u0 = geo.tiles[geo.tiles.length - 1].u0, log = state.scale === 'log';
+  if (log) { const m = Math.pow(b / a, 0.03); a /= m; b *= m; } else { const m = (b - a) * 0.03; a -= m; b += m; }
+  a = Math.max(a, F_MIN); b = Math.min(b, F_MAX);
+  let lo = log ? Math.exp((Math.log(a) - u0 * Math.log(b)) / (1 - u0)) : (a - u0 * b) / (1 - u0), hi = b;
+  // Bands near 500 kHz need the view to start lower (log scale only; the extra part shows no data).
+  // On a linear scale that would mean starting below 0 Hz: then start at 500 kHz, the closest fit.
+  if (!(lo >= (log ? 1e3 : F_MIN))) lo = F_MIN;
+  return [lo, Math.min(hi, F_MAX)];
+}
+function goToBigTile(a, b) {
+  const [lo, hi] = viewForBigTile(a, b);
+  animateView(lo, hi, true, Math.min(F_MIN, lo));
+}
+function zoomToLock(L) {
+  goToBigTile(L.lo, L.hi);
+}
+
+function renderLockList() {
+  const el = document.getElementById('lock-list');
+  document.getElementById('tab-locked-count').textContent = state.locks.length || '';
+  if (!state.locks.length) {
+    el.innerHTML = '<span class="hint">Nothing locked. Signals are tracked and identified inside locked bands, and in the bands, channels and signals saved in the Logbook. Use the band finder (J), Shift-drag on the spiral, or press L to lock the current view.</span>';
+    return;
+  }
+  el.innerHTML = state.locks.map(L => {
+    const res = (L.hi - L.lo) / 1000;
+    return `<div class="lock ${L.id === state.activeLock ? 'on' : ''}" data-id="${L.id}">
+      <span class="sw" style="background:${L.color}"></span><b>L${L.n}</b>
+      <span class="rng">${fmtF(L.lo, res)} – ${fmtF(L.hi, res)}</span>
+      <span class="bw">${fmtBW(L.hi - L.lo)}</span>
+      <button data-act="zoom" title="Zoom spiral to this band">⤢</button>
+      <button data-act="del" title="Unlock">✕</button></div>`;
+  }).join('');
+}
+document.getElementById('lock-list').addEventListener('click', e => {
+  const row = e.target.closest('.lock');
+  if (!row || e.target.closest('a')) return;
+  const L = state.locks.find(x => x.id === row.dataset.id);
+  if (!L) return;
+  const act = e.target.closest('button')?.dataset.act;
+  if (act === 'del') { removeLock(L.id); return; }
+  if (act === 'zoom') zoomToLock(L);
+  if (state.activeLock !== L.id) { state.activeLock = L.id; saveStore(); renderLockList(); rebuildStudy(); }
+  dirty = true;
+});
+
+
+// ---------------------------------------------------------------- study panel
+const SP = { l: 36, r: 8, t: 18, b: 18 };
+const study = { lock: null, B: null, avg: null, peak: null, init: false, size: null, ticks: 0, drag: null, hoverX: null, t0: 0, rows: [], total: 0, loadSeq: 0, identifying: new Map() };
+
+function rebuildStudy() {
+  const L = activeLock();
+  study.lock = L;
+  document.getElementById('study-empty').hidden = !!L;
+  document.getElementById('study-body').hidden = !L;
+  if (!L) { study.B = null; return; }
+  study.size = fitCanvas(stSpec);
+  fitCanvas(stWf);
+  wfCtx.setTransform(1, 0, 0, 1, 0, 0);
+  wfCtx.fillStyle = P.wfBg; wfCtx.fillRect(0, 0, stWf.width, stWf.height);
+  const n = Math.max(64, Math.floor(study.size.W - SP.l - SP.r));
+  const B = makeBins(n);
+  for (let k = 0; k < n; k++) { B.lo[k] = L.lo + (L.hi - L.lo) * k / n; B.hi[k] = L.lo + (L.hi - L.lo) * (k + 1) / n; }
+  B.desc = { lo: L.lo, hi: L.hi, log: false, parts: [[0, 1, n]] };
+  study.B = B;
+  study.avg = new Float32Array(n).fill(NaN);
+  study.peak = new Float32Array(n).fill(NaN);
+  bindView('study', B);
+  study.ticks = 0;
+  study.t0 = performance.now();
+
+  const res = (L.hi - L.lo) / 2000;
+  document.getElementById('st-sw').style.background = L.color;
+  document.getElementById('st-title').textContent = `L${L.n} · ${fmtF(L.lo, res)} – ${fmtF(L.hi, res)}`;
+  document.getElementById('st-sub').textContent =
+    `center ${fmtF((L.lo + L.hi) / 2, res)} · bandwidth ${fmtBW(L.hi - L.lo)} · locked ${new Date(L.created).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+  document.getElementById('st-notes').value = L.notes || '';
+
+  study.rows = []; study.total = 0; study.since = null;
+  renderStudySignals();
+  loadStudySignals();
+
+  const allocs = BANDS.filter(b => b.hi >= L.lo && b.lo <= L.hi);
+  document.getElementById('st-alloc').innerHTML = allocs.length
+    ? allocs.map(b => `<span class="chip"><i style="background:${SERVICES[b.svc].color}"></i>${esc(b.name)}</span>`).join('')
+    : '<span class="hint">No allocation in the band plan</span>';
+  updateStudyStats();
+  drawStudySpec();
+  renderReceiver();
+  renderBandLog();
+}
+
+// ---------------------------------------------------------------- The Receiver on the locked band
+// Opens the Receiver (another Labs tool, with its own radio) on the middle of the band, as wide
+// as the band for FM and AM, in the mode its allocation and its strongest signal suggest.
+// Offered when the Receiver is running; repeated presses reuse one Receiver tab.
+let receiverUp = false;
+fetch('/api/labs/tools', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
+  .then(j => { receiverUp = !!j?.tools?.some(t => t.id === 'receiver' && t.status === 'available'); renderReceiver(); }).catch(() => {});
+function receiverLink(L) {
+  const fc = (L.lo + L.hi) / 2, top = signalsInRange(L.lo, L.hi).sort((a, b) => b.pwr - a.pwr)[0];
+  const name = BANDS.filter(b => b.hi >= L.lo && b.lo <= L.hi).map(b => b.name).join(' / ');
+  const how = Heard.mode(name, { modulation: top?.mod || '' }, fc) || (fc < 30e6 ? (fc < 10e6 ? 'lsb' : 'usb') : 'nfm');
+  const [md, dec] = how.split('+');
+  return { href: `/tools/receiver/?f=${+(fc / 1e6).toFixed(6)}&mode=${md}${dec ? '&dec=' + dec : ''}&bw=${Math.round(L.hi - L.lo)}`,
+    title: `Play ${fmtF(fc, (L.hi - L.lo) / 2000)} in the Receiver, ${(dec || md).toUpperCase()}, ${fmtBW(L.hi - L.lo)} wide` };
+}
+// Log: the open band as a Logbook entry (kind "band"), named after the allocation that
+// holds it, if one does, so the record keeps when it is busy. The Logbook's book icon, with
+// a plus; with a check once logged. Pressed again, it takes the band out of the Logbook,
+// with its record and the watches on it. Watch (the glasses, below) logs it too, and adds alerts.
+const BOOK = '<path d="M3 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H3zM19 11v6h-4a2 2 0 0 0-2 2V7a2 2 0 0 1 2-2h1"/>';
+const BOOK_ICON = {
+  add: `<svg viewBox="0 0 24 24" aria-hidden="true">${BOOK}<path d="M20 2v6M17 5h6"/></svg>`,
+  done: `<svg viewBox="0 0 24 24" aria-hidden="true">${BOOK}<path d="M16.5 5l2 2 4-4"/></svg>`,
+};
+function bandName(L) {
+  const res = (L.hi - L.lo) / 1000, range = `${fmtF(L.lo, res)} – ${fmtF(L.hi, res)}`;
+  const alloc = BANDS.find(b => b.lo <= L.lo && b.hi >= L.hi);
+  return alloc ? `${alloc.name}, ${range}` : `Band ${range}`;
+}
+function renderBandLog() {
+  const b = document.getElementById('st-log'), L = study.lock;
+  if (!L) return;
+  b.innerHTML = BOOK_ICON[L.logged ? 'done' : 'add'];
+  b.setAttribute('aria-pressed', String(!!L.logged));
+  b.setAttribute('aria-label', L.logged ? 'Logged: take this band out of the Logbook' : 'Log this band');
+  b.title = L.logged ? 'Logged. Click to take it out of the Logbook, with its record of when it was busy' : 'Log this band: keep a record of when it is busy, in the Logbook, without alerts';
+  const wb = document.getElementById('st-watch'), wid = watched.get(bandKey(L));
+  wb.innerHTML = GLASSES;
+  wb.setAttribute('aria-pressed', String(!!wid));
+  wb.setAttribute('aria-label', wid ? 'Watched: stop watching this band' : 'Watch this band');
+  wb.title = wid ? 'Watched. Click to stop watching it (it stays in the Logbook)' : 'Watch this band: get an alert when a signal comes on the air in it, or when it goes quiet (it is logged too)';
+}
+async function logBand(L) {
+  if (L.logged) return;
+  const r = await fetch('api/bands/log', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lo: L.lo, hi: L.hi, name: bandName(L), lock: L.sid }) });
+  if (!r.ok) throw new Error((await r.json()).error);
+  L.logged = true;
+  renderBandLog();
+}
+async function unlogBand(L) {
+  const r = await fetch('api/bands/log', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lo: L.lo, hi: L.hi }) });
+  if (!r.ok) throw new Error((await r.json()).error);
+  for (const x of state.locks) if (bandKey(x) === bandKey(L)) x.logged = false;
+  renderBandLog();
+  setTimeout(loadWatched, 5000); // its watches go with it, once Labs has the news
+}
+document.getElementById('st-log').addEventListener('click', async () => {
+  const L = study.lock, b = document.getElementById('st-log');
+  if (!L || b.disabled) return;
+  if (L.logged && !confirm(`Take “${bandName(L)}” out of the Logbook?\n\nIts record of when it was busy goes with it${
+    watched.has(bandKey(L)) ? ', and so does the watch on it' : ''}. The band stays locked here.`)) return;
+  b.disabled = true;
+  try { await (L.logged ? unlogBand(L) : logBand(L)); } catch (err) { alert((L.logged ? 'Could not take the band out of the Logbook: ' : 'Could not log the band: ') + err.message); }
+  b.disabled = false;
+});
+document.getElementById('st-watch').addEventListener('click', async () => {
+  const L = study.lock, b = document.getElementById('st-watch');
+  if (!L || b.disabled) return;
+  if (watched.has(bandKey(L))) {
+    b.disabled = true;
+    await unwatchIt(bandKey(L), bandName(L));
+    b.disabled = false;
+    return;
+  }
+  watchIt(bandKey(L), { kind: 'band', name: bandName(L), lo: Math.round(L.lo), hi: Math.round(L.hi), lock: L.sid || 0 });
+});
+
+// ---------------------------------------------------------------- Watch: alerts from the Watchlist
+// A band or a signal is watched by a watch on its Logbook entry. Watch opens the Watchlist's
+// form for it in the Watchlist's tab, with what it takes to log it: nothing is logged until
+// the watch is made there (Start watching logs it first, if it is not logged yet). Once it is
+// watched, the glasses are pressed, and pressing them again stops watching it.
+// GLASSES, bandKey, signalKey and watched are at the top of the script: the tables use them as they first draw.
+const getJSON = async url => { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); };
+async function loadWatched() {
+  let next = new Map();
+  try {
+    const byEntity = new Map();
+    for (const w of (await getJSON('/api/labs/watches')).watches || [])
+      for (const id of (new URLSearchParams(w.query).get('entity') || '').split(',').filter(Boolean)) byEntity.set(id, w.id);
+    if (byEntity.size) {
+      const j = await getJSON(`/api/labs/entities?entity=${[...byEntity.keys()].join(',')}&limit=1000`);
+      for (const e of j.entities || []) if (e.source === 'observatory') next.set(e.key, byEntity.get(String(e.id)));
+    }
+  } catch { return; } // keep what was known
+  if (next.size === watched.size && [...next].every(([k, v]) => watched.get(k) === v)) return;
+  watched.clear();
+  for (const [k, v] of next) watched.set(k, v);
+  if (study.lock) renderBandLog();
+  renderSigTables(); renderLatest();
+}
+// what: { kind, name } and the band's lo, hi and lock, or the signal's id.
+function watchIt(key, what) {
+  const id = watched.get(key);
+  window.open(id ? `/watch/?w=${id}` : '/watch/?' + new URLSearchParams({ key, ...what, name: what.name.slice(0, 64) }), 'diphy-watch');
+}
+// Takes the entry out of every watch on it: a watch on it alone is deleted, one on more
+// entries keeps the others. The entry stays in the Logbook.
+async function unwatchIt(key, name) {
+  const send = async (method, url, body) => {
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+  };
+  try {
+    const j = await getJSON(`/api/labs/entities?${new URLSearchParams({ q: key, limit: 10 })}`);
+    const e = (j.entities || []).find(x => x.key === key);
+    if (!e) return;
+    const ws = ((await getJSON('/api/labs/watches')).watches || []).filter(w => (new URLSearchParams(w.query).get('entity') || '').split(',').includes(String(e.id)));
+    if (!ws.length || !confirm(ws.length === 1 && ws[0].query === `entity=${e.id}`
+      ? `Stop watching “${name}”?\n\nIts watch “${ws[0].name}” is deleted. It stays in the Logbook.`
+      : `Stop watching “${name}”?\n\nIt is taken out of ${ws.length === 1 ? `the watch “${ws[0].name}”` : `${ws.length} watches`}. It stays in the Logbook.`)) return;
+    for (const w of ws) {
+      const q = new URLSearchParams(w.query), left = q.get('entity').split(',').filter(id => id && id !== String(e.id));
+      if (!left.length) await send('DELETE', `/api/labs/watches/${w.id}`);
+      else { q.set('entity', left.join(',')); await send('PATCH', `/api/labs/watches/${w.id}`, { query: q.toString() }); }
+    }
+  } catch (err) { alert('Could not stop watching it: ' + err.message); }
+  await loadWatched();
+}
+loadWatched();
+setInterval(loadWatched, 30000);
+addEventListener('focus', () => { loadWatched(); loadLocks(); }); // back from the Watchlist, where a watch (and its log) was just made
+
+function renderReceiver() {
+  const b = document.getElementById('st-receiver'), L = study.lock;
+  b.hidden = !(receiverUp && L && window.Heard);
+  if (!b.hidden) b.title = receiverLink(L).title;
+}
+document.getElementById('st-receiver').addEventListener('click', () => {
+  if (study.lock) window.open(receiverLink(study.lock).href, 'diphy-receiver');
+});
+
+// Stored signals in a range, newest first, from PostgreSQL via the API. After a
+// full load, polls ask only for the signals seen since the last answer (the
+// link to a radio host can be slow), with a full reload every FULL_EVERY.
+const FULL_EVERY = 60000, ROWS_MAX = 250;
+const signalsURL = (lo, hi, since) =>
+  `api/signals?lo=${lo}&hi=${hi}&limit=${ROWS_MAX}&order=first&brief=1` + (since ? `&since=${encodeURIComponent(since)}` : '');
+function mergeRows(rows, upd) {
+  const byId = new Map(rows.map(r => [r.id, r]));
+  let added = 0;
+  for (const r of upd) { if (!byId.has(r.id)) added++; byId.set(r.id, r); }
+  const out = [...byId.values()].sort((a, b) => Date.parse(b.first_seen) - Date.parse(a.first_seen)).slice(0, ROWS_MAX);
+  return { rows: out, added };
+}
+
+// Stored signals overlapping the lock.
+async function loadStudySignals() {
+  const L = study.lock;
+  if (!L || !SIGNALS) return;
+  const seq = ++study.loadSeq;
+  const inc = study.since && Date.now() - study.fullAt < FULL_EVERY;
+  try {
+    const j = await (await fetch(signalsURL(L.lo, L.hi, inc && study.since))).json();
+    if (seq !== study.loadSeq || study.lock !== L) return;
+    if (inc) {   // for the study stats and the JSON export
+      const m = mergeRows(study.rows, j.signals || []);
+      study.rows = m.rows; study.total += m.added;
+    } else {
+      study.rows = j.signals || []; study.total = j.total || 0; study.fullAt = Date.now();
+    }
+    study.since = j.since;
+    updateStudyStats();
+    renderStudySignals();
+  } catch (err) { console.warn('signals', err); }
+}
+setInterval(() => { if (study.lock && !state.paused) loadStudySignals(); }, 5000);
+
+// ---------------------------------------------------------------- Latest signals: the band selected in the band finder
+// With a band selected: its stored signals from the database, newest first, with ID / lock / rename.
+// Without one: every signal identified in the last hour.
+const sel = { band: null, rows: [], total: 0, seq: 0, identifying: new Map() };
+function setSelectedBand(b) {
+  sel.band = b ? { name: b.name, lo: b.lo, hi: b.hi, color: b.color, custom: !!b.custom } : null;
+  sel.expectView = null;
+  updateBandLabel();
+}
+// Latest signals: the stored signals of every locked band, newest first.
+async function loadSelSignals() {
+  if (!SIGNALS) return;
+  const locks = state.locks.slice(), seq = ++sel.seq;
+  if (!locks.length) { sel.rows = []; sel.total = 0; renderSelTable(); return; }
+  try {
+    const all = await Promise.all(locks.map(async L => (await fetch(signalsURL(L.lo, L.hi))).json()));
+    if (seq !== sel.seq) return;
+    const byId = new Map();
+    for (const j of all) for (const r of j.signals || []) byId.set(r.id, r);
+    sel.rows = [...byId.values()].sort((a, b) => Date.parse(b.first_seen) - Date.parse(a.first_seen)).slice(0, ROWS_MAX);
+    sel.total = all.reduce((n, j) => n + (j.total || 0), 0);   // a signal in two overlapping locks counts twice here
+    for (const [id, before] of sel.identifying) {   // done once identified_at moves on
+      const r = sel.rows.find(x => x.id === id);
+      if (!r || (r.identified_at && r.identified_at !== before)) sel.identifying.delete(id);
+    }
+    renderSelTable();
+  } catch (err) { console.warn('signals', err); }
+}
+setInterval(() => { if (!state.paused) loadSelSignals(); }, 5000);
+setInterval(() => { if (sel.identifying.size) loadSelSignals(); }, 1500);
+
+// A signal's buttons: lock it, identify it (a fingerprint of its modulation), log it (the Logbook's book), watch it (the glasses).
+const ROW_ICON = {
+  lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  id: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 7.5A7.5 7.5 0 0 1 19.5 12v1M4.5 11a7.5 7.5 0 0 0-.3 2M8 13.5a4 4 0 0 1 8-.5v1.5a12 12 0 0 1-1 4.5M12 13v1.5a9 9 0 0 1-2.5 6M8 17.5a10 10 0 0 1-.8 2.5"/></svg>',
+};
+// The mark of an identified signal: a check seal before its name.
+const ID_MARK = '<svg class="idmark" viewBox="0 0 24 24" role="img" aria-label="Identified"><path d="M12 2l2.4 1.8 3-.2 1 2.8 2.6 1.6-.8 2.9.8 2.9-2.6 1.6-1 2.8-3-.2L12 22l-2.4-1.8-3 .2-1-2.8L3 16l.8-2.9L3 10.2l2.6-1.6 1-2.8 3 .2z"/><path d="M8.5 12.2l2.3 2.3 4.7-4.8" class="tick"/></svg>';
+// One signal's row, the same in Latest signals and in a locked band's study.
+const sigRow = s => `
+    <tr data-id="${s.id}">
+      <td><span class="dot ${s.active ? 'on' : ''}" data-dot="${s.id}"></span></td>
+      <td>${fmtF(s.center_hz, s.bandwidth_hz / 10)}</td><td>${fmtBW(s.bandwidth_hz)}</td><td>${esc(s.modulation)}</td>
+      <td>${fmtDb(s.avg_dbm, 0)}</td><td>${(s.duty * 100).toFixed(0)} %</td>
+      <td class="lbl${isIdentified(s) ? '' : ' unid'}" data-rename="${s.id}" title="${esc((isIdentified(s) ? 'Identified. ' : 'Not identified yet: only its allocation is known. ') + identTitle(s))}">${isIdentified(s) ? ID_MARK : ''}<span style="color:${svcOf({ svc: s.service }).color}">■</span> ${esc(s.label)}${srcBadge(s.ident_source, s.ident_score)}</td>
+      <td class="ago" title="Last seen ${ago(Date.parse(s.last_seen))}">${ago(Date.parse(s.first_seen))}</td>
+      <td class="ibs"><button class="ib" data-lock="${s.id}" aria-label="Lock" title="Lock exactly this emitter">${ROW_ICON.lock}</button>
+        <button class="ib ${sel.identifying.has(s.id) ? 'busy' : ''}" data-ident="${s.id}" aria-label="Identify" title="Identify: record this signal for a moment and fingerprint its modulation (pauses that scanner's sweep briefly)">${sel.identifying.has(s.id) ? '…' : ROW_ICON.id}</button>
+        ${`<button class="ib" data-log="${s.id}" aria-pressed="${!!s.logged}" aria-label="${s.logged ? 'Logged' : 'Log'}" title="${s.logged ? 'In the Logbook, kept up to date from here. Click to take it out of the Logbook.' : 'Log: put this signal in the Logbook and keep it up to date from here, without alerts'}">${BOOK_ICON[s.logged ? 'done' : 'add']}</button>`}
+        ${watched.has(signalKey(s.id)) ? `<button class="ib" data-watch="${s.id}" aria-pressed="true" aria-label="Watched: stop watching it" title="Watched. Click to stop watching it (it stays in the Logbook)">${GLASSES}</button>` :
+          `<button class="ib" data-watch="${s.id}" aria-pressed="false" aria-label="Watch" title="Watch: get an alert when it comes on the air, is identified or goes quiet (it is logged too)">${GLASSES}</button>`}</td>
+    </tr>`;
+function renderSelTable() {
+  const rows = sel.rows, total = Math.max(sel.total, rows.length);
+  updateLatestScope();
+  document.getElementById('st-table').innerHTML = rows.map(sigRow).join('') +
+    (total > rows.length ? `<tr><td colspan="9" class="lbl">… and ${total - rows.length} older</td></tr>` : '') +
+    (rows.length === 0 ? `<tr><td colspan="9" class="lbl">${state.locks.length ? 'No signals in the locked bands yet.' : 'Lock a band to track and identify its signals.'}</td></tr>` : '');
+}
+// The open lock's identified signals: by their sweep spectrum, an IQ capture or someone here,
+// not those of which only the allocation is known.
+const isIdentified = s => s.label_locked || (s.ident_source && s.ident_source !== 'band');
+// Every signal of the open lock, newest first; the identified ones carry the mark.
+function renderStudySignals() {
+  document.getElementById('st-sigs').innerHTML = study.rows.map(sigRow).join('') ||
+    `<tr><td colspan="9" class="lbl">${esc(unswept(study.lock) || 'No signals in this band yet.')}</td></tr>`;
+}
+// Why a locked band stays empty when no radio sweeps it now ('' when one does, or before the radios are known).
+function unswept(L) {
+  if (!L || !live.devices.length) return '';
+  const segs = live.devices.flatMap(d => d.segments || []);
+  if (segs.some(g => g.lo < L.hi && g.hi > L.lo)) return '';
+  return `No radio sweeps this band now, so nothing here is heard. The Observatory's radios sweep ${segs.map(g => `${fmtF(g.lo, g.lo)} – ${fmtF(g.hi, g.hi)}`).join(', ') || 'nothing'}. `
+    + 'Press R and open Settings for Observatory on a radio to sweep this band too.';
+}
+function renderSigTables() { renderSelTable(); renderStudySignals(); }
+const sigOf = id => sel.rows.find(r => r.id === id) || study.rows.find(r => r.id === id);
+// Logs a signal, or stops logging it (what is logged stays), and shows it everywhere it is listed.
+async function setSignalLogged(s, logged) {
+  const r = await fetch(`api/signals/${s.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ logged }) });
+  if (!r.ok) throw new Error((await r.json()).error);
+  const upd = await r.json();
+  for (const x of [sel.rows.find(r => r.id === s.id), study.rows.find(r => r.id === s.id)]) if (x) Object.assign(x, upd);
+  const ls = sigById.get(s.id);
+  if (ls) ls.logged = upd.logged;
+  renderSigTables(); renderLatest();
+  if (!logged) setTimeout(loadWatched, 5000); // its watches go with it, once Labs has the news
+}
+function refreshSelDots() {
+  for (const el of document.querySelectorAll('#st-table .dot, #st-sigs .dot')) {
+    const s = sigById.get(+el.dataset.dot);
+    if (s) el.classList.toggle('on', s.active);
+  }
+}
+
+function studyTick() {
+  const B = study.B;
+  const a = study.ticks < 10 ? 0.5 : 0.12;
+  for (let k = 0; k < B.n; k++) {
+    const v = B.live[k];
+    if (v !== v) continue;
+    const av = study.avg[k];
+    study.avg[k] = av === av ? av + (v - av) * a : v;
+    if (!(study.peak[k] >= v)) study.peak[k] = v;
+  }
+  study.ticks++;
+  pushWaterfall();
+  if (study.ticks % 3 === 0) updateStudyStats();
+  drawStudySpec();
+}
+
+function studyStats() {
+  const B = study.B, n = B.n;
+  const sorted = Array.from(study.avg).filter(fin).sort((a, b) => a - b);
+  if (!sorted.length) return { floor: NaN, spectralOcc: NaN, meanPower: NaN, peak: NaN, peakF: NaN, usage: NaN };
+  const floor = sorted[Math.floor(sorted.length * 0.2)];
+  let above = 0, lin = 0, m = 0, pk = -Infinity, pkK = 0, occ = 0, mo = 0;
+  for (let k = 0; k < n; k++) {
+    const a = study.avg[k];
+    if (a === a) { m++; if (a > floor + 10) above++; lin += Math.pow(10, a / 10); }
+    if (study.peak[k] > pk) { pk = study.peak[k]; pkK = k; }
+    if (B.occ[k] === B.occ[k]) { occ += B.occ[k]; mo++; }
+  }
+  return { floor, spectralOcc: above / m, meanPower: 10 * Math.log10(lin / m), peak: pk, peakF: (B.lo[pkK] + B.hi[pkK]) / 2, usage: mo ? occ / mo : NaN };
+}
+
+function updateStudyStats() {
+  const L = study.lock;
+  if (!L || !study.B) return;
+  const st = studyStats();
+  const res = (L.hi - L.lo) / 2000;
+  const pct = v => fin(v) ? `${(v * 100).toFixed(1)} %` : '—';
+  const onAir = study.rows.filter(r => sigById.get(r.id)?.active ?? r.active).length;
+  const items = [
+    ['Peak (hold)', fmtDb(st.peak)],
+    ['Peak at', fin(st.peakF) ? fmtF(st.peakF, res) : '—'],
+    ['Noise floor', fmtDb(st.floor)],
+    ['Spectral occupancy', pct(st.spectralOcc)],
+    ['Time-weighted usage', pct(st.usage)],
+    ['Mean power', fmtDb(st.meanPower)],
+    ['Stored emitters', `${Math.max(study.total, study.rows.length)}`],
+    ['On air now', `${onAir}`],
+    ['Unidentified', `${study.rows.filter(r => !isIdentified(r)).length}`],
+  ];
+  document.getElementById('st-stats').innerHTML = items.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+  const secs = (performance.now() - study.t0) / 1000;
+  document.getElementById('st-wf-time').textContent = `${study.ticks} sweeps · ${secs.toFixed(0)} s`;
+}
+
+function drawStudySpec() {
+  if (!study.B) return;
+  const ctx = stCtx, { W, H, dpr } = study.size, L = study.lock, B = study.B, n = B.n;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = P.plotBg; ctx.fillRect(0, 0, W, H);
+  const x0 = SP.l, x1 = W - SP.r, y0 = SP.t, y1 = H - SP.b, span = L.hi - L.lo;
+  const X = k => x0 + (k + 0.5) / n * (x1 - x0);
+  const XF = f => x0 + (f - L.lo) / span * (x1 - x0);
+  const Y = db => y0 + (DB_HI - clamp(db, DB_LO, DB_HI)) / (DB_HI - DB_LO) * (y1 - y0);
+
+  ctx.font = `10px ${FONT}`; ctx.lineWidth = 1;
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  const dbStep = DB_HI - DB_LO > 60 ? 20 : 10;
+  for (let db = Math.ceil(DB_LO / dbStep) * dbStep; db <= DB_HI; db += dbStep) {
+    const y = Math.round(Y(db)) + 0.5;
+    ctx.strokeStyle = P.plotGrid; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    ctx.fillStyle = P.plotText; ctx.fillText(db, x0 - 4, y);
+  }
+  const step = niceStep(span / 4);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let i = Math.ceil(L.lo / step); i * step <= L.hi; i++) {
+    const x = Math.round(XF(i * step)) + 0.5;
+    ctx.strokeStyle = P.plotGrid; ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+    ctx.fillStyle = P.axisText; ctx.fillText(fmtF(i * step, step), x, y1 + 3);
+  }
+
+  ctx.beginPath(); ctx.moveTo(X(0), y1);
+  for (let k = 0; k < n; k++) ctx.lineTo(X(k), Y(fin(study.avg[k]) ? study.avg[k] : DB_LO));
+  ctx.lineTo(X(n - 1), y1); ctx.closePath();
+  ctx.fillStyle = hexA(L.color, 0.16); ctx.fill();
+
+  const line = (arr, color, w) => {
+    ctx.beginPath();
+    let pen = false;
+    for (let k = 0; k < n; k++) {
+      if (!fin(arr[k])) { pen = false; continue; }
+      pen ? ctx.lineTo(X(k), Y(arr[k])) : ctx.moveTo(X(k), Y(arr[k]));
+      pen = true;
+    }
+    ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke();
+  };
+  line(B.live, P.live, 1);
+  line(study.avg, P.avg, 1.4);
+  line(study.peak, P.peak, 1);
+
+  const st = studyStats();
+  if (fin(st.floor)) {
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = P.floor; ctx.lineWidth = 1;
+    const yt = Math.round(Y(st.floor + 10)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x0, yt); ctx.lineTo(x1, yt); ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.font = `9.5px ${FONT}`;
+  let lastX = -1e9;
+  for (const s of signalsInRange(L.lo, L.hi)) {
+    const x = XF(s.fc);
+    if (x < x0 || x > x1) continue;
+    ctx.fillStyle = svcOf(s).color;
+    ctx.fillRect(x - 0.5, y0 - 4, 1, 4);
+    if (x - lastX > 46) { ctx.fillText(s.svc === 'unknown' ? '◆' : s.mod.split(' ')[0], x, y0 - 5); lastX = x; }
+  }
+
+  const d = study.drag;
+  if (d) {
+    const a = Math.min(d.x0, d.x1), b = Math.max(d.x0, d.x1);
+    ctx.fillStyle = hexA(P.accent, 0.18); ctx.fillRect(a, y0, b - a, y1 - y0);
+    ctx.strokeStyle = P.accent; ctx.strokeRect(a + 0.5, y0 + 0.5, b - a, y1 - y0);
+  } else if (study.hoverX != null && study.hoverX >= x0 && study.hoverX <= x1) {
+    const k = clamp(Math.floor((study.hoverX - x0) / (x1 - x0) * n), 0, n - 1);
+    const x = Math.round(study.hoverX) + 0.5;
+    ctx.strokeStyle = P.hover; ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+    const f = L.lo + (study.hoverX - x0) / (x1 - x0) * span;
+    const f1 = v => fin(v) ? v.toFixed(1) : '—';
+    const txt = `${fmtF(f, span / n)} · ${f1(B.live[k])} dB (avg ${f1(study.avg[k])}, pk ${f1(study.peak[k])})`;
+    ctx.font = `600 10.5px ${FONT}`;
+    const tw = ctx.measureText(txt).width;
+    const tx = clamp(x + 6, x0, x1 - tw - 6);
+    ctx.fillStyle = P.labelBg; ctx.fillRect(tx - 3, y0 + 3, tw + 6, 15);
+    ctx.fillStyle = P.labelText; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, tx, y0 + 10.5);
+  }
+}
+
+function pushWaterfall() {
+  const w = stWf.width, h = stWf.height, dpr = study.size.dpr;
+  const rh = Math.max(1, Math.round(dpr));
+  wfCtx.drawImage(stWf, 0, 0, w, h - rh, 0, rh, w, h - rh);
+  const img = wfCtx.createImageData(w, rh), B = study.B, n = B.n;
+  const bg = parseInt(P.wfBg.slice(1), 16), wfBgRGB = [bg >> 16 & 255, bg >> 8 & 255, bg & 255];
+  const px0 = SP.l * dpr, px1 = w - SP.r * dpr;
+  for (let x = 0; x < w; x++) {
+    let rgb = wfBgRGB;
+    if (x >= px0 && x < px1) {
+      const k = clamp(Math.floor((x - px0) / (px1 - px0) * n), 0, n - 1);
+      const v = B.live[k];
+      if (v === v) rgb = CMAP[cIdx((v - DB_LO) / (DB_HI - DB_LO))];
+    }
+    for (let r = 0; r < rh; r++) {
+      const i = (r * w + x) * 4;
+      img.data[i] = rgb[0]; img.data[i + 1] = rgb[1]; img.data[i + 2] = rgb[2]; img.data[i + 3] = 255;
+    }
+  }
+  wfCtx.putImageData(img, 0, 0);
+}
+
+// The waterfall takes the same drags as the spectrum above it: they share the x scale.
+for (const cv of [stSpec, stWf]) {
+  cv.addEventListener('mousemove', e => {
+    const { x } = rel(e, cv);
+    study.hoverX = x;
+    if (study.drag) study.drag.x1 = clamp(x, SP.l, study.size.W - SP.r);
+    drawStudySpec();
+  });
+  cv.addEventListener('mouseleave', () => { study.hoverX = null; drawStudySpec(); });
+  cv.addEventListener('mousedown', e => {
+    const { x } = rel(e, cv);
+    study.drag = { x0: clamp(x, SP.l, study.size.W - SP.r), x1: x };
+    e.preventDefault();
+  });
+}
+window.addEventListener('mouseup', () => {
+  const d = study.drag;
+  if (!d) return;
+  study.drag = null;
+  if (Math.abs(d.x1 - d.x0) > 4 && study.lock) {
+    const L = study.lock, W = study.size.W - SP.l - SP.r;
+    const f = x => L.lo + (x - SP.l) / W * (L.hi - L.lo);
+    addLock(f(Math.min(d.x0, d.x1)), f(Math.max(d.x0, d.x1)));
+  }
+  drawStudySpec();
+});
+
+function onSigClick(e) {
+  const idBtn = e.target.closest('button[data-ident]');
+  if (idBtn) {
+    const id = +idBtn.dataset.ident, s = sigOf(id);
+    if (!s || sel.identifying.has(id)) return;
+    sel.identifying.set(id, s.identified_at || '');
+    renderSigTables();
+    fetch(`api/signals/${id}/identify`, { method: 'POST' }).then(async r => {
+      if (!r.ok) throw new Error((await r.json()).error);
+    }).catch(err => { sel.identifying.delete(id); renderSigTables(); alert('Identify failed: ' + err.message); });
+    return;
+  }
+  const watchBtn = e.target.closest('button[data-watch]');
+  if (watchBtn) {
+    const s = sigOf(+watchBtn.dataset.watch);
+    if (!s || watchBtn.disabled) return;
+    if (watched.has(signalKey(s.id))) {
+      watchBtn.disabled = true;
+      unwatchIt(signalKey(s.id), s.label || fmtF(s.center_hz, s.bandwidth_hz / 10)).finally(() => { watchBtn.disabled = false; });
+      return;
+    }
+    watchIt(signalKey(s.id), { kind: 'rf.signal', name: s.label || fmtF(s.center_hz, s.bandwidth_hz / 10), signal: s.id, identified: 1 });
+    return;
+  }
+  const logBtn = e.target.closest('button[data-log]');
+  if (logBtn) {
+    const s = sigOf(+logBtn.dataset.log);
+    if (!s || logBtn.disabled) return;
+    if (s.logged && !confirm(`Take “${s.label || fmtF(s.center_hz, s.bandwidth_hz / 10)}” out of the Logbook?\n\nWhat it logged goes with it${
+      watched.has(signalKey(s.id)) ? ', and so does the watch on it' : ''}.`)) return;
+    logBtn.disabled = true;
+    setSignalLogged(s, !s.logged).catch(err => { logBtn.disabled = false; alert((s.logged ? 'Could not stop logging it: ' : 'Could not log it: ') + err.message); });
+    return;
+  }
+  const lockBtn = e.target.closest('button[data-lock]');
+  if (lockBtn) {
+    const s = sigOf(+lockBtn.dataset.lock);
+    if (!s) return;
+    const h = Math.max(s.bandwidth_hz / 2, 100) * 1.25;
+    addLock(s.center_hz - h, s.center_hz + h);
+    return;
+  }
+  const row = e.target.closest('tr[data-id]');
+  const s = row && sigOf(+row.dataset.id);
+  if (!s) return;
+  goToSignal(s.center_hz, s.bandwidth_hz);
+}
+async function onSigRename(e) {
+  const td = e.target.closest('td[data-rename]');
+  const s = td && sigOf(+td.dataset.rename);
+  if (!s) return;
+  const label = prompt('Label for this signal (stored in the database).\nLeave empty to return it to automatic identification.', s.label_locked ? s.label : '');
+  if (label === null || (label.trim() === s.label && s.label_locked)) return;
+  try {
+    const r = await fetch(`api/signals/${s.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: label.trim() }) });
+    if (!r.ok) throw new Error((await r.json()).error);
+    const upd = await r.json();
+    for (const x of [sel.rows.find(r => r.id === s.id), study.rows.find(r => r.id === s.id)]) if (x) Object.assign(x, upd);
+    const ls = sigById.get(s.id);
+    if (ls) ls.label = upd.label;
+    renderSigTables();
+    dirty = true;
+  } catch (err) { alert('Rename failed: ' + err.message); }
+}
+for (const id of ['st-table', 'st-sigs']) {
+  document.getElementById(id).addEventListener('click', onSigClick);
+  document.getElementById(id).addEventListener('dblclick', onSigRename);
+}
+document.getElementById('st-zoom').addEventListener('click', () => study.lock && zoomToLock(study.lock));
+document.getElementById('st-unlock').addEventListener('click', () => study.lock && removeLock(study.lock.id));
+document.getElementById('st-reset').addEventListener('click', () => {
+  if (!study.B) return;
+  study.avg.set(study.B.live); study.peak.set(study.B.live); study.ticks = 0; study.t0 = performance.now();
+});
+let notesTimer = null;
+document.getElementById('st-notes').addEventListener('input', e => {
+  const L = study.lock;
+  if (!L) return;
+  L.notes = e.target.value;
+  clearTimeout(notesTimer);
+  notesTimer = setTimeout(() => lockAPI('PATCH', '/' + L.sid, { notes: L.notes }).catch(err => console.warn('notes', err)), 600);
+});
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const lockFileName = (L, ext) => `lock-L${L.n}-${Math.round(L.lo)}-${Math.round(L.hi)}.${ext}`;
+document.getElementById('st-json').addEventListener('click', () => {
+  const L = study.lock, B = study.B;
+  if (!L) return;
+  const st = studyStats();
+  const payload = {
+    lock: { label: `L${L.n}`, loHz: L.lo, hiHz: L.hi, centerHz: (L.lo + L.hi) / 2, bandwidthHz: L.hi - L.lo, notes: L.notes, created: L.created },
+    capturedAt: new Date().toISOString(), sweeps: study.ticks,
+    stats: { peakDbm: st.peak, peakHz: st.peakF, noiseFloorDbm: st.floor, spectralOccupancy: st.spectralOcc, timeWeightedUsage: st.usage, meanPowerDbm: st.meanPower },
+    allocations: BANDS.filter(b => b.hi >= L.lo && b.lo <= L.hi).map(b => ({ name: b.name, service: SERVICES[b.svc].label, loHz: b.lo, hiHz: b.hi })),
+    emitters: study.rows.map(s => ({ id: s.id, label: s.label, service: svcOf({ svc: s.service }).label, band: s.band, centerHz: s.center_hz, bandwidthHz: s.bandwidth_hz,
+      modulation: s.modulation, avgDb: +s.avg_dbm.toFixed(1), peakDb: +s.peak_dbm.toFixed(1), duty: +s.duty.toFixed(3), firstSeen: s.first_seen, lastSeen: s.last_seen })),
+    trace: Array.from({ length: B.n }, (_, k) => ({ hz: (B.lo[k] + B.hi[k]) / 2, avgDbm: +study.avg[k].toFixed(2), peakDbm: +study.peak[k].toFixed(2) })),
+  };
+  download(lockFileName(L, 'json'), JSON.stringify(payload, null, 2), 'application/json');
+});
+document.getElementById('st-csv').addEventListener('click', () => {
+  const L = study.lock, B = study.B;
+  if (!L) return;
+  const rows = ['frequency_hz,live_db,avg_db,peak_db,usage'];
+  for (let k = 0; k < B.n; k++) {
+    const c = (v, d = 2) => fin(v) ? v.toFixed(d) : '';
+    rows.push([((B.lo[k] + B.hi[k]) / 2).toFixed(1), c(B.live[k]), c(study.avg[k]), c(study.peak[k]), c(B.occ[k], 3)].join(','));
+  }
+  download(lockFileName(L, 'csv'), rows.join('\n'), 'text/csv');
+});
+
+// ---------------------------------------------------------------- header controls, HUD, legend
+function setSeg(onId, offId) {
+  const on = document.getElementById(onId), off = document.getElementById(offId);
+  on.classList.add('on'); on.setAttribute('aria-pressed', 'true');
+  off.classList.remove('on'); off.setAttribute('aria-pressed', 'false');
+}
+document.getElementById('scale-log').addEventListener('click', () => { state.scale = 'log'; setSeg('scale-log', 'scale-lin'); applyView(); });
+document.getElementById('scale-lin').addEventListener('click', () => { state.scale = 'linear'; setSeg('scale-lin', 'scale-log'); applyView(); });
+document.getElementById('metric-power').addEventListener('click', () => { state.metric = 'power'; setSeg('metric-power', 'metric-occ'); updateLegend(); dirty = true; });
+document.getElementById('metric-occ').addEventListener('click', () => { state.metric = 'occupancy'; setSeg('metric-occ', 'metric-power'); updateLegend(); dirty = true; });
+document.getElementById('tiles').addEventListener('input', e => {
+  state.tiles = +e.target.value;
+  document.getElementById('tiles-val').textContent = state.tiles;
+  buildGeometry(); applyView();
+});
+document.getElementById('maxhold').addEventListener('change', e => { state.maxHold = e.target.checked; spiralB.hold.fill(NaN); updateHold(spiralB); dirty = true; });
+document.getElementById('labels').addEventListener('change', e => { state.labels = e.target.checked; dirty = true; });
+document.getElementById('reset').addEventListener('click', () => { setSelectedBand(null); animateView(F_MIN, F_MAX); });
+const pauseBtn = document.getElementById('pause');
+// Inline SVG icons (no emoji / font glyphs, so they render the same everywhere).
+const ICON_PAUSE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1" fill="currentColor"/><rect x="9.5" y="2" width="3.5" height="12" rx="1" fill="currentColor"/></svg>';
+const ICON_PLAY = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.2v11.6a.8.8 0 0 0 1.2.7l9.4-5.8a.8.8 0 0 0 0-1.4L5.2 1.5A.8.8 0 0 0 4 2.2z" fill="currentColor"/></svg>';
+function renderPauseButton() {
+  pauseBtn.innerHTML = state.paused ? ICON_PLAY : ICON_PAUSE;
+  pauseBtn.setAttribute('aria-label', state.paused ? 'Resume' : 'Pause');
+  pauseBtn.title = state.paused ? 'Resume the live display (Space)' : 'Pause the display (Space). Pan and zoom still work.';
+  pauseBtn.setAttribute('aria-pressed', String(state.paused));
+}
+function togglePause() {
+  state.paused = !state.paused;
+  renderPauseButton();
+  if (live.open) live.ws.send(JSON.stringify({ type: state.paused ? 'pause' : 'resume' }));
+  if (!state.paused) showLiveSignals();
+}
+pauseBtn.addEventListener('click', togglePause);
+renderPauseButton();
+
+// ---------------------------------------------------------------- band descriptions
+// [what the band is for, typical signals]. Bands of one kind share a template below.
+const BAND_INFO = {
+  'HF (3–30 MHz)': ['The shortwave spectrum: international broadcasting, amateur radio, aeronautical and maritime HF, military and utility stations. Signals travel thousands of km via the ionosphere; the lower bands work best at night, the higher ones by day.', 'AM, SSB voice, CW, FT8 / RTTY / PSK data, DRM'],
+  'Cellular 700–960': ['Mobile networks below 1 GHz (bands 28, 20 and 8): LTE and 5G carriers plus remaining GSM. Base-station downlinks are strong and continuous; phone uplinks are weak and bursty.', 'LTE / 5G OFDM 5–20 MHz wide, GSM 200 kHz'],
+  'ADS-B 1090': ['Aircraft transponder replies: position, altitude, speed and identity (ADS-B / Mode S). Hundreds of short bursts per second near busy airspace, from aircraft up to ~300 km away.', 'PPM pulses, 1 Mbit/s, ~120 µs bursts'],
+  'GNSS L-band': ['Satellite navigation (GPS, Galileo, GLONASS, BeiDou) at 1.16–1.61 GHz. The signals arrive below the thermal noise floor, so a sweep normally shows nothing; a GNSS receiver recovers them by despreading.', 'Spread-spectrum BPSK / BOC, below the noise'],
+  '1.7–2 GHz': ['Upper mobile bands: LTE/GSM 1800 (band 3), DECT cordless phones, the 2100 MHz uplink (band 1) and satellite uplinks.', 'LTE OFDM, DECT TDMA bursts, phone uplinks'],
+  'NDB beacons': ['Non-directional beacons for aircraft navigation: a steady carrier keyed with a 2–3 letter Morse identifier. Ground wave by day, hundreds of km at night.', 'Carrier with Morse ID (NON / A2A), ~1 kHz wide'],
+  'MW AM broadcast': ['Medium-wave AM radio on a 9 kHz raster in Europe (10 kHz in the Americas). Ground wave covers ~100 km by day; after dark, sky wave brings stations from across the continent.', 'AM voice and music, 9–10 kHz; a few DRM'],
+  'Standard frequency 5 MHz': ['Time and frequency standard stations (e.g. WWV, BPM): precise carriers with second ticks and time code. Useful to check your receiver’s frequency calibration.', 'AM ticks / time code on an exact carrier'],
+  'Standard frequency 10 MHz': ['Time and frequency standard stations (e.g. WWV, BPM, RWM): precise carriers with second ticks and time code. Useful to check your receiver’s frequency calibration.', 'AM ticks / time code on an exact carrier'],
+  '13.56 MHz ISM (RFID / NFC)': ['Industrial/scientific/medical band used by RFID and NFC readers (contactless cards, access control, payment terminals). Only detectable very close to a reader.', 'ASK-modulated carrier, very short range'],
+  'CB radio / 27 MHz ISM': ['Citizens’ Band: 40 licence-free voice channels from 26.965 MHz, plus 27 MHz remote controls and telemetry. Comes alive during sporadic-E and solar-maximum openings.', 'AM / FM / SSB voice on a 10 kHz raster'],
+  'VHF low land mobile': ['68–74.8 MHz: private mobile radio, public services and some military use in Europe.', 'NFM voice, 12.5 kHz channels'],
+  'FM broadcast': ['Analogue FM radio, stations on a 100 kHz raster and about 200 kHz wide, usually stereo with RDS station data. Strong, continuous, local to regional.', 'WFM stereo with 19 kHz pilot and RDS'],
+  'VOR / ILS navaids': ['Aircraft radio navigation: VOR beacons give bearing, ILS localisers guide landing approaches. Continuous AM carriers with a Morse identifier.', 'AM carrier with navigation tones and Morse ID'],
+  'VHF airband (voice)': ['Air traffic control and pilots, AM on 8.33 / 25 kHz channels. Aircraft at altitude are heard 200+ km away. ACARS data around 131.5 MHz, VDL2 around 136.9 MHz.', 'AM voice (bursty), ACARS AM-MSK, VDL2 D8PSK'],
+  'Weather satellites (APT)': ['Polar-orbiting weather satellites send images during ~10–15 minute passes overhead: Meteor-M LRPT today and, historically, NOAA APT.', 'LRPT QPSK ~120 kHz; APT FM ~34 kHz'],
+  'VHF land mobile / paging': ['Private and business mobile radio (taxis, security, utilities) in analogue and digital form, plus paging networks.', 'NFM voice, DMR / dPMR 4FSK, POCSAG / FLEX pagers'],
+  'Marine VHF': ['Ship-to-ship and ship-to-shore voice on 25 kHz channels; channel 16 (156.8 MHz) is distress and calling, channel 70 carries DSC. AIS position reports on 161.975 / 162.025 MHz.', 'NFM voice, AIS GMSK 9600 Bd bursts, DSC'],
+  'DAB+ Band III': ['Digital radio multiplexes: each 1.536 MHz OFDM block carries a dozen or more stations. Flat-topped and continuous.', 'DAB OFDM, 1.536 MHz blocks on a 1.712 MHz raster'],
+  'Military aero UHF': ['NATO military air–ground voice and other government use, including satellite communications around 240–270 MHz.', 'AM voice (bursty), satellite narrowband channels'],
+  'TETRA public safety': ['Digital trunked radio for police, fire and ambulance services. Base stations transmit continuously; content is encrypted.', 'TETRA π/4-DQPSK, 25 kHz carriers'],
+  'Radiosondes / met aids': ['Weather balloons launched from meteorological stations (typically 00 and 12 UTC), transmitting position and atmospheric data for ~2 hours as they climb to ~30 km.', 'GFSK telemetry, 4800 Bd (e.g. Vaisala RS41)'],
+  'LPD433 ISM': ['Licence-free low-power devices: car key fobs, weather stations, doorbells, sensors and LPD walkie-talkies. Very short bursts.', 'OOK / FSK bursts, LPD NFM voice'],
+  'PMR446': ['Licence-free walkie-talkies: 16 analogue channels plus digital dPMR446 / DMR446.', 'NFM voice 12.5 kHz, 4FSK digital voice'],
+  'DVB-T UHF TV': ['Digital terrestrial TV: each ~8 MHz OFDM multiplex carries several TV channels. Strong, flat-topped, continuous blocks.', 'DVB-T / T2 OFDM, ~7.6 MHz occupied'],
+  'LTE B28 downlink': ['700 MHz mobile band: base stations transmitting LTE / 5G to phones.', 'Continuous LTE / 5G OFDM'],
+  'LTE B20 downlink': ['800 MHz mobile band: base stations transmitting LTE / 5G to phones.', 'Continuous LTE / 5G OFDM 5–20 MHz'],
+  'LTE B20 uplink': ['Phones transmitting to 800 MHz base stations: weak and bursty, strongest near a phone in use.', 'SC-FDMA bursts'],
+  'SRD868 / LoRa': ['868 MHz short-range devices: LoRaWAN and Meshtastic, smart meters, alarms, Sigfox. Brief bursts under strict duty-cycle limits.', 'LoRa chirps 125–500 kHz, FSK, ultra-narrowband'],
+  'GSM/LTE 900 uplink': ['Phones transmitting to 900 MHz base stations (GSM and LTE / 5G band 8).', 'GSM GMSK bursts, SC-FDMA'],
+  'GSM/LTE 900 downlink': ['900 MHz base stations: GSM carriers (the beacon channel is always on) and LTE / 5G.', 'GSM GMSK 200 kHz, LTE OFDM'],
+  'DME / SSR / ADS-B': ['Aeronautical radionavigation: DME distance-measuring pulse pairs, secondary radar interrogations on 1030 MHz and transponder replies / ADS-B on 1090 MHz.', 'Pulse pairs and PPM bursts'],
+  'Radio astronomy (H I line) · protected': ['Protected for radio astronomy: the 1420.4 MHz emission of interstellar hydrogen. No transmissions are allowed here — anything you see is interference (or, with a dish and LNA, the Milky Way).', 'Nothing should be on the air'],
+  'L-band SDL (LTE B32)': ['Supplemental downlink: extra base-station capacity for LTE / 5G, continuous transmission only from the network.', 'Continuous LTE / 5G OFDM'],
+  'Inmarsat L-band downlink': ['Geostationary Inmarsat satellites: maritime and aeronautical safety data (Inmarsat-C, EGC weather and navigational warnings), satellite phones. Weak narrow carriers; needs an antenna with a view of the satellite.', 'BPSK / QPSK narrow carriers'],
+  'Iridium': ['Iridium low-orbit satellite phones, pagers and data: short TDMA bursts from satellites passing overhead, receivable with a simple antenna.', 'DE-QPSK bursts, 31.5 kHz channels'],
+  'LTE B3 uplink': ['Phones transmitting in the 1800 MHz band.', 'SC-FDMA bursts'],
+  'LTE/GSM 1800 downlink': ['1800 MHz base stations (band 3): wide LTE / 5G carriers and some GSM.', 'LTE OFDM up to 20 MHz, GSM 200 kHz'],
+  'DECT cordless': ['Cordless home and office phones: 10 carriers 1.728 MHz apart; base stations beacon continuously, handsets in short bursts.', 'GFSK TDMA bursts, ~1.1 MHz wide'],
+  'UMTS/LTE B1 uplink': ['Phones transmitting in the 2100 MHz band (band 1): weak and bursty.', 'WCDMA / SC-FDMA bursts'],
+  'MSS uplink (S-band)': ['Mobile-satellite uplink from terminals to satellites; rarely heard on the ground.', 'Narrowband satellite terminal bursts'],
+};
+const AMATEUR_NOTES = {
+  '160 m': 'Night-time band for CW and SSB; difficult with small antennas.',
+  '80 m': 'Regional SSB nets in the evening, CW and data at the low end; FT8 on 3.573 MHz.',
+  '40 m': 'Busy day and night: Europe-wide by day, worldwide at night. FT8 on 7.074 MHz.',
+  '30 m': 'CW and data only, no voice. FT8 on 10.136 MHz, WSPR on 10.1387 MHz.',
+  '20 m': 'The main long-distance band, open to much of the world by day. FT8 on 14.074 MHz.',
+  '17 m': 'Daytime long-distance band, quieter than 20 m. FT8 on 18.100 MHz.',
+  '15 m': 'Daytime long-distance band when solar activity is high. FT8 on 21.074 MHz.',
+  '12 m': 'Daytime long-distance band near solar maximum. FT8 on 24.915 MHz.',
+  '10 m': 'Wide band with SSB, CW, FM repeaters (29.6 MHz) and FT8 (28.074 MHz); worldwide near solar maximum.',
+  '6 m': 'The "magic band": summer sporadic-E brings stations 500–2000 km away. FT8 on 50.313 MHz.',
+  '2 m': 'FM repeaters and simplex, SSB / CW at 144.0–144.4 MHz, APRS on 144.800 MHz (Europe).',
+  '70 cm': 'FM repeaters, DMR and other digital voice, amateur satellites around 435–438 MHz; shared with 433 MHz ISM devices.',
+  '23 cm': 'Amateur microwave: ATV, repeaters, satellites and moonbounce.',
+};
+const PRESET_ALIAS = { '20 m amateur': '20 m amateur', 'CB / 27 MHz': 'CB radio / 27 MHz ISM', 'VHF airband': 'VHF airband (voice)',
+  'Marine VHF + AIS': 'Marine VHF', '433 MHz ISM': 'LPD433 ISM', 'UHF TV': 'DVB-T UHF TV' };
+
+function bandInfo(e) {
+  const name = PRESET_ALIAS[e.name] || e.name;
+  if (BAND_INFO[name]) return { d: BAND_INFO[name][0], t: BAND_INFO[name][1] };
+  const mid = Math.sqrt(e.lo * e.hi);
+  const when = mid < 8e6 ? 'best at night' : mid < 14e6 ? 'open day and night' : 'mostly a daytime band';
+  let m;
+  if ((m = /^(\d+) m SW broadcast/.exec(name)))
+    return { d: `International shortwave broadcasting, the ${m[1]} m band: stations from around the world when propagation favours the path. ${when[0].toUpperCase() + when.slice(1)}.`
+      + (+m[1] >= 60 ? ' One of the tropical bands, used mainly for regional coverage.' : ''), t: 'AM on a 5 kHz raster, DRM digital' };
+  if ((m = /^(\d+ (?:c?m)) amateur/.exec(name)))
+    return { d: 'Amateur (ham) radio, licensed operators worldwide. ' + (AMATEUR_NOTES[m[1]] || ''), t: e.hi < 30e6 ? 'SSB voice, CW, FT8 / RTTY / PSK data' : 'FM voice, SSB / CW, digital voice and data' };
+  if (/^HF aero/.test(name))
+    return { d: `Aeronautical HF: long-range air traffic control for oceanic and remote airspace, airline operations and HFDL data links. ${when[0].toUpperCase() + when.slice(1)}.`, t: 'USB voice (bursty), HFDL PSK, SELCAL' };
+  if (/^HF maritime/.test(name))
+    return { d: `Maritime HF: ship–shore voice and data, coast stations, weather and navigational broadcasts. ${when[0].toUpperCase() + when.slice(1)}.`, t: 'USB voice, SITOR / NAVTEX FSK, weather fax' };
+  if (/^GNSS/.test(name))
+    return { d: 'Satellite navigation (GPS, Galileo, GLONASS, BeiDou). The signals arrive below the thermal noise floor, so a sweep normally shows nothing here.', t: 'Spread-spectrum BPSK / BOC, below the noise' };
+  return null;
+}
+
+// "97.75M", "25k": compact values for the lock fields (parseFreq reads them back).
+function freqText(f) {
+  if (f >= 1e6) return +(f / 1e6).toFixed(6) + 'M';
+  if (f >= 1e3) return +(f / 1e3).toFixed(3) + 'k';
+  return String(Math.round(f));
+}
+const blCenter = document.getElementById('bl-center'), blBw = document.getElementById('bl-bw');
+const blErr = document.getElementById('bl-err'), blWidths = document.getElementById('bl-widths');
+let blBand = null;      // the band the lock form was filled from
+let bandPinned = false; // the user is editing the form: hovering the list must not replace it
+
+function fillBandLock(e) {
+  blBand = e;
+  const disabled = !e;
+  for (const el of document.querySelectorAll('#band-lock input, #band-lock button')) el.disabled = disabled;
+  if (!e) { blCenter.value = blBw.value = ''; updateBandLockPreview(); return; }
+  const lo = Math.max(F_MIN, e.lo), hi = Math.min(F_MAX, e.hi);
+  blCenter.value = freqText(e.freq ? (lo + hi) / 2 : (lo + hi) / 2);
+  blBw.value = freqText(e.freq ? 25e3 : hi - lo);
+  blErr.textContent = '';
+  for (const el of [blCenter, blBw]) el.removeAttribute('aria-invalid');
+  blWidths.innerHTML = [['Whole band', freqText(hi - lo)], ['12.5k', '12.5k'], ['25k', '25k'], ['200k', '200k'], ['2M', '2M']]
+    .filter(([t, w]) => t === 'Whole band' || parseFreq(w) < hi - lo)   // no duplicate of the whole band, nothing wider
+    .map(([t, w]) => `<button type="button" data-w="${w}">${t}</button>`).join('');
+  updateBandLockPreview();
+}
+function updateBandLockPreview() {
+  const c = parseFreq(blCenter.value), bw = parseFreq(blBw.value), el = document.getElementById('bl-preview');
+  for (const b of blWidths.children) b.classList.toggle('on', parseFreq(b.dataset.w) === bw);
+  if (c >= F_MIN && c <= F_MAX && bw > 0) {
+    const lo = Math.max(F_MIN, c - bw / 2), hi = Math.min(F_MAX, c + bw / 2), res = Math.max(1, (hi - lo) / 2000);
+    el.innerHTML = `→ ${fmtF(lo, res)} – ${fmtF(hi, res)} <small>· ${fmtBW(hi - lo)}</small>`;
+  } else el.textContent = '';
+}
+blWidths.addEventListener('click', e => {
+  const b = e.target.closest('button[data-w]');
+  if (!b) return;
+  bandPinned = true;
+  blBw.value = b.dataset.w;
+  updateBandLockPreview();
+});
+for (const el of [blCenter, blBw]) {
+  el.addEventListener('focus', () => { bandPinned = true; });
+  el.addEventListener('input', () => { blErr.textContent = ''; el.removeAttribute('aria-invalid'); updateBandLockPreview(); });
+}
+document.getElementById('band-lock').addEventListener('submit', e => {
+  e.preventDefault();
+  const c = parseFreq(blCenter.value), bw = parseFreq(blBw.value);
+  const bad = (el, msg) => { blErr.textContent = msg; el.setAttribute('aria-invalid', 'true'); el.focus(); };
+  if (!(c >= F_MIN && c <= F_MAX)) return bad(blCenter, 'Centre must be between 500 kHz and 2 GHz.');
+  if (!(bw > 0)) return bad(blBw, 'Width must be a positive frequency (e.g. 25k or 2M).');
+  addLock(c - bw / 2, c + bw / 2);
+  setPanel(bandPop, false);
+});
+
+function renderBandInfo(e) {
+  const box = document.getElementById('band-info');
+  if (!e) { box.innerHTML = '<p class="pnote">Hover a band for details.</p>'; return; }
+  const info = e.freq ? { d: 'Jump to this frequency. The bands listed below contain it.', t: '' } : bandInfo(e);
+  const res = Math.max(1, (e.hi - e.lo) / 2000);
+  const covering = live.devices.filter(d => (d.segments || []).some(g => g.lo < e.hi && g.hi > e.lo)).map(d => d.name);
+  const seen = signals.filter(s2 => s2.fc >= e.lo && s2.fc <= e.hi);
+  const onAir = seen.filter(s2 => s2.active).length;
+  box.innerHTML = `
+    <h5><i style="background:${e.color}"></i>${esc(e.name)}</h5>
+    <div class="bi-range">${fmtF(e.lo, res)} – ${fmtF(e.hi, res)} · ${fmtBW(e.hi - e.lo)} wide</div>
+    ${e.group && !e.freq ? `<span class="bi-svc">${esc(e.quick ? 'Quick view' : e.group)}</span>` : ''}
+    ${info ? `<p>${esc(info.d)}</p>` : ''}
+    <dl>
+      ${info && info.t ? `<dt>Typical</dt><dd>${esc(info.t)}</dd>` : ''}
+      <dt>Scanner</dt><dd>${covering.length ? esc(covering.join(', ')) : 'not covered by any scanner'}</dd>
+      <dt>Signals</dt><dd>${seen.length ? `${seen.length} seen in the last hour, ${onAir} on air now` : 'none seen in the last hour'}</dd>
+    </dl>`;
+}
+
+// ---------------------------------------------------------------- band finder
+// Quick views (curated spans) plus every allocation in the band plan, grouped by
+// service, searchable by name, service or frequency. Hover / arrow previews a
+// band on the overview and spiral; Enter jumps, Shift+Enter locks.
+const bandQ = document.getElementById('band-q'), bandList = document.getElementById('band-list');
+let bandItems = [], bandActive = -1;
+
+function bandEntries(q) {
+  const quick = PRESETS.slice(1).map(([name, lo, hi]) => ({ name, lo, hi, group: 'Quick views', color: P.accent, svc: '', quick: true }));
+  const order = ['Quick views', ...Object.values(SERVICES).map(v => v.label)];
+  const byGroup = (a, b) => order.indexOf(a.group) - order.indexOf(b.group);
+  const plan = [...BANDS].sort((a, b) => a.lo - b.lo)
+    .map(b => ({ name: b.name, lo: b.lo, hi: b.hi, group: SERVICES[b.svc]?.label || 'Other', color: (SERVICES[b.svc] || SERVICES.unknown).color, svc: b.svc }));
+  q = q.trim().toLowerCase();
+  if (!q) return [...quick, ...plan].sort((a, b) => byGroup(a, b) || a.lo - b.lo);
+  const out = [];
+  const f = parseFreq(q);
+  if (/\d/.test(q) && f >= F_MIN && f <= F_MAX) {
+    // A frequency: offer to go there, then the bands that contain it.
+    const half = Math.max(f * 0.01, 25e3);
+    out.push({ name: `Go to ${fmtF(f, f / 1e5)}`, lo: f - half, hi: f + half, group: 'Frequency', color: P.accent, svc: '', freq: true });
+    for (const e of [...quick, ...plan]) if (f >= e.lo && f <= e.hi) out.push({ ...e, group: 'Contains this frequency' });
+    return out;
+  }
+  const words = q.split(/\s+/);
+  const score = e => {
+    const hay = (e.name + ' ' + e.group).toLowerCase();
+    if (!words.every(w => hay.includes(w))) return -1;
+    return (e.name.toLowerCase().startsWith(words[0]) ? 2 : 0) + (e.group === 'Quick views' ? 1 : 0);
+  };
+  // Results stay under their own headings (Quick views, Broadcast, …) so look-alikes are told apart.
+  return [...quick, ...plan].map(e => [score(e), e]).filter(([sc]) => sc >= 0)
+    .sort((a, b) => byGroup(a[1], b[1]) || b[0] - a[0] || a[1].lo - b[1].lo).map(([, e]) => e);
+}
+
+function currentBand() {
+  // The entry that best matches what the spiral shows (most of the view, most of the band).
+  const { lo, hi } = state.view;
+  let best = null, bestScore = 0.6;
+  for (const e of bandEntries('')) {
+    const ov = Math.min(hi, e.hi) - Math.max(lo, e.lo);
+    if (ov <= 0) continue;
+    const sc = Math.min(ov / (hi - lo), ov / (e.hi - e.lo));
+    if (sc > bestScore) { best = e; bestScore = sc; }
+  }
+  return best;
+}
+function updateBandLabel() {
+  if (sel.band && !sel.band.custom) { document.getElementById('band-label').textContent = sel.band.name; return; }
+  const cur = currentBand();
+  document.getElementById('band-label').textContent = cur ? cur.name : (state.view.hi / state.view.lo > 3000 ? 'All bands' : 'Bands');
+}
+
+function renderBandList() {
+  bandItems = bandEntries(bandQ.value);
+  const cur = currentBand();
+  let html = '', group = null;
+  bandItems.forEach((e, i) => {
+    if (e.group !== group) { group = e.group; html += `<div class="bgroup" role="presentation">${esc(group)}</div>`; }
+    const res = Math.max(1, (e.hi - e.lo) / 200);
+    const isCur = cur && cur.name === e.name && cur.lo === e.lo;
+    html += `<div class="bitem${isCur ? ' current' : ''}" role="option" id="band-opt-${i}" data-i="${i}" aria-selected="false">
+      <i class="sw" style="background:${e.color}"></i>
+      <span class="bname" title="${esc(e.name)}">${esc(e.name)}</span>
+      <span class="brange">${fmtF(e.lo, res)} – ${fmtF(e.hi, res)}</span>
+      <span class="bpos" title="Position in 500 kHz – 2 GHz"><i style="left:${covPct(e.lo)}%;width:${Math.max(3, covPct(e.hi) - covPct(e.lo))}%;background:${e.color}"></i></span>
+    </div>`;
+  });
+  bandList.innerHTML = html || `<div class="band-empty">No band matches “${esc(bandQ.value)}”. Try a service (aero, amateur) or a frequency (433.92M).</div>`;
+  setBandActive(bandItems.length ? 0 : -1, false);
+}
+
+function setBandActive(i, scroll = true) {
+  bandList.querySelector('.bitem.active')?.classList.remove('active');
+  bandList.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected', 'false');
+  bandActive = i;
+  const el = document.getElementById('band-opt-' + i);
+  if (el) {
+    el.classList.add('active'); el.setAttribute('aria-selected', 'true');
+    bandQ.setAttribute('aria-activedescendant', el.id);
+    if (scroll) el.scrollIntoView({ block: 'nearest' });
+  }
+  const e = bandItems[i];
+  renderBandInfo(e);
+  fillBandLock(e);
+  state.previewBand = e && !e.freq ? { lo: e.lo, hi: e.hi, color: e.color } : null;
+  dirty = true;
+}
+
+function goBand(i, lock = false) {
+  const e = bandItems[i];
+  if (!e) return;
+  setPanel(bandPop, false);
+  if (lock) { addLock(e.lo, e.hi); return; }
+  setSelectedBand(e.freq ? { ...e, name: fmtF((e.lo + e.hi) / 2, 1e3) } : e);
+  goToBigTile(e.lo, e.hi);
+  sel.expectView = tween ? [...tween.to] : [state.view.lo, state.view.hi];   // the view this selection produced
+}
+
+bandQ.addEventListener('input', () => { bandPinned = false; renderBandList(); });
+bandQ.addEventListener('focus', () => { bandPinned = false; });
+bandQ.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    bandPinned = false;
+    e.preventDefault();
+    if (bandItems.length) setBandActive((bandActive + (e.key === 'ArrowDown' ? 1 : -1) + bandItems.length) % bandItems.length);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    goBand(bandActive, e.shiftKey);
+  }
+});
+// Hover switches the details instantly, except while the pointer is heading for
+// the details pane (it lies inside the triangle between its previous position and
+// the pane's left edge): then crossing other rows on the way must not change it.
+// The switch is only deferred until the pointer pauses or turns away ("menu aim").
+const bandSide = document.getElementById('band-side');
+let aimTrail = [], aimTimer = null, aimLast = null;
+function aimingAtPane(x, y) {
+  const r = bandSide.getBoundingClientRect(), l = bandList.getBoundingClientRect();
+  if (r.left < l.right - 1 || aimTrail.length < 2) return false;   // pane is not beside the list (narrow layout)
+  const prev = aimTrail[aimTrail.length - 2];                        // the position just before this one
+  if (x <= prev.x) return false;                                     // not moving towards it
+  const slope = (a, b) => (b.y - a.y) / (b.x - a.x);
+  const top = { x: r.left, y: r.top - 40 }, bottom = { x: r.left, y: r.bottom + 40 };
+  const cur = { x, y };
+  return slope(cur, top) < slope(prev, top) && slope(cur, bottom) > slope(prev, bottom);
+}
+function hoverRow(it, x, y) {
+  clearTimeout(aimTimer);
+  if (!it || bandPinned || +it.dataset.i === bandActive) return;
+  if (aimingAtPane(x, y)) {
+    // If the pointer rests here it really means this row; if it moves on, the next mousemove decides.
+    aimTimer = setTimeout(() => {
+      if (aimLast && aimLast.x === x && aimLast.y === y && !bandPinned) setBandActive(+it.dataset.i, false);
+    }, 70);
+    return;
+  }
+  setBandActive(+it.dataset.i, false);
+}
+bandList.addEventListener('mousemove', e => {
+  aimTrail.push({ x: e.clientX, y: e.clientY });
+  if (aimTrail.length > 2) aimTrail.shift();
+  aimLast = { x: e.clientX, y: e.clientY };
+  hoverRow(e.target.closest('.bitem'), e.clientX, e.clientY);
+});
+bandList.addEventListener('mouseleave', () => { clearTimeout(aimTimer); aimTrail = []; });
+bandList.addEventListener('click', e => {
+  const it = e.target.closest('.bitem');
+  if (it) goBand(+it.dataset.i);
+});
+
+function updateHud() {
+  const { lo, hi } = state.view, span = hi - lo, res = span / 2000;
+  document.getElementById('hud').innerHTML =
+    `<b>${fmtF(lo, res)} – ${fmtF(hi, res)}</b><br>` +
+    `<span class="m">span</span> ${fmtBW(span)} · <span class="m">zoom</span> ${fmtZoom((F_MAX - F_MIN) / span)} · ` +
+    `<span class="m">${state.scale} scale · ${state.tiles} Fibonacci tiles</span>`;
+  updateBandLabel();
+  scheduleScopeFromView();
+}
+function updateLegend() {
+  const stops = Array.from({ length: 11 }, (_, i) => CMAP_CSS[Math.round(i * 25.5)]).join(',');
+  document.getElementById('cbar').style.background = `linear-gradient(90deg, ${stops})`;
+  const occ = state.metric === 'occupancy';
+  document.getElementById('cbar-title').textContent = occ
+    ? 'How often each frequency was above the noise floor over recent sweeps.'
+    : 'Received signal level now (dB, strongest in each bin, scale adapts to the data).';
+  document.getElementById('maxhold-row').hidden = occ;
+  document.getElementById('cbar-lo').textContent = occ ? 'idle 0 %' : `${DB_LO} dB`;
+  document.getElementById('cbar-mid').textContent = occ ? '50 %' : `${Math.round((DB_LO + DB_HI) / 2)}`;
+  document.getElementById('cbar-hi').textContent = occ ? 'always 100 %' : `${DB_HI} dB`;
+}
+function renderSvcLegend() {
+  document.getElementById('svc-legend').innerHTML = Object.values(SERVICES)
+    .map(s => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('');
+}
+
+window.addEventListener('keydown', e => {
+  if (e.target.matches?.('input, textarea, select') || e.target.closest?.('.howto')) return;
+  const f = state.hover ? state.hover.f : centerF();
+  switch (e.key) {
+    case '+': case '=': zoomAround(f, 0.7); break;
+    case '-': case '_': zoomAround(f, 1 / 0.7); break;
+    case 'ArrowLeft': panView(-0.1); break;
+    case 'ArrowRight': panView(0.1); break;
+    case 'Backspace': goBack(); break;
+    case '0': setSelectedBand(null); animateView(F_MIN, F_MAX); break;
+    case 'l': case 'L': addLock(state.view.lo, state.view.hi); break;
+    case ' ': togglePause(); break;
+    case 'v': case 'V': togglePanel(viewPop); break;
+    case 't': case 'T': if (sidebar.hidden) setAsideHidden(false); setSideTab(sideTab === 'locked' ? 'latest' : 'locked'); break;
+    case '\\': setAsideHidden(!sidebar.hidden); break;
+    case 'm': case 'M': document.getElementById(state.metric === 'power' ? 'metric-occ' : 'metric-power').click(); break;
+    case 's': case 'S': togglePanel(scanPop); break;
+    case 'j': case 'J': case '/': togglePanel(bandPop); break;
+    case 'Escape': for (const [, p] of PANELS) setPanel(p, false); spiralSel = null; ov.drag = null; study.drag = null; dirty = true; break;
+    default: return;
+  }
+  e.preventDefault();
+});
+
+// ---------------------------------------------------------------- resize + main loop
+let resizeQueued = false;
+const layoutObserver = new ResizeObserver(() => {
+  if (resizeQueued) return;
+  resizeQueued = true;
+  requestAnimationFrame(() => {
+    resizeQueued = false;
+    buildGeometry(); applyView(); buildOverview(); rebuildStudy();
+  });
+});
+layoutObserver.observe(document.body);
+layoutObserver.observe(document.getElementById('spiral-wrap'));   // changes when the sidebar is resized or hidden
+
+// ---------------------------------------------------------------- sidebar: hide / show, drag to resize
+const sidebar = document.getElementById('sidebar'), asideResizer = document.getElementById('aside-resizer');
+const asideToggle = document.getElementById('aside-toggle');
+const ASIDE_W_KEY = 'observatory.asidewidth', ASIDE_HIDE_KEY = 'observatory.asidehidden', ASIDE_DEFAULT = 430;
+const asideMax = () => Math.max(320, Math.min(760, innerWidth * 0.6));
+function setAsideWidth(w, remember = true) {
+  w = Math.round(clamp(w, 320, asideMax()));
+  sidebar.style.width = w + 'px';
+  asideResizer.setAttribute('aria-valuenow', String(w));
+  if (remember) store_.set(ASIDE_W_KEY, String(w));
+}
+function setAsideHidden(hide, remember = true) {
+  sidebar.hidden = hide;
+  asideResizer.classList.toggle('collapsed', hide);
+  asideToggle.setAttribute('aria-expanded', String(!hide));
+  asideToggle.setAttribute('aria-label', hide ? 'Show sidebar' : 'Hide sidebar');
+  asideToggle.title = (hide ? 'Show sidebar' : 'Hide sidebar') + ' (\\)';
+  if (!hide && sideTab === 'latest') renderLatest();
+  if (remember) store_.set(ASIDE_HIDE_KEY, hide ? '1' : '');
+}
+asideToggle.addEventListener('click', e => { e.stopPropagation(); setAsideHidden(!sidebar.hidden); });
+asideToggle.addEventListener('pointerdown', e => e.stopPropagation());
+asideResizer.addEventListener('pointerdown', e => {
+  if (sidebar.hidden || e.button !== 0) return;
+  asideResizer.setPointerCapture(e.pointerId);
+  asideResizer.classList.add('dragging');
+  document.body.classList.add('resizing');
+  const right = sidebar.getBoundingClientRect().right;
+  const move = ev => setAsideWidth(right - ev.clientX - 4, false);
+  const up = ev => {
+    asideResizer.releasePointerCapture(ev.pointerId);
+    asideResizer.removeEventListener('pointermove', move);
+    asideResizer.removeEventListener('pointerup', up);
+    asideResizer.classList.remove('dragging');
+    document.body.classList.remove('resizing');
+    setAsideWidth(sidebar.getBoundingClientRect().width);
+  };
+  asideResizer.addEventListener('pointermove', move);
+  asideResizer.addEventListener('pointerup', up);
+  e.preventDefault();
+});
+asideResizer.addEventListener('dblclick', () => { if (!sidebar.hidden) setAsideWidth(ASIDE_DEFAULT); });
+asideResizer.addEventListener('keydown', e => {
+  if (sidebar.hidden) return;
+  const w = sidebar.getBoundingClientRect().width;
+  if (e.key === 'ArrowLeft') { setAsideWidth(w + 24); e.preventDefault(); }
+  else if (e.key === 'ArrowRight') { setAsideWidth(w - 24); e.preventDefault(); }
+  else if (e.key === 'Home') { setAsideWidth(ASIDE_DEFAULT); e.preventDefault(); }
+});
+asideResizer.setAttribute('aria-valuemin', '320');
+asideResizer.setAttribute('aria-valuemax', String(Math.round(asideMax())));
+setAsideWidth(+store_.get(ASIDE_W_KEY) || ASIDE_DEFAULT, false);
+setAsideHidden(store_.get(ASIDE_HIDE_KEY) === '1', false);
+
+function frame(now) {
+  if (tween) stepTween(now);
+  if (dirty) {
+    dirty = false;
+    renderSpiral();
+    renderOverview();
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------------- boot
+// ---------------------------------------------------------------- View panel
+
+// Header panels (View, Scanners): one open at a time; Escape or a click outside closes.
+const viewBtn = document.getElementById('view-btn'), viewPop = document.getElementById('view-pop');
+const scanBtn = document.getElementById('scan-pill'), scanPop = document.getElementById('scan-pop');
+const bandBtn = document.getElementById('band-btn'), bandPop = document.getElementById('band-pop');
+const PANELS = [[viewBtn, viewPop], [scanBtn, scanPop], [bandBtn, bandPop]];
+let identTimer = null;
+function setPanel(pop, open) {
+  for (const [btn, p] of PANELS) {
+    const o = p === pop && open;
+    p.hidden = !o;
+    btn.setAttribute('aria-expanded', String(o));
+  }
+  if (open && pop === bandPop) { bandQ.value = ''; bandPinned = false; renderBandList(); }
+  if (!(open && pop === bandPop) && state.previewBand) { state.previewBand = null; dirty = true; }
+  if (open) {
+    pop.style.transform = '';
+    const r = pop.getBoundingClientRect();
+    const shift = r.right > innerWidth - 8 ? innerWidth - 8 - r.right : r.left < 8 ? 8 - r.left : 0;
+    if (shift) pop.style.transform = `translateX(${shift}px)`;
+    pop.querySelector('button.on, button, input')?.focus();
+  }
+  clearInterval(identTimer);
+  if (open && pop === scanPop) { refreshIdentStatus(); identTimer = setInterval(refreshIdentStatus, 3000); }
+}
+const setViewPanel = open => setPanel(viewPop, open);
+const togglePanel = pop => setPanel(pop, pop.hidden);
+viewBtn.addEventListener('click', () => togglePanel(viewPop));
+scanBtn.addEventListener('click', () => togglePanel(scanPop));
+bandBtn.addEventListener('click', () => togglePanel(bandPop));
+document.addEventListener('mousedown', e => {
+  if (!e.target.closest('.pop-wrap')) for (const [, p] of PANELS) if (!p.hidden) setPanel(p, false);
+});
+for (const [btn, p] of PANELS) {
+  p.addEventListener('keydown', e => { if (e.key === 'Escape') { setPanel(p, false); btn.focus(); e.stopPropagation(); } });
+}
+async function refreshIdentStatus() {
+  const el = document.getElementById('ident-status');
+  try {
+    const j = await (await fetch('api/identify')).json();
+    const run = j.running.length, q = j.queued.length;
+    el.textContent = run || q
+      ? `${run ? `capturing signal ${j.running.join(', ')}` : 'idle'}${q ? ` · ${q} queued` : ''}`
+      : 'Idle. Scanners with iq_identify capture new or uncertain signals automatically; "ID" in the study table captures one on request.';
+  } catch { el.textContent = 'unavailable'; }
+}
+
+
+applyTheme(initialTheme());
+setCmap();
+// Theme and palette are picked in View, here or on another Labs page (another tab too).
+Diphy.onTheme(id => { if (THEMES[id]) { applyTheme(id); rethemeUI(); } });
+Diphy.onPalette(() => { setCmap(); repaletteUI(); });
+renderSvcLegend();
+
+async function boot() {
+  try {
+    BANDS = (await (await fetch('api/bands')).json()).bands || [];
+  } catch (err) { console.warn('band plan unavailable', err); }
+  try { SIGNALS = (await (await fetch('api/health')).json()).signals !== false; } catch { /* keep them */ }
+  document.body.classList.toggle('nosig', !SIGNALS);
+  buildGeometry();
+  applyView();
+  buildOverview();
+  await loadLocks();
+  // Locks kept in this browser before they moved to the server: move them up once.
+  if (!state.locks.length && Array.isArray(store.locks) && store.locks.length) {
+    for (const L of store.locks) {
+      try { await lockAPI('POST', '', { lo: L.lo, hi: L.hi, notes: L.notes || '' }); } catch (err) { console.warn('moving a lock', err); }
+    }
+    saveStore();
+    await loadLocks();
+  }
+  renderLockList();
+  rebuildStudy();
+  setInterval(() => { if (!state.paused) loadLocks(); }, 10000);
+  updateLegend();
+  renderLatest();
+  setSideTab('locked', false);
+  connectLive();
+  refreshDbStats();
+  setInterval(refreshDbStats, 10000);
+  setInterval(renderLatest, 15000);
+  requestAnimationFrame(frame);
+}
+boot();
+</script>
+</body>
+</html>

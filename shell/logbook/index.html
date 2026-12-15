@@ -1,0 +1,1779 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Logbook · Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<script src="/ui/heard.js"></script>
+<script src="/ui/howto.js"></script>
+<style>
+  /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.45 var(--font); }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  ::selection { background: color-mix(in srgb, var(--accent2) 32%, transparent); }
+  header { display: flex; align-items: center; gap: 10px 14px; padding: 8px 16px; border-bottom: 1px solid var(--line);
+    background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: .2px; white-space: nowrap; }
+  .stat { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 8px; }
+  .stat b { color: var(--strong); font-weight: 600; }
+  button, select, input, textarea { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 9px; min-height: 28px; }
+  select, input, textarea { border-color: var(--field-line); caret-color: var(--accent2); }
+  input[type="checkbox"] { min-height: 0; width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--primary); cursor: pointer; }
+  ::placeholder { color: var(--muted); opacity: 1; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--line-hi); }
+  button:disabled { cursor: default; opacity: .55; }
+  button.primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); font-weight: 600; }
+  button.primary:hover { border-color: var(--primary); }
+  button.small { min-height: 24px; padding: 1px 8px; font-size: 12px; }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex-wrap: wrap; }
+  .seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 4px 10px; }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); }
+  .seg button:focus-visible { outline-offset: -2px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  kbd { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 4px; background: var(--kbd); border: 1px solid var(--line);
+    font: 11px/15px var(--font-mono); text-align: center; color: var(--text-soft); }
+  .link { all: unset; cursor: pointer; color: var(--primary); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; min-height: 24px; display: inline-flex; align-items: center; }
+  .link:hover { color: var(--primary-text); }
+  .link:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border-radius: 4px; }
+  .list::-webkit-scrollbar, .rail::-webkit-scrollbar, #entry::-webkit-scrollbar { width: 10px; height: 10px; }
+  .list::-webkit-scrollbar-thumb, .rail::-webkit-scrollbar-thumb, #entry::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; border: 2px solid var(--panel); }
+  .list, .rail, #entry { scrollbar-color: var(--line) transparent; }
+
+
+  #tagpop { position: fixed; z-index: 50; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px var(--shadow); }
+  #tagpop[hidden] { display: none; }
+
+  /* ================================================================ layout: rail of views and facets | the work area */
+  .shell { flex: 1; display: flex; min-height: 0; }
+  .rail { width: 268px; flex: none; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 8px 0 24px; }
+  .shell.rail-off .rail { display: none; }
+  .work { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .rail-shade { display: none; }
+  #rail-done { display: none; margin-left: 10px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+  /* Views: the queue and saved sets of filters, each with its count */
+  .views { padding: 4px 8px 10px; border-bottom: 1px solid var(--line); }
+  .views h2, .fs h2 { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  .views h2 { padding: 6px 6px 6px; display: flex; align-items: center; }
+  .views h2 .sp { flex: 1; }
+  .vw { display: flex; align-items: center; border-radius: 6px; }
+  .vw > button.go { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 4px 6px; min-height: 22px; border-radius: 6px; color: var(--text-soft); }
+  .vw > button.go:hover { background: var(--row-hover); color: var(--text); }
+  .vw > button.go:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
+  .vw[aria-current="true"] > button.go { background: var(--seg-on); color: var(--strong); }
+  .vw .ic { width: 14px; display: inline-grid; place-items: center; flex: none; color: var(--muted); }
+  .vw .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vw .n { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .vw .del { all: unset; cursor: pointer; width: 22px; height: 22px; display: grid; place-items: center; color: var(--muted); border-radius: 4px; opacity: 0; }
+  .vw:hover .del, .vw .del:focus-visible { opacity: 1; }
+  .vw .del:hover { color: var(--text); }
+  .vw .del:focus-visible { outline: 2px solid var(--accent2); }
+  .vw .ask { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--text-soft); padding: 2px 6px; flex: 1; }
+  .saved-by { color: var(--muted); font-size: 11px; }
+  #save-view-form { display: flex; gap: 6px; padding: 6px 6px 2px; }
+  #save-view-form[hidden] { display: none; }
+  #save-view-form input { flex: 1; min-width: 0; }
+
+  /* Facet sections */
+  .fs { border-bottom: 1px solid var(--row-line); padding: 0 14px; }
+  .fs > h2 button { all: unset; cursor: pointer; display: flex; align-items: center; gap: 6px; width: 100%; padding: 10px 0 8px; }
+  .fs > h2 button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border-radius: 4px; }
+  .fs > h2 .car { width: 8px; color: var(--muted); transition: transform .15s ease-out; }
+  .fs[data-open="true"] > h2 .car { transform: rotate(90deg); }
+  .fs > h2 .on { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 11px; color: var(--strong); background: var(--seg-on);
+    border-radius: 999px; padding: 0 7px; line-height: 17px; }
+  .fs .body { padding: 0 0 12px; }
+  .fs[data-open="false"] .body { display: none; }
+  .fs .clear { float: right; margin-top: -2px; }
+  .fs.flash { animation: flash .9s ease-out; }
+  @keyframes flash { from { background: var(--sel-bg); } to { background: transparent; } }
+  @media (prefers-reduced-motion: reduce) { .fs.flash { animation: none; } .fs > h2 .car { transition: none; } }
+
+  /* A facet value: tick to include, − to leave out, "only" for just this one. The bar behind is its share. */
+  .fv { position: relative; display: flex; align-items: center; border-radius: 5px; }
+  .fv .bar { position: absolute; left: 26px; bottom: 1px; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--primary) 55%, transparent); pointer-events: none; max-width: calc(100% - 26px); }
+  .fv[data-state="out"] .bar { background: var(--line-hi); }
+  .fv > button { position: relative; }
+  .fv .main { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px 4px; min-height: 22px; border-radius: 5px; }
+  .fv .main:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
+  .fv .box { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--field-line); flex: none; display: grid; place-items: center; background: var(--panel2); }
+  .fv[data-state="in"] .box { background: var(--primary); border-color: var(--primary); }
+  .fv[data-state="in"] .box::after { content: ""; width: 7px; height: 4px; border: solid var(--bg); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+  .fv[data-state="out"] .box { border-color: var(--err-soft); }
+  .fv[data-state="out"] .box::after { content: ""; width: 7px; height: 2px; background: var(--err-soft); }
+  .fv .l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft); }
+  .fv[data-state="in"] .l { color: var(--strong); }
+  .fv[data-state="out"] .l { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--err-soft); }
+  .fv .l .rad { color: var(--muted); }
+  .fv .n { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .fv.zero .l, .fv.zero .n { opacity: .55; }
+  .fv .acts { display: none; gap: 2px; margin-left: 2px; }
+  .fv:hover .acts, .fv:focus-within .acts { display: inline-flex; }
+  .fv:hover .n, .fv:focus-within .n { display: none; }
+  .fv .acts button { all: unset; cursor: pointer; font-size: 11px; color: var(--muted); padding: 0 5px; min-width: 14px; height: 20px; line-height: 20px; text-align: center; border-radius: 4px; }
+  .fv .acts button:hover { color: var(--text); background: var(--row-hover); }
+  .fv .acts button:focus-visible { outline: 2px solid var(--accent2); outline-offset: -1px; }
+  .fv .ren { display: flex; gap: 4px; flex: 1; padding: 2px 0; }
+  .fv .ren input { flex: 1; min-width: 0; min-height: 24px; padding: 1px 6px; }
+  .more-v { margin: 2px 0 0 26px; }
+
+  /* Histograms: frequency and bandwidth on a log axis; drag across to pick a range */
+  .hist { position: relative; touch-action: none; cursor: crosshair; user-select: none; }
+  .hist svg { display: block; width: 100%; height: 54px; }
+  .hist rect.b { fill: var(--primary); opacity: .75; }
+  .hist.ranged rect.b { opacity: .28; }
+  .hist.ranged rect.b.in { opacity: .9; }
+  .hist rect.sel { fill: color-mix(in srgb, var(--primary) 16%, transparent); stroke: var(--primary); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .hist line.base { stroke: var(--cv-axis-line); vector-effect: non-scaling-stroke; }
+  .hist:focus-visible { outline: 2px solid var(--accent2); outline-offset: 3px; border-radius: 4px; }
+  .axis { position: relative; height: 15px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .axis span:first-child { transform: none; }
+  .axis span:last-child { transform: translateX(-100%); }
+  .range { display: flex; align-items: center; gap: 4px; margin-top: 6px; color: var(--muted); font-size: 12px; }
+  .range input { width: 0; flex: 1; min-height: 26px; padding: 2px 6px; text-align: right; font-variant-numeric: tabular-nums; }
+  .hint { color: var(--muted); font-size: 11.5px; margin-top: 5px; min-height: 16px; }
+  .presets { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+  .presets button { min-height: 24px; padding: 0 8px; font-size: 11.5px; border-radius: 999px; background: transparent; color: var(--muted); }
+  .presets button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); border-color: var(--sel-line); }
+  .fs .seg { width: 100%; }
+  .fs .seg button { flex: 1; padding: 3px 4px; font-size: 12px; }
+
+  /* ================================================================ the filter bar: chips for what is applied, a box that understands what you type */
+  .qbar { display: flex; align-items: flex-start; gap: 8px 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  #rail-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  #rail-btn .n { font-variant-numeric: tabular-nums; color: var(--strong); background: var(--seg-on); border-radius: 999px; padding: 0 6px; font-size: 11px; line-height: 16px; }
+  #rail-btn .n:empty { display: none; }
+  .omni { position: relative; flex: 1 1 380px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 3px 4px 3px 8px;
+    border: 1px solid var(--field-line); border-radius: 6px; background: var(--panel2); min-height: 30px; cursor: text; }
+  .omni:focus-within { outline: 2px solid var(--accent2); outline-offset: 1px; }
+  .omni svg.mag { color: var(--muted); flex: none; margin-right: 2px; }
+  .chip { display: inline-flex; align-items: center; max-width: 100%; border-radius: 5px; background: var(--chip); border: 1px solid var(--line); font-size: 12px; min-height: 22px; }
+  .chip.out { border-color: color-mix(in srgb, var(--err-soft) 45%, var(--line)); }
+  .chip > button { all: unset; cursor: pointer; display: inline-flex; align-items: center; min-height: 20px; border-radius: 4px; }
+  .chip > button:focus-visible { outline: 2px solid var(--accent2); outline-offset: -1px; }
+  .chip .t { padding: 0 3px 0 7px; gap: 4px; min-width: 0; overflow: hidden; }
+  .chip .t b { font-weight: 400; color: var(--muted); white-space: nowrap; }
+  .chip .t span { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip.out .t b { color: var(--err-soft); }
+  .chip .x { width: 20px; justify-content: center; color: var(--muted); }
+  .chip .x:hover { color: var(--text); }
+  #q { flex: 1 1 160px; min-width: 120px; border: 0; background: transparent; padding: 2px 4px; min-height: 22px; outline: none; }
+  #q:focus-visible { outline: none; }
+  #clear-all { margin: 0 4px; }
+  #clear-all[hidden] { display: none; }
+  .qright { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 30px; }
+  #count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  #fresh[hidden], #save-view[hidden] { display: none; }
+  #fresh { min-height: 24px; padding: 1px 9px; font-size: 12px; border-color: var(--primary-line); color: var(--primary-text); background: var(--primary-bg); }
+  a.btn { display: inline-flex; align-items: center; min-height: 28px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--panel2); color: var(--text); text-decoration: none; font-size: 12px; }
+  a.btn:hover { border-color: var(--line-hi); }
+  #note { flex-basis: 100%; color: var(--text-soft); font-size: 12px; margin-top: -2px; }
+  #note:empty { display: none; }
+
+  /* Suggestions under the filter box */
+  #sugg { position: absolute; left: -1px; right: -1px; top: calc(100% + 4px); z-index: 45; margin: 0; padding: 4px; list-style: none; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px var(--shadow); max-height: min(420px, 60vh); overflow-y: auto; }
+  #sugg[hidden] { display: none; }
+  #sugg .grp { padding: 6px 8px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  #sugg li[role="option"] { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 6px; cursor: pointer; min-height: 28px; }
+  #sugg li[role="option"][aria-selected="true"] { background: var(--seg-on); }
+  #sugg .k { color: var(--muted); width: 92px; flex: none; font-size: 12px; }
+  #sugg .k.out { color: var(--err-soft); }
+  #sugg .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  #sugg .v mark { background: none; color: var(--strong); font-weight: 600; }
+  #sugg .c { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  #sugg .foot { padding: 6px 8px 3px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--row-line); margin-top: 4px; }
+
+  /* What to do with the selected entries */
+  .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 7px 14px; border-bottom: 1px solid var(--line); background: var(--sel-bg); }
+  .bulk[hidden] { display: none; }
+  .bulk .n { color: var(--strong); font-variant-numeric: tabular-nums; }
+  .bulk .sep { width: 1px; align-self: stretch; background: var(--line); }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  .list { flex: 1; min-width: 0; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  thead th { position: sticky; top: 0; z-index: 1; background: var(--th); color: var(--muted); font-size: 11px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .5px; text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  /* Sortable headings: the heading is the button; the arrow shows the order of the column the list is sorted by. */
+  thead th button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; min-height: 20px; }
+  thead th button:hover { color: var(--text); }
+  thead th button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border-radius: 4px; }
+  thead th .arr { width: 9px; display: inline-block; text-align: center; }
+  thead th[aria-sort] { color: var(--strong); }
+  th.r, td.r { text-align: right; }
+  th.r button { flex-direction: row-reverse; }
+  th.c, td.c { width: 30px; padding-left: 8px; padding-right: 0; text-align: center; }
+  tbody td { padding: 6px 10px; border-bottom: 1px solid var(--row-line); vertical-align: middle; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--row-hover); }
+  tbody tr.picked { background: var(--sel-bg); }
+  tbody tr[aria-selected="true"] { background: var(--sel-bg); }
+  tbody tr[aria-selected="true"] td:first-child { background: linear-gradient(90deg, var(--primary) 0 2px, transparent 2px); } /* the open entry */
+  .fav { all: unset; cursor: pointer; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; color: var(--dot-off); }
+  .fav:hover { color: var(--text); }
+  .fav[aria-pressed="true"] { color: var(--star); }
+  .fav:focus-visible { outline: 2px solid var(--accent2); outline-offset: 0; }
+  .who { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .who svg { flex: none; color: var(--muted); }
+  .who > span > button { all: unset; cursor: pointer; color: var(--strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .who > span > button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border-radius: 5px; }
+  .who small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 56ch; }
+  .who > span { min-width: 0; flex: 1 1 auto; overflow: hidden; }
+  .show-s { display: none; }
+  /* A tag on a line: click it to filter by it */
+  .tg { all: unset; cursor: pointer; display: inline-block; padding: 0 6px; margin-right: 5px; border-radius: 5px; background: var(--chip); border: 1px solid var(--line);
+    color: var(--text-soft); font-size: 11px; line-height: 16px; vertical-align: 1px; }
+  .tg:hover { border-color: var(--line-hi); color: var(--text); }
+  .tg:focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+  td.f { color: var(--strong); white-space: nowrap; }
+  td.t, td.a { color: var(--text-soft); white-space: nowrap; }
+  /* A row's actions: icon buttons (open it in the Receiver, the map, its tool; watch it), named on hover. */
+  td.acts { white-space: nowrap; text-align: right; }
+  .ibtn { display: inline-grid; place-items: center; width: 28px; height: 26px; margin-left: 4px; vertical-align: middle; border-radius: 6px;
+    background: var(--panel2); border: 1px solid var(--line); color: var(--text-soft); text-decoration: none; }
+  .ibtn:first-child { margin-left: 0; }
+  .ibtn:hover { border-color: var(--line-hi); color: var(--primary); }
+  .ibtn:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  .ibtn.on { color: var(--ok); border-color: var(--sel-line); background: var(--sel-bg); }
+  .empty { color: var(--muted); padding: 28px 14px; text-align: center; max-width: 560px; margin: 0 auto; }
+  .empty b { color: var(--text); display: block; font-size: 14px; margin-bottom: 4px; }
+  .empty .ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 12px; }
+  .more { display: block; margin: 12px auto 18px; }
+  /* loading: the rows already shown stay, dimmed, until the new ones come */
+  .list.busy tbody { opacity: .55; transition: opacity .15s ease-out; }
+
+  /* ================================================================ an entry, notes first */
+  .card h3 { margin: 0 0 2px !important; }
+  .nt { display: inline-flex; vertical-align: -2px; margin-right: 5px; color: var(--text-soft); }
+  #entry { width: 420px; flex: none; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 12px 16px 24px; }
+  #entry[hidden] { display: none; }
+  main.split .hide-e { display: none; } /* columns that give way while an entry is open */
+  main.split .who small { max-width: 30ch; }
+  .e-nav { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .e-nav button { padding: 2px 8px; min-height: 26px; }
+  .e-nav .sp { flex: 1; }
+  .e-top h2 { margin: 0; font-size: 15px; color: var(--strong); line-height: 1.3; overflow-wrap: anywhere; }
+  .e-top .kind { color: var(--muted); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+  .card { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  .card .seg { width: 100%; }
+  .card .seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+  .card .by { color: var(--muted); font-size: 11.5px; margin: 6px 0 10px; min-height: 16px; }
+  .card label { display: block; color: var(--muted); font-size: 11.5px; margin: 8px 0 3px; }
+  .card input, .card textarea { width: 100%; }
+  .card textarea { resize: vertical; min-height: 58px; line-height: 1.4; }
+  .card .row { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .card .row .saved { color: var(--muted); font-size: 11.5px; }
+  .card .row .sp { flex: 1; }
+  .card .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .card .chk { display: flex; align-items: center; gap: 7px; color: var(--text); font-size: 12.5px; margin: 6px 0 0; }
+  .card .chk input { width: auto; }
+  .card button.danger { color: var(--err); }
+  .card .hint { color: var(--muted); font-size: 11.5px; margin: 6px 0 0; }
+  .ideas { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+  .ideas:empty { display: none; }
+  .idea { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 0 8px; border-radius: 5px; font-size: 12px;
+    border: 1px dashed var(--line-hi); background: transparent; color: var(--text-soft); }
+  .idea:hover { border-style: solid; color: var(--text); }
+  .idea .why { color: var(--muted); font-size: 11px; }
+  /* Spreading what was learnt to the entries next to it */
+  .spread { margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: var(--sel-bg); border: 1px solid var(--sel-line); font-size: 12px; color: var(--text-soft); }
+  .spread[hidden] { display: none; }
+  .spread .row { margin-top: 6px; }
+  .keys { color: var(--muted); font-size: 11px; margin-top: 10px; line-height: 1.9; }
+  .keys span { white-space: nowrap; margin-right: 8px; }
+  /* The open entry's actions: the same icon buttons as a row's, named on hover. */
+  .e-act { display: flex; gap: 6px; margin: 12px 0 0; }
+  .e-act .ibtn { box-sizing: border-box; width: 32px; height: 30px; margin: 0; padding: 0; line-height: 0; cursor: pointer; }
+  .e-act .ibtn svg { display: block; }
+  .e-act .ibtn:disabled { color: var(--muted); cursor: default; }
+  .e-act .ibtn.rm { margin-left: auto; }
+  .e-act .ibtn.rm:hover { color: var(--err); }
+  #entry h3 { margin: 18px 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  #entry h3 .note { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); margin-left: 6px; }
+  .e-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .e-tags > button[aria-pressed] { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+  .e-tags > button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); border-color: var(--sel-line); }
+  .e-tags > button[aria-pressed="true"] svg.star { color: var(--star); }
+  .e-tags .chip { min-height: 28px; }
+  .e-tags .chip .t { padding: 0 2px 0 8px; color: var(--text-soft); }
+  .e-tags .chip .x { width: 24px; }
+  dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; font-size: 12.5px; }
+  dl.facts dt { color: var(--muted); }
+  dl.facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  ul.near { list-style: none; margin: 0; padding: 0; }
+  ul.near li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--row-line); font-size: 12.5px; }
+  ul.near li:first-child { border-top: 0; }
+  ul.near button { all: unset; cursor: pointer; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ul.near button:hover { text-decoration: underline; }
+  ul.near button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border-radius: 4px; }
+  ul.near .f { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* Heard-when grid: weekday rows × hour columns; the cell's fill is how often, in the signal palette (View). */
+  .heat { display: grid; grid-template-columns: 26px repeat(24, minmax(0, 1fr)); gap: 2px; font-size: 10.5px; color: var(--muted); }
+  .heat i { aspect-ratio: 1; border-radius: 2px; background: var(--chip); }
+  .heat span { line-height: 1; align-self: center; }
+  .heat .hx { grid-column: span 6; }
+  ol.evs { list-style: none; margin: 0; padding: 0; }
+  ol.evs li { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; padding: 6px 0; border-top: 1px solid var(--row-line); font-size: 12.5px; }
+  ol.evs li:first-child { border-top: 0; }
+  ol.evs time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  ol.evs .s { overflow-wrap: anywhere; white-space: pre-line; }
+  ol.evs .rec { grid-column: 2; display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  ol.evs .rec audio { flex: 1; min-width: 0; height: 32px; }
+  ol.evs .rec a { color: var(--primary); font-size: 12px; white-space: nowrap; }
+
+  /* ================================================================ the tag picker */
+  #tagpop { width: 300px; padding: 8px; }
+  #tagpop input { width: 100%; }
+  #tagpop .tl { list-style: none; margin: 6px 0 0; padding: 0; max-height: 320px; overflow-y: auto; }
+  #tagpop .grp { padding: 6px 6px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  #tagpop li[role="option"] { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; min-height: 28px; }
+  #tagpop li[role="option"][aria-selected="true"] { background: var(--seg-on); }
+  #tagpop .box { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--field-line); flex: none; display: grid; place-items: center; background: var(--panel2); }
+  #tagpop [data-on="all"] .box { background: var(--primary); border-color: var(--primary); }
+  #tagpop [data-on="all"] .box::after { content: ""; width: 7px; height: 4px; border: solid var(--bg); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+  #tagpop [data-on="some"] .box::after { content: ""; width: 7px; height: 2px; background: var(--primary); }
+  #tagpop .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #tagpop .why, #tagpop .c { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #tagpop .plus { width: 14px; text-align: center; color: var(--primary); font-weight: 600; }
+  #tagpop .foot { padding: 6px 6px 0; color: var(--muted); font-size: 11px; }
+
+  @media (max-width: 1280px) { .hide-l { display: none; } }
+  @media (max-width: 1000px) {
+    /* The rail becomes a drawer over the page; the entry covers the list. */
+    .rail { position: fixed; z-index: 36; left: 0; top: 0; bottom: 0; width: min(320px, 88vw); box-shadow: 0 12px 32px var(--shadow); display: none; }
+    .shell.rail-open .rail { display: block; }
+    #rail-done { display: inline-flex; }
+    .shell.rail-open .rail-shade { display: block; position: fixed; inset: 0; z-index: 35; background: var(--overlay); }
+    #entry { position: fixed; inset: 0; z-index: 30; width: auto; border: 0; }
+    .hide-m { display: none; }
+  }
+  @media (max-width: 640px) {
+    body { overflow: auto; height: auto; }
+    .shell, main, .list { overflow: visible; }
+    .shell { display: block; }
+    header, .qbar, .bulk { padding-left: 16px; padding-right: 16px; }
+    .hide-s { display: none; }
+    .omni { flex-basis: 100%; }
+    /* fixed columns so long names truncate instead of widening the page */
+    table { table-layout: fixed; }
+    thead th:nth-child(2) { width: 30px; }
+    thead th:nth-child(4) { width: 96px; }
+    thead th:nth-child(11) { width: 72px; } /* "Map" and the watch icon */
+    .show-s { display: inline; }
+    tbody td, thead th { padding-left: 5px; padding-right: 5px; overflow: hidden; }
+    thead th button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    .stat .long { display: none; }
+    tbody tr[aria-selected="true"] td:nth-child(2) { background: linear-gradient(90deg, var(--primary) 0 2px, transparent 2px); }
+    .who small { max-width: none; }
+    .who > span, .who > span > button { display: block; min-width: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Logbook</h1>
+  <span class="stat" id="stat"></span>
+  <span style="flex:1"></span>
+  <div class="hbtns"><span id="howto-mount"></span><span id="view-mount"></span></div>
+</header>
+
+<div class="shell" id="shell">
+  <nav class="rail" id="rail" aria-label="Views and filters">
+    <section class="views" aria-labelledby="views-h">
+      <h2 id="views-h">Views<span class="sp"></span><button type="button" class="link" id="save-view" hidden title="Save the filters now applied as a view for the whole team">Save as view</button><a class="link" id="watch-view" hidden style="margin-left:10px" title="Get an alert when an entry these filters let through comes on the air, changes or goes quiet">Watch</a><button type="button" class="small" id="rail-done">Done</button></h2>
+      <div id="views"></div>
+      <form id="save-view-form" hidden><input id="save-view-name" maxlength="64" placeholder="Name this view" aria-label="Name of the new view" autocomplete="off" /><button class="primary small">Save</button></form>
+    </section>
+    <div id="facets"></div>
+  </nav>
+  <div class="rail-shade" id="rail-shade"></div>
+
+  <div class="work">
+    <div class="qbar" role="search">
+      <button type="button" id="rail-btn" aria-controls="rail" aria-expanded="true" title="Show or hide the filters">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+        Filters<span class="n" id="rail-n"></span></button>
+      <div class="omni" id="omni">
+        <svg class="mag" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+        <span id="chips" style="display:contents"></span>
+        <input id="q" type="text" role="combobox" aria-expanded="false" aria-controls="sugg" aria-autocomplete="list" autocomplete="off" spellcheck="false"
+          aria-label="Filter the Logbook: type a name, frequency, #tag, application, modulation…" placeholder="Name, 145.5, 430-440, #tag, aero, bw>200k…" />
+        <button type="button" class="link" id="clear-all" hidden>Clear</button>
+        <ul id="sugg" role="listbox" aria-label="Suggestions" hidden></ul>
+      </div>
+      <span class="qright">
+        <button type="button" id="fresh" hidden></button>
+        <span id="count" role="status" aria-live="polite"></span>
+        <a class="btn" id="export" href="/api/labs/entities.csv" download title="Download the entries shown, in this order, as a spreadsheet (CSV)">Export CSV</a>
+        <a class="btn" id="export-iq" href="/api/labs/entities.sigmf" title="Download the IQ the Observatory recorded of the signals shown, as one SigMF archive">Export IQ</a>
+      </span>
+      <span id="note" role="status" aria-live="polite"></span>
+    </div>
+
+    <div class="bulk" id="bulk" hidden role="region" aria-label="Selected entries">
+      <span><b class="n" id="bulk-n">0</b> selected</span>
+      <button type="button" id="bulk-fav"></button>
+      <button type="button" id="bulk-tag" aria-haspopup="listbox">Tags…</button>
+      <button type="button" id="bulk-watch" title="One watch for the selected entries: an alert when one comes on the air or is identified">Watch these</button>
+      <button type="button" id="bulk-remove" title="Remove the selected entries from the Logbook">Remove…</button>
+      <button type="button" class="link" id="bulk-none">Select none</button>
+    </div>
+
+    <main id="main">
+      <div class="list" id="list">
+        <table>
+          <thead><tr>
+            <th class="c hide-s"><input type="checkbox" id="all" aria-label="Select every entry shown" /></th>
+            <th class="c"><span class="vh">Favorite</span></th>
+            <th data-sort="name">What was heard</th>
+            <th class="r" data-sort="freq">Frequency</th>
+            <th class="r hide-s" data-sort="bw">Bandwidth</th>
+            <th class="hide-s hide-e hide-l" data-sort="app">Application</th>
+            <th class="r hide-s" data-sort="heard" title="How many times it is in the record">Heard</th>
+            <th class="hide-m hide-l hide-e" data-sort="first">First heard</th>
+            <th class="hide-s" data-sort="last">Last heard</th>
+            <th class="hide-s hide-e" data-sort="source">By</th>
+            <th><span class="vh">Actions</span></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="empty" id="empty" hidden></div>
+        <button class="more" id="more" hidden>Show more</button>
+      </div>
+      <aside id="entry" hidden aria-labelledby="e-name"></aside>
+    </main>
+  </div>
+</div>
+
+<div class="pop" id="tagpop" hidden role="dialog" aria-label="Tags">
+  <input id="tp-in" role="combobox" aria-expanded="true" aria-controls="tp-list" aria-autocomplete="list" autocomplete="off" maxlength="32" placeholder="Find or create a tag" aria-label="Find or create a tag" />
+  <ul class="tl" id="tp-list" role="listbox" aria-label="Tags" aria-multiselectable="true"></ul>
+  <div class="foot">Enter adds or removes · Esc closes</div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const getJSON = async url => { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status + ' ' + url); return r.json(); };
+const send = async (method, url, body) => {
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  const j = r.status === 204 ? {} : await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+};
+const postJSON = (url, body) => send('POST', url, body);
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
+const fmtF = Heard.fmtF;
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+// What kinds of thing the record holds, with how to name and draw them.
+const ICON = {
+  signal: '<path d="M2 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0"/>',
+  plane: '<path d="M10.5 3.5c0-1 .7-1.5 1.5-1.5s1.5.5 1.5 1.5V9l7 4v2l-7-2v4.5l2.5 2V21L12 20l-4 1v-1.5l2.5-2V13l-7 2v-2l7-4z"/>',
+  station: '<path d="M12 9v12M8 21h8M12 9l-5-6M12 9l5-6M9 6h6"/>',
+  ship: '<path d="M3 15l2 5h14l2-5-9-3zM12 12V4M12 4l5 6M12 4L7 10"/>',
+  pager: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h10M7 14h6"/>',
+  sensor: '<path d="M12 14a2 2 0 1 0 0-.01M8.5 10.5a5 5 0 0 1 7 0M5.6 7.6a9 9 0 0 1 12.8 0M12 16v5"/>',
+  channel: '<path d="M2 19h4l2.5-12h7L18 19h4M12 7v12"/>',
+  band: '<path d="M5 5v14M19 5v14M5 12h14M9 9l-3 3 3 3M15 9l3 3-3 3"/>',
+  dish: '<path d="M4 6a10 10 0 0 0 14 14zM11 13l6-6M17 7h.01M8 21h8M12 17v4"/>',
+  drone: '<path d="M9 10h6v4H9zM9 10L6 7M15 10l3-3M9 14l-3 3M15 14l3 3"/><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/>',
+  satellite: '<path d="M8 8l5 5M10.5 5.5l8 8-3 3-8-8zM5 13l6 6M3 15a6 6 0 0 0 6 6M13.5 10.5l3-3M14 4l2-2 6 6-2 2"/>',
+  // What a row's action opens: the Receiver (play, as in the Observatory), the map, a satellite's passes, a tag's detections, a sensor's readings.
+  play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
+  map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>',
+  orbit: '<circle cx="12" cy="12" r="2.5"/><ellipse cx="12" cy="12" rx="9.5" ry="4.5" transform="rotate(-30 12 12)"/>',
+  pulse: '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
+  gauge: '<path d="M4 17a8 8 0 1 1 16 0M12 17l4-5M8.5 9.5l.01.01M12 8v.01M15.5 9.5v.01"/>',
+  glasses: '<circle cx="6.5" cy="15" r="3.5"/><circle cx="17.5" cy="15" r="3.5"/><path d="M10 15c1.3-1.2 2.7-1.2 4 0M3 15l2-8h2.5M21 15l-2-8h-2.5"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  paw: '<path d="M8 17.5c0-2.5 1.8-4.5 4-4.5s4 2 4 4.5c0 1.6-1.3 2.5-2.6 2.5-.6 0-.9-.3-1.4-.3s-.8.3-1.4.3C9.3 20 8 19.1 8 17.5z"/><circle cx="6.5" cy="11" r="1.6"/><circle cx="9.5" cy="7" r="1.6"/><circle cx="14.5" cy="7" r="1.6"/><circle cx="17.5" cy="11" r="1.6"/>',
+};
+const KINDS = [
+  ['rf.signal', 'Signals', 'signal', 'Signal'], ['aircraft', 'Aircraft', 'plane', 'Aircraft'], ['station', 'Stations', 'station', 'Station'],
+  ['vessel', 'Vessels', 'ship', 'Vessel'], ['pager', 'Pagers', 'pager', 'Pager'], ['sensor', 'Sensors', 'sensor', 'Sensor'],
+  ['channel', 'Channels', 'channel', 'Channel'], ['band', 'Bands', 'band', 'Band'], ['measurement', 'Measurements', 'dish', 'Measurement'],
+  ['drone', 'Drones', 'drone', 'Drone'], ['satellite', 'Satellites', 'satellite', 'Satellite'], ['wildlife', 'Animal tags', 'paw', 'Tag'],
+];
+const kindOf = k => KINDS.find(x => x[0] === k) || [k, k, 'signal', k];
+const svg = (paths, size = 16, fill = 'none') => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const icon = (k, size = 16) => svg(ICON[kindOf(k)[2]] || ICON.signal, size);
+const STAR = '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>';
+const star = (on, size = 15) => svg(STAR, size, on ? 'currentColor' : 'none').replace('<svg', '<svg class="star"');
+const TOOL_NAME = { observatory: 'Observatory', aircraft: 'Aircraft', vessels: 'Vessels', sensors: 'Sensors', packet: 'Packet & APRS', receiver: 'Receiver', exposure: 'Exposure', science: 'Science', drones: 'Drones', satellites: 'Satellites', wildlife: 'Wildlife', logbook: 'Logbook' };
+
+// Applications (the service a band plan gives a signal; the Observatory's names) and modulation families, as the server groups them.
+const APP = { aero: 'Aeronautical', broadcast: 'Broadcast', amateur: 'Amateur', maritime: 'Maritime', mobile: 'Cellular',
+  land: 'Land mobile / PMR', satellite: 'Satellite / GNSS', ism: 'ISM / SRD', science: 'Science / protected', pager: 'Pagers', aprs: 'APRS', wildlife: 'Wildlife telemetry', none: 'Unidentified' };
+const MOD = { wfm: 'FM, wide', nfm: 'FM, narrow', am: 'AM', ssb: 'SSB', cw: 'Morse (CW)', fsk: 'FSK and data', ofdm: 'OFDM and wideband digital',
+  pulse: 'Pulses', other: 'Other', none: 'Unknown' };
+const appOf = (e, a) => (a.service && a.service !== 'unknown' ? a.service : e.kind === 'aircraft' ? 'aero' : '');
+const FAVORITE = 'favorite';
+const TAG_NAME = t => (t === FAVORITE ? 'Favorite' : t);
+// Sort keys and the order each starts in (as the server has them).
+const SORT_DIR = { last: 'desc', first: 'desc', freq: 'asc', name: 'asc', heard: 'desc', bw: 'asc', app: 'asc', source: 'asc' };
+
+let TOOLS = [];
+const running = id => TOOLS.find(t => t.id === id)?.status === 'available';
+
+function ago(t) {
+  const s = (Date.now() - new Date(t).getTime()) / 1000;
+  if (!(s >= 0)) return '';
+  return s < 60 ? 'just now' : s < 3600 ? `${(s / 60) | 0} min ago` : s < 86400 ? `${(s / 3600) | 0} h ago` : `${(s / 86400) | 0} d ago`;
+}
+const when = t => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const fullTime = t => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }); // as `when`, with the year and seconds
+// A dragged frequency or bandwidth, rounded to what the eye picked: sig significant figures.
+const nice = (hz, sig = 3) => { if (!(hz > 0)) return 0; const p = 10 ** (Math.floor(Math.log10(hz)) - sig + 1); return Math.round(hz / p) * p; };
+const fmtRange = ([lo, hi]) => (lo && hi ? `${fmtF(lo)} – ${fmtF(hi)}` : lo ? `over ${fmtF(lo)}` : `under ${fmtF(hi)}`);
+
+// "145.5", "145.5 MHz", "433.92M", "430-440", "7074k": a frequency or a range, else null.
+function parseFreqQuery(q) {
+  const unit = u => ({ k: 1e3, m: 1e6, g: 1e9 }[(u || '').toLowerCase()[0]] || 0);
+  const one = (n, u, fallback) => { const v = parseFloat(n.replace(',', '.')); return v * (unit(u) || fallback || (v < 10000 ? 1e6 : 1)); };
+  let m = /^\s*([\d.,]+)\s*(k|m|g|khz|mhz|ghz)?\s*[-–]\s*([\d.,]+)\s*(k|m|g|khz|mhz|ghz)?\s*$/i.exec(q);
+  if (m) { const u = m[4] || m[2]; const lo = one(m[1], m[2] || u), hi = one(m[3], u); return lo < hi ? { lo, hi } : null; }
+  m = /^\s*([\d.,]+)\s*(k|m|g|khz|mhz|ghz)?\s*$/i.exec(q);
+  if (!m) return null;
+  const f = one(m[1], m[2]); if (!(f > 0)) return null;
+  const tol = Math.max(12.5e3, f * 1e-4);
+  return { lo: f - tol, hi: f + tol };
+}
+// "bw 25k", "bw>200k", "bw<12.5k", "bw 10-25k", "width 1-2 MHz": a bandwidth range in Hz, else null (kHz when no unit).
+function parseBwQuery(q) {
+  const m = /^\s*(?:bw|width|wide|bandwidth)\s*([<>])?\s*([\d.,]+)\s*(hz|k|khz|m|mhz)?\s*(?:[-–]\s*([\d.,]+)\s*(hz|k|khz|m|mhz)?)?\s*$/i.exec(q);
+  if (!m) return null;
+  const u = s => ({ h: 1, k: 1e3, m: 1e6 }[(s || 'k').toLowerCase()[0]]);
+  const a = parseFloat(m[2].replace(',', '.')) * u(m[3] || m[5]);
+  if (m[4]) { const b = parseFloat(m[4].replace(',', '.')) * u(m[5] || m[3]); return a < b ? [a, b] : null; }
+  if (m[1] === '>') return [a, 0];
+  if (m[1] === '<') return [0, a];
+  return [a * 0.8, a * 1.25];
+}
+
+function place(pop, anchor, width) {
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - width - 8))}px`;
+  const below = r.bottom + 6, h = pop.offsetHeight || 360;
+  pop.style.top = `${below + h > innerHeight - 8 && r.top > h ? r.top - h - 6 : below}px`;
+}
+
+// ================================================================ the filters
+// F holds them all. The list ones (kind, app, mod, source, tag) are lists of
+// values, where "!value" leaves a value out; freq and bw are [lo, hi] in Hz (0: open).
+const LISTS = ['kind', 'app', 'mod', 'source', 'tag'];
+const blank = () => ({ kind: [], app: [], mod: [], source: [], tag: [], freq: null, bw: null, q: '', since: '', first: '', minh: '', ident: '', note: '', watched: '' });
+let F = blank();
+let SORT = { sort: 'last', dir: '' };
+// The address-bar query for a set of filters: the same filters always give the same text,
+// so a view is found again however it was reached.
+function query(f) {
+  const p = [];
+  for (const k of LISTS) if (f[k].length) p.push([k, [...f[k]].sort().join(',')]);
+  if (f.freq) p.push(['f', f.freq.map(Math.round).join('-')]);
+  if (f.bw) p.push(['bw', f.bw.map(Math.round).join('-')]);
+  for (const k of ['q', 'since', 'first', 'minh', 'ident', 'note', 'watched']) if (f[k]) p.push([k, f[k]]);
+  p.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  return new URLSearchParams(p).toString();
+}
+function parse(s) {
+  const p = new URLSearchParams(s), f = blank();
+  for (const k of LISTS) f[k] = (p.get(k) || '').split(',').map(x => x.trim()).filter(Boolean);
+  const pair = v => { const m = /^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/.exec(v || ''); return m && (+m[1] || +m[2]) ? [+m[1], +m[2]] : null; };
+  f.freq = pair(p.get('f')); f.bw = pair(p.get('bw'));
+  for (const k of ['q', 'since', 'first', 'minh', 'ident', 'note', 'watched']) f[k] = p.get(k) || '';
+  if (f.since === 'all') f.since = ''; // links from before the views
+  return f;
+}
+// The filters as API parameters (the list, its facets, the export, the views' counts and the check for new entries share them).
+function apiParams(f = F) {
+  const p = new URLSearchParams();
+  for (const k of LISTS) if (f[k].length) p.set(k, f[k].join(','));
+  const fq = !f.freq && parseFreqQuery(f.q);
+  const fr = f.freq || (fq && [fq.lo, fq.hi]);
+  if (fr) { if (fr[0]) p.set('lo', Math.round(fr[0])); if (fr[1]) p.set('hi', Math.round(fr[1])); } else if (f.q.trim()) p.set('q', f.q.trim());
+  if (fq && f.freq && f.q.trim()) p.set('q', f.q.trim());
+  if (f.bw) { if (f.bw[0]) p.set('bw_lo', Math.round(f.bw[0])); if (f.bw[1]) p.set('bw_hi', Math.round(f.bw[1])); }
+  if (f.since) p.set('since', f.since);
+  if (f.first) p.set('first_since', f.first);
+  if (f.minh) p.set('min_heard', f.minh);
+  if (f.ident) p.set('ident', f.ident);
+  if (f.note) p.set('note', f.note);
+  if (f.watched) p.set('watched', f.watched);
+  return p;
+}
+const has = (k, v) => F[k].includes(v);
+const stateOf = (k, v) => (has(k, v) ? 'in' : has(k, '!' + v) ? 'out' : '');
+function setValue(k, v, to) { // to: 'in' | 'out' | ''
+  F[k] = F[k].filter(x => x !== v && x !== '!' + v);
+  if (to === 'in') F[k].push(v); else if (to === 'out') F[k].push('!' + v);
+}
+// Would the filters still show an entry with these tags and notes? (the rest does not change by writing them)
+function stillShown(e) {
+  const tin = F.tag.filter(t => !t.startsWith('!')), tout = F.tag.filter(t => t.startsWith('!')).map(t => t.slice(1));
+  if (tin.length && !tin.some(t => e.tags.includes(t))) return false;
+  if (tout.some(t => e.tags.includes(t))) return false;
+  if (F.ident === 'no' && e.notes?.label) return false;
+  if (F.ident === 'yes' && !e.notes?.label) return false;
+  if (F.note === 'no' && e.notes?.note) return false;
+  if (F.note === 'yes' && !e.notes?.note) return false;
+  return true;
+}
+
+// ---------------------------------------------------------------- views
+// Built in: the usual questions. The team's saved views come after.
+const NOTE_ICON = '<path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4M8 12h8M8 16h5"/>';
+const VIEWS = [
+  { id: 'all', name: 'Everything', ic: svg('<rect x="4" y="4" width="16" height="16" rx="3"/>', 13), f: {} },
+  { id: 'fresh', name: 'New in the last 24 h', ic: svg('<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>', 13), f: { first: '24h' } },
+  { id: 'unknown', name: 'Nobody knows what it is', ic: svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6M12 17h.01"/>', 13), f: { app: ['none'], ident: 'no' } },
+  { id: 'notes', name: 'With notes', ic: svg(NOTE_ICON, 13), f: { note: 'yes' } },
+  { id: 'watched', name: 'Watched', ic: svg(ICON.glasses, 13), f: { watched: 'yes' } },
+  { id: 'fav', name: 'Favorites', ic: `<span style="color:var(--star)">${star(true, 13)}</span>`, f: { tag: ['favorite'] } },
+].map(v => ({ ...v, q: query({ ...blank(), ...v.f }) }));
+let SAVED = []; // [{id, name, query}]
+const VIEW_COUNTS = new Map();
+const allViews = () => VIEWS.concat(SAVED.map(v => ({ id: 's' + v.id, saved: v, name: v.name, q: query(parse(v.query)), ic: svg('<path d="M6 4h12v16l-6-4-6 4z"/>', 13) })));
+const currentView = () => allViews().find(v => v.q === query(F));
+function renderViews() {
+  const cur = currentView();
+  $('views').innerHTML = allViews().map(v => {
+    const n = VIEW_COUNTS.get(v.q);
+    return `<div class="vw" data-v="${esc(v.id)}" aria-current="${cur === v}">
+      <button type="button" class="go" title="${v.saved ? 'A saved view' : esc(v.name)}"><span class="ic">${v.ic}</span><span class="nm">${esc(v.name)}</span><span class="n">${n == null ? '' : n.toLocaleString()}</span></button>
+      ${v.saved ? `<button type="button" class="del" data-del="${v.saved.id}" aria-label="Delete the view ${esc(v.name)}" title="Delete this view">${svg('<path d="M6 6l12 12M18 6L6 18"/>', 12)}</button>` : ''}</div>`;
+  }).join('');
+  $('save-view').hidden = !!cur || !query(F);
+  $('watch-view').hidden = !query(F);
+  $('watch-view').href = '/watch/?' + new URLSearchParams({ new: apiParams().toString(), name: cur?.saved ? cur.name : '' });
+  for (const b of $('rail').querySelectorAll('.vw[aria-current="true"] .go')) b.setAttribute('aria-current', 'page');
+}
+$('views').addEventListener('click', async e => {
+  const del = e.target.closest('[data-del]');
+  if (del) {
+    const row = del.closest('.vw'), v = SAVED.find(x => String(x.id) === del.dataset.del);
+    row.innerHTML = `<span class="ask">Delete “${esc(v.name)}” for everyone?<button type="button" class="small" data-yes>Delete</button><button type="button" class="link" data-no>Keep</button></span>`;
+    row.querySelector('[data-no]').focus();
+    return;
+  }
+  if (e.target.closest('[data-no]')) { renderViews(); return; }
+  if (e.target.closest('[data-yes]')) {
+    const id = e.target.closest('.vw').dataset.v.slice(1);
+    try { await send('DELETE', `/api/labs/views/${id}`); } catch (err) { note(`Could not delete the view: ${err.message}`); }
+    loadSaved(); return;
+  }
+  const go = e.target.closest('.go'); if (!go) return;
+  const v = allViews().find(x => x.id === go.closest('.vw').dataset.v);
+  F = parse(v.q); changed(); closeRail();
+});
+$('save-view').onclick = () => { $('save-view-form').hidden = false; $('save-view-name').value = ''; $('save-view-name').focus(); };
+$('save-view-name').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); $('save-view-form').hidden = true; $('save-view').focus(); } });
+$('save-view-form').onsubmit = async e => {
+  e.preventDefault();
+  const name = $('save-view-name').value.trim(); if (!name) return;
+  try { await postJSON('/api/labs/views', { name, query: query(F) }); } catch (err) { note(`Could not save the view: ${err.message}`); return; }
+  $('save-view-form').hidden = true; note(`Saved the view “${name}” for the whole team.`);
+  loadSaved();
+};
+async function loadSaved() {
+  try { SAVED = (await getJSON('/api/labs/views')).views || []; } catch { /* keep the old ones */ }
+  renderViews(); countViews();
+}
+// Each view's count, refreshed after changes and every half minute.
+const countViews = debounce(async () => {
+  await Promise.all(allViews().map(async v => {
+    const p = apiParams(parse(v.q)); p.set('limit', 1);
+    try { VIEW_COUNTS.set(v.q, (await getJSON('/api/labs/entities?' + p)).total || 0); } catch { /* stays */ }
+  }));
+  renderViews();
+}, 400);
+
+// ---------------------------------------------------------------- facets in the rail
+let FACETS = null;
+const OPEN_KEY = 'diphy.logbook.facets';
+const openSet = new Set(JSON.parse(store.get(OPEN_KEY) || 'null') || ['freq', 'bw', 'app', 'tag', 'kind', 'note']);
+const SINCE = [['1h', '1 h'], ['24h', '24 h'], ['168h', '7 d'], ['720h', '30 d'], ['', 'any']];
+const MINH = [['', 'any'], ['2', '2+'], ['10', '10+'], ['100', '100+'], ['1000', '1k+']];
+const BW_PRESETS = [['Narrow', [0, 12.5e3], 'under 12.5 kHz: CW, data, narrow voice'], ['Voice', [12.5e3, 50e3], '12.5 – 50 kHz: FM voice, digital voice'],
+  ['FM radio', [50e3, 300e3], '50 – 300 kHz: FM broadcast'], ['Wide', [300e3, 2e6], '300 kHz – 2 MHz: DAB, wide digital'], ['Very wide', [2e6, 0], 'over 2 MHz: TV, LTE']];
+// The list facets: what each is, how to name its values, and how many to show before “more”.
+const LIST_FACETS = [
+  ['kind', 'What', v => kindOf(v)[1], null],
+  ['app', 'Application', v => APP[v] || v, null],
+  ['mod', 'Modulation', v => MOD[v] || v, null],
+  ['tag', 'Tags', v => (v === FAVORITE ? 'Favorites' : TAG_NAME(v)), v => (v === FAVORITE ? `<span style="color:var(--star)">${star(true, 12)}</span>` : '')],
+  ['source', 'Recorded by', v => TOOL_NAME[v] || v, null],
+];
+const label = (k, v) => (LIST_FACETS.find(x => x[0] === k)?.[2] || (x => x))(v);
+const expanded = new Set(); // list facets showing all their values
+function renderFacets() {
+  if (!FACETS) return;
+  const f = FACETS, sec = (id, title, on, body) => `<section class="fs" data-fs="${id}" data-open="${openSet.has(id)}">
+    <h2><button type="button" aria-expanded="${openSet.has(id)}" aria-controls="fb-${id}"><span class="car" aria-hidden="true">▸</span>${title}${on ? `<span class="on">${on}</span>` : ''}</button></h2>
+    <div class="body" id="fb-${id}">${body}</div></section>`;
+  const out = [];
+  out.push(sec('freq', 'Frequency', F.freq ? 1 : 0, histBody('freq')));
+  out.push(sec('bw', 'Bandwidth', F.bw ? 1 : 0, histBody('bw')));
+  for (const [k, title, name, lead] of LIST_FACETS) out.push(sec(k, title, activeIn(k), listBody(k, name, lead)));
+  out.push(sec('note', 'Notes', F.note ? 1 : 0, yesNo('note', 'Has a note', 'No note')));
+  out.push(sec('ident', 'Identified', F.ident ? 1 : 0, yesNo('ident', 'Identified by someone', 'Not identified yet')));
+  out.push(sec('watched', 'Watched', F.watched ? 1 : 0, yesNo('watched', 'A watch on it', 'No watch on it')));
+  out.push(sec('since', 'Heard', F.since ? 1 : 0, segBody('since', SINCE, 'Last heard within')));
+  out.push(sec('first', 'First heard', F.first ? 1 : 0, segBody('first', SINCE, 'First heard within')));
+  out.push(sec('minh', 'Times heard', F.minh ? 1 : 0, segBody('minh', MINH, 'At least')));
+  const focusSel = focusKey();
+  $('facets').innerHTML = out.join('');
+  drawHist('freq'); drawHist('bw');
+  restoreFocus(focusSel);
+  function activeIn(k) { return F[k].length || 0; }
+  function listBody(k, name, lead) {
+    let vals = (k === 'tag' ? tagValues() : f[k]).map(x => ({ v: x.value || 'none', n: x.n }));
+    for (const x of F[k]) { const v = x.replace(/^!/, ''); if (!vals.some(y => y.v === v)) vals.push({ v, n: 0 }); }
+    if (!vals.length) return `<div class="hint">${k === 'tag' ? 'No tags yet. Tag an entry with <kbd>T</kbd>.' : 'None in this view.'}</div>`;
+    const max = Math.max(1, ...vals.map(x => x.n)), lim = expanded.has(k) ? vals.length : 6;
+    const shown = vals.filter((x, i) => i < lim || stateOf(k, x.v));
+    const custom = v => k === 'tag' && v !== FAVORITE;
+    return shown.map(({ v, n }) => {
+      const st = stateOf(k, v), nm = name(v);
+      return `<div class="fv${n ? '' : ' zero'}" data-k="${k}" data-v="${esc(v)}" data-state="${st}">
+        <i class="bar" style="width:calc((100% - 26px) * ${(n / max).toFixed(3)})"></i>
+        <button type="button" class="main" aria-pressed="${st === 'in'}" data-fk="${k}:${esc(v)}" title="${st === 'out' ? `Left out: click to show ${esc(nm)} again` : st === 'in' ? 'Click to stop filtering by it' : `Show only entries like this`}">
+          <span class="box" aria-hidden="true"></span>${lead ? lead(v) : ''}<span class="l">${esc(nm)}${st === 'out' ? '<span class="vh"> (left out)</span>' : ''}</span><span class="n">${n.toLocaleString()}</span></button>
+        <span class="acts">
+          <button type="button" data-act="only" title="Only ${esc(nm)}" aria-label="Only ${esc(nm)}">only</button>
+          <button type="button" data-act="out" title="${st === 'out' ? 'Show it again' : `Leave out ${esc(nm)}`}" aria-label="${st === 'out' ? `Show ${esc(nm)} again` : `Leave out ${esc(nm)}`}">${st === 'out' ? '+' : '−'}</button>
+          ${custom(v) ? `<button type="button" data-act="ren" title="Rename or delete this tag" aria-label="Rename or delete the tag ${esc(nm)}">${svg('<path d="M4 20h4L19 9l-4-4L4 16z"/>', 11)}</button>` : ''}
+        </span></div>`;
+    }).join('') + (vals.length > 6 ? `<button type="button" class="link more-v" data-more="${k}">${expanded.has(k) ? 'Show fewer' : `Show all ${vals.length}`}</button>` : '');
+  }
+  function tagValues() { // Favorite always, first; then the team's own tags
+    return [f.tag.find(x => x.value === FAVORITE) || { value: FAVORITE, n: 0 }].concat(f.tag.filter(x => x.value !== FAVORITE));
+  }
+  function yesNo(k, yes, no) { // a two-way facet: one of them, or neither
+    const n = v => (f[k]?.find(x => x.value === v)?.n || 0);
+    return [['yes', yes], ['no', no]].map(([v, l]) => `<div class="fv" data-k="${k}" data-v="${v}" data-state="${F[k] === v ? 'in' : ''}">
+      <i class="bar" style="width:calc((100% - 26px) * ${(n(v) / Math.max(1, n('yes') + n('no'))).toFixed(3)})"></i>
+      <button type="button" class="main" aria-pressed="${F[k] === v}" data-fk="${k}:${v}"><span class="box" aria-hidden="true"></span><span class="l">${l}</span><span class="n">${n(v).toLocaleString()}</span></button></div>`).join('');
+  }
+  function segBody(k, opts, aria) {
+    return `<div class="seg" role="group" aria-label="${aria}">${opts.map(([v, l]) => `<button type="button" data-seg="${k}" data-v="${v}" aria-pressed="${F[k] === v}">${l}</button>`).join('')}</div>`;
+  }
+  function histBody(k) {
+    const r = F[k], unit = k === 'freq' ? 'MHz' : 'kHz', div = k === 'freq' ? 1e6 : 1e3;
+    const val = x => (x ? String(+(x / div).toPrecision(7)) : '');
+    return `<div class="hist${r ? ' ranged' : ''}" id="h-${k}" tabindex="0" role="group" aria-label="${k === 'freq' ? 'Frequency' : 'Bandwidth'} of the entries; drag across to pick a range, Delete to clear"></div>
+      <div class="axis" id="ax-${k}"></div>
+      <div class="range"><input id="r-${k}-lo" inputmode="decimal" placeholder="from" aria-label="${k === 'freq' ? 'Frequency' : 'Bandwidth'} from, ${unit}" value="${val(r?.[0])}" autocomplete="off" />–<input id="r-${k}-hi" inputmode="decimal" placeholder="to" aria-label="${k === 'freq' ? 'Frequency' : 'Bandwidth'} to, ${unit}" value="${val(r?.[1])}" autocomplete="off" /> ${unit}
+        ${r ? `<button type="button" class="link" data-clear="${k}">Clear</button>` : ''}</div>
+      <div class="hint" id="hint-${k}">${k === 'bw' ? 'Only the Observatory measures bandwidth.' : ''}</div>
+      ${k === 'bw' ? `<div class="presets">${BW_PRESETS.map(([l, rr, t]) => `<button type="button" data-preset="${rr.join('-')}" title="${t}" aria-pressed="${!!r && r[0] === rr[0] && r[1] === rr[1]}">${l}</button>`).join('')}</div>` : ''}`;
+  }
+}
+function focusKey() {
+  const a = document.activeElement;
+  if (!a || !$('facets').contains(a)) return null;
+  if (a.dataset.fk) return `[data-fk="${CSS.escape(a.dataset.fk)}"]`;
+  if (a.dataset.act) { const fv = a.closest('.fv'); return `.fv[data-k="${fv.dataset.k}"][data-v="${CSS.escape(fv.dataset.v)}"] [data-act="${a.dataset.act}"]`; }
+  if (a.id) return '#' + a.id;
+  if (a.dataset.seg) return `[data-seg="${a.dataset.seg}"][data-v="${a.dataset.v}"]`;
+  if (a.dataset.preset) return `[data-preset="${a.dataset.preset}"]`;
+  if (a.closest('h2')) return `[data-fs="${a.closest('.fs').dataset.fs}"] h2 button`;
+  return null;
+}
+function restoreFocus(sel) { if (sel) $('facets').querySelector(sel)?.focus({ preventScroll: true }); }
+
+$('facets').addEventListener('click', e => {
+  const t = e.target;
+  const head = t.closest('.fs > h2 button');
+  if (head) {
+    const id = head.closest('.fs').dataset.fs;
+    openSet.has(id) ? openSet.delete(id) : openSet.add(id);
+    store.set(OPEN_KEY, JSON.stringify([...openSet]));
+    head.closest('.fs').dataset.open = String(openSet.has(id)); head.setAttribute('aria-expanded', String(openSet.has(id)));
+    if (openSet.has(id)) { drawHist('freq'); drawHist('bw'); }
+    return;
+  }
+  const more = t.closest('[data-more]');
+  if (more) { const k = more.dataset.more; expanded.has(k) ? expanded.delete(k) : expanded.add(k); renderFacets(); return; }
+  const fv = t.closest('.fv');
+  if (fv && !t.closest('.ren')) {
+    const k = fv.dataset.k, v = fv.dataset.v, act = t.closest('[data-act]')?.dataset.act;
+    if (k === 'ident' || k === 'note' || k === 'watched') { F[k] = F[k] === v ? '' : v; changed(); return; }
+    if (act === 'ren') { renameRow(fv, v); return; }
+    if (act === 'only') { F[k] = [v]; changed(); return; }
+    if (act === 'out') { setValue(k, v, stateOf(k, v) === 'out' ? '' : 'out'); changed(); return; }
+    if (t.closest('.main')) { setValue(k, v, stateOf(k, v) ? '' : 'in'); changed(); }
+    return;
+  }
+  const seg = t.closest('[data-seg]');
+  if (seg) { const k = seg.dataset.seg; F[k] = F[k] === seg.dataset.v ? '' : seg.dataset.v; changed(); return; }
+  const pre = t.closest('[data-preset]');
+  if (pre) { const r = pre.dataset.preset.split('-').map(Number); F.bw = F.bw && F.bw[0] === r[0] && F.bw[1] === r[1] ? null : r; changed(); return; }
+  const clr = t.closest('[data-clear]');
+  if (clr) { F[clr.dataset.clear] = null; changed(); }
+});
+// Typed limits: MHz for frequency, kHz for bandwidth.
+$('facets').addEventListener('change', e => {
+  const m = /^r-(freq|bw)-(lo|hi)$/.exec(e.target.id); if (!m) return;
+  const k = m[1], div = k === 'freq' ? 1e6 : 1e3, num = id => { const v = parseFloat($(id).value.replace(',', '.')); return v > 0 ? v * div : 0; };
+  const lo = num(`r-${k}-lo`), hi = num(`r-${k}-hi`);
+  F[k] = lo || hi ? (hi && lo > hi ? [hi, lo] : [lo, hi]) : null;
+  changed();
+});
+$('facets').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && /^r-(freq|bw)-/.test(e.target.id)) { e.target.dispatchEvent(new Event('change', { bubbles: true })); }
+  const h = e.target.closest('.hist');
+  if (h && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); F[h.id.slice(2)] = null; changed(); }
+});
+
+// Renaming a tag in the rail: everywhere it is used; deleting it takes it off everything.
+function renameRow(fv, tag) {
+  fv.innerHTML = `<form class="ren"><input value="${esc(tag)}" maxlength="32" aria-label="New name for the tag ${esc(tag)}" /><button class="small">Rename</button><button type="button" class="small" data-deltag>Delete</button></form>`;
+  const form = fv.querySelector('form'), input = form.querySelector('input');
+  input.focus(); input.select();
+  input.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); renderFacets(); } });
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const to = input.value.trim(); if (!to || to.toLowerCase() === tag) { renderFacets(); return; }
+    try { const j = await postJSON('/api/labs/tags/rename', { from: tag, to });
+      for (const k of ['tag']) F[k] = F[k].map(x => (x === tag ? j.tag : x === '!' + tag ? '!' + j.tag : x));
+      note(`Renamed “${tag}” to “${j.tag}” on ${j.entities.toLocaleString()} ${j.entities === 1 ? 'entry' : 'entries'}.`);
+    } catch (err) { note(`Could not rename the tag: ${err.message}`); }
+    changed();
+  };
+  form.querySelector('[data-deltag]').onclick = async () => {
+    const b = form.querySelector('[data-deltag]');
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Delete everywhere?'; return; }
+    try { const j = await postJSON('/api/labs/tags/delete', { tag });
+      setValue('tag', tag, ''); note(`Deleted the tag “${tag}” from ${j.entities.toLocaleString()} ${j.entities === 1 ? 'entry' : 'entries'}.`);
+    } catch (err) { note(`Could not delete the tag: ${err.message}`); }
+    changed();
+  };
+}
+
+// ---------------------------------------------------------------- the histograms
+const AX = { freq: [[1e6, '1 MHz'], [10e6, '10'], [100e6, '100'], [1e9, '1 GHz']], bw: [[1e3, '1 kHz'], [10e3, '10'], [100e3, '100'], [1e6, '1 MHz'], [10e6, '10']] };
+function drawHist(k) {
+  const el = $('h-' + k), h = FACETS?.[k]; if (!el || !h) return;
+  const n = h.bins.length, lnLo = Math.log(h.lo), lnHi = Math.log(h.hi), W = n * 4, H = 54;
+  const x = hz => ((Math.log(Math.min(Math.max(hz, h.lo), h.hi)) - lnLo) / (lnHi - lnLo)) * W;
+  const max = Math.max(1, ...h.bins), r = F[k], drag = DRAG?.k === k ? DRAG.r : null, sel = drag || r;
+  const [sx0, sx1] = sel ? [sel[0] ? x(sel[0]) : 0, sel[1] ? x(sel[1]) : W] : [0, 0];
+  const bars = h.bins.map((c, i) => {
+    if (!c) return '';
+    const bh = Math.max(2, (H - 2) * Math.sqrt(c / max)), inside = sel && (i + 1) * 4 > sx0 && i * 4 < sx1;
+    return `<rect class="b${inside ? ' in' : ''}" x="${i * 4 + 0.5}" y="${H - 1 - bh}" width="3" height="${bh}" rx="0.6"><title>${fmtRange(binRange(h, i))}: ${c.toLocaleString()}</title></rect>`;
+  }).join('');
+  el.classList.toggle('ranged', !!sel);
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${sel ? `<rect class="sel" x="${sx0}" y="0" width="${Math.max(1, sx1 - sx0)}" height="${H - 1}" rx="1"/>` : ''}${bars}<line class="base" x1="0" x2="${W}" y1="${H - 0.5}" y2="${H - 0.5}"/></svg>`;
+  $('ax-' + k).innerHTML = AX[k].map(([hz, l]) => `<span style="left:${(100 * x(hz) / W).toFixed(2)}%">${l}</span>`).join('');
+  const inRange = sel ? h.bins.reduce((s, c, i) => s + ((i + 1) * 4 > sx0 && i * 4 < sx1 ? c : 0), 0) : 0;
+  $('hint-' + k).textContent = sel ? `${fmtRange(sel.map(v => nice(v, 4)))} · about ${inRange.toLocaleString()} ${inRange === 1 ? 'entry' : 'entries'}`
+    : k === 'bw' ? 'Only the Observatory measures bandwidth.' : `${h.bins.reduce((a, b) => a + b, 0).toLocaleString()} with a frequency · drag to pick a range`;
+}
+const binRange = (h, i) => { const s = (Math.log(h.hi) - Math.log(h.lo)) / h.bins.length; return [Math.exp(Math.log(h.lo) + i * s), Math.exp(Math.log(h.lo) + (i + 1) * s)]; };
+let DRAG = null;
+$('facets').addEventListener('pointerdown', e => {
+  const el = e.target.closest('.hist'); if (!el || e.button !== 0) return;
+  const k = el.id.slice(2), h = FACETS[k], box = el.getBoundingClientRect();
+  const hzAt = cx => Math.exp(Math.log(h.lo) + Math.min(1, Math.max(0, (cx - box.left) / box.width)) * (Math.log(h.hi) - Math.log(h.lo)));
+  const x0 = e.clientX;
+  DRAG = { k, x0, r: null, hzAt, box };
+  el.setPointerCapture(e.pointerId);
+  e.preventDefault(); el.focus({ preventScroll: true });
+});
+$('facets').addEventListener('pointermove', e => {
+  if (!DRAG) return;
+  const a = DRAG.hzAt(DRAG.x0), b = DRAG.hzAt(e.clientX);
+  if (Math.abs(e.clientX - DRAG.x0) < 3) return;
+  DRAG.r = [Math.min(a, b), Math.max(a, b)];
+  drawHist(DRAG.k);
+});
+$('facets').addEventListener('pointerup', e => {
+  if (!DRAG) return;
+  const { k, r, hzAt, box } = DRAG, h = FACETS[k];
+  DRAG = null;
+  if (r) { F[k] = r.map(v => nice(v, 4)); changed(); return; }
+  // A click picks the bar under it; a click on the chosen range clears it.
+  const i = Math.min(h.bins.length - 1, Math.max(0, Math.floor(((e.clientX - box.left) / box.width) * h.bins.length)));
+  const hz = hzAt(e.clientX);
+  if (F[k] && (!F[k][0] || hz >= F[k][0]) && (!F[k][1] || hz <= F[k][1])) F[k] = null;
+  else if (h.bins[i]) F[k] = binRange(h, i).map(v => nice(v, 4));
+  else return drawHist(k);
+  changed();
+});
+addEventListener('resize', debounce(() => { drawHist('freq'); drawHist('bw'); }, 150));
+
+// ---------------------------------------------------------------- the filter box: chips and suggestions
+function chips() {
+  const out = [], list = (k, title) => {
+    const inn = F[k].filter(v => !v.startsWith('!')), out_ = F[k].filter(v => v.startsWith('!')).map(v => v.slice(1));
+    if (inn.length) out.push({ k, title, text: inn.map(v => label(k, v)).join(', '), drop: () => { F[k] = F[k].filter(v => v.startsWith('!')); } });
+    if (out_.length) out.push({ k, title: `not ${title.toLowerCase()}`, out: true,
+      text: out_.map(v => label(k, v)).join(', '), drop: () => { F[k] = F[k].filter(v => !v.startsWith('!')); } });
+  };
+  list('kind', 'What'); list('app', 'Application'); list('mod', 'Modulation'); list('tag', 'Tag'); list('source', 'By');
+  if (F.freq) out.push({ k: 'freq', title: 'Frequency', text: fmtRange(F.freq), drop: () => { F.freq = null; } });
+  if (F.bw) out.push({ k: 'bw', title: 'Bandwidth', text: fmtRange(F.bw), drop: () => { F.bw = null; } });
+  if (F.ident) out.push({ k: 'ident', title: 'Identified', text: F.ident === 'yes' ? 'yes' : 'not yet', drop: () => { F.ident = ''; } });
+  if (F.note) out.push({ k: 'note', title: 'Note', text: F.note === 'yes' ? 'has one' : 'none', drop: () => { F.note = ''; } });
+  if (F.watched) out.push({ k: 'watched', title: 'Watched', text: F.watched === 'yes' ? 'yes' : 'no', drop: () => { F.watched = ''; } });
+  const span = v => SINCE.find(x => x[0] === v)?.[1].replace('d', 'days').replace('h', 'h') || v;
+  if (F.since) out.push({ k: 'since', title: 'Heard in', text: `the last ${span(F.since)}`, drop: () => { F.since = ''; } });
+  if (F.first) out.push({ k: 'first', title: 'First heard in', text: `the last ${span(F.first)}`, drop: () => { F.first = ''; } });
+  if (F.minh) out.push({ k: 'minh', title: 'Heard', text: `${(+F.minh).toLocaleString()}+ times`, drop: () => { F.minh = ''; } });
+  if (F.q) out.push({ k: 'q', title: 'Text', text: `“${F.q}”`, drop: () => { F.q = ''; } });
+  return out;
+}
+let CHIPS = [];
+function renderChips() {
+  CHIPS = chips();
+  $('chips').innerHTML = CHIPS.map((c, i) => `<span class="chip${c.out ? ' out' : ''}"><button type="button" class="t" data-chip="${i}" title="Show this filter">
+    <b>${esc(c.title)}</b><span>${esc(c.text)}</span></button><button type="button" class="x" data-drop="${i}" aria-label="Remove the filter ${esc(c.title)} ${esc(c.text)}">${svg('<path d="M7 7l10 10M17 7L7 17"/>', 11)}</button></span>`).join('');
+  $('clear-all').hidden = !CHIPS.length;
+  $('rail-n').textContent = CHIPS.length || '';
+}
+$('chips').addEventListener('click', e => {
+  const d = e.target.closest('[data-drop]');
+  if (d) { CHIPS[+d.dataset.drop].drop(); changed(); $('q').focus(); return; }
+  const c = e.target.closest('[data-chip]');
+  if (c) showFacet(CHIPS[+c.dataset.chip].k);
+});
+$('omni').addEventListener('mousedown', e => { if (e.target === $('omni') || e.target.closest('svg.mag')) { e.preventDefault(); $('q').focus(); } });
+$('clear-all').onclick = () => { F = blank(); changed(); $('q').focus(); };
+// Opens the rail on a facet and draws the eye to it.
+function showFacet(k) {
+  const id = { q: null }[k] === null ? null : k;
+  if (!id) { $('q').value = F.q; $('q').focus(); return; }
+  openRail();
+  const s = $('facets').querySelector(`[data-fs="${id}"]`); if (!s) return;
+  if (!openSet.has(id)) s.querySelector('h2 button').click();
+  s.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  s.classList.remove('flash'); void s.offsetWidth; s.classList.add('flash');
+  s.querySelector('.main, .hist, .seg button')?.focus({ preventScroll: true });
+}
+
+// Suggestions as you type: a frequency or bandwidth it reads, matching values of every
+// facet with their counts, entries by name, and searching the text. "-" or "!" in front
+// leaves out, "#" looks only at tags.
+let SUGG = [], SEL_I = 0, ENTRY_HITS = [], hitSeq = 0;
+const hl = (s, t) => { const i = s.toLowerCase().indexOf(t.toLowerCase()); return i < 0 || !t ? esc(s) : `${esc(s.slice(0, i))}<mark>${esc(s.slice(i, i + t.length))}</mark>${esc(s.slice(i + t.length))}`; };
+function suggestions(raw) {
+  const t0 = raw.trim(); if (!t0) return [];
+  const neg = /^[-!]/.test(t0), t1 = t0.replace(/^[-!]\s*/, ''), tagOnly = t1.startsWith('#'), t = t1.replace(/^#/, '').trim().toLowerCase();
+  const out = [], f = FACETS || {};
+  const fq = !neg && !tagOnly && parseFreqQuery(t1), bw = !neg && !tagOnly && parseBwQuery(t1);
+  if (fq) out.push({ grp: 'Read as', k: 'Frequency', v: fmtRange([fq.lo, fq.hi]), go: () => { F.freq = [fq.lo, fq.hi].map(Math.round); } });
+  if (bw) out.push({ grp: 'Read as', k: 'Bandwidth', v: fmtRange(bw), go: () => { F.bw = bw.map(Math.round); } });
+  const facetHits = [];
+  if (t) {
+    const dims = tagOnly ? ['tag'] : ['kind', 'app', 'mod', 'tag', 'source'];
+    for (const k of dims) {
+      const vals = k === 'tag' ? [f.all_tags?.find(x => x.value === FAVORITE) || { value: FAVORITE, n: 0 }].concat((f.all_tags || []).filter(x => x.value !== FAVORITE))
+        : f[k] || [];
+      for (const x of vals) {
+        const v = x.value || 'none', l = label(k, v);
+        if (!l.toLowerCase().includes(t) && !v.toLowerCase().includes(t)) continue;
+        const title = { kind: 'What', app: 'Application', mod: 'Modulation', tag: 'Tag', source: 'By' }[k];
+        facetHits.push({ grp: neg ? 'Leave out' : 'Filter', k: (neg ? 'not ' : '') + title, out: neg, v: l, c: x.n, exact: l.toLowerCase() === t,
+          go: () => setValue(k, v, neg ? 'out' : 'in'), alt: () => setValue(k, v, neg ? 'in' : 'out') });
+      }
+    }
+    facetHits.sort((a, b) => b.exact - a.exact || a.v.toLowerCase().indexOf(t) - b.v.toLowerCase().indexOf(t) || b.c - a.c);
+  }
+  const search = !neg && !tagOnly && !fq && !bw ? [{ grp: 'Search', k: 'Text', v: `“${t1}” in names, identifications and notes`, go: () => { F.q = t1; } }] : [];
+  if (facetHits[0]?.exact) out.push(...facetHits.slice(0, 8), ...search); else out.push(...search, ...facetHits.slice(0, 8));
+  if (!neg && !tagOnly) out.push(...ENTRY_HITS.map(e => ({ grp: 'Open', k: kindOf(e.kind)[3], v: e.notes?.label || e.name || e.key, c: e.freq_hz ? fmtF(e.freq_hz) : '', open: e.id })));
+  return out;
+}
+function renderSugg() {
+  const text = $('q').value, t = text.trim().replace(/^[-!#]\s*/, '').replace(/^#/, '');
+  SUGG = suggestions(text);
+  SEL_I = Math.min(SEL_I, Math.max(0, SUGG.length - 1));
+  const open = SUGG.length > 0 && document.activeElement === $('q');
+  $('sugg').hidden = !open; $('q').setAttribute('aria-expanded', String(open));
+  if (!open) { $('q').removeAttribute('aria-activedescendant'); return; }
+  let grp = '';
+  $('sugg').innerHTML = SUGG.map((s, i) => {
+    const head = s.grp !== grp ? `<li class="grp" role="presentation">${esc((grp = s.grp))}</li>` : '';
+    return `${head}<li role="option" id="sg-${i}" data-i="${i}" aria-selected="${i === SEL_I}"><span class="k${s.out ? ' out' : ''}">${esc(s.k)}</span><span class="v">${s.grp === 'Read as' || s.grp === 'Search' ? esc(s.v) : hl(s.v, t)}</span>${s.c != null && s.c !== '' ? `<span class="c">${typeof s.c === 'number' ? s.c.toLocaleString() : esc(s.c)}</span>` : ''}</li>`;
+  }).join('') + `<li class="foot" role="presentation"><kbd>↑</kbd><kbd>↓</kbd> choose · <kbd>Enter</kbd> apply · <kbd>${navigator.platform.includes('Mac') ? '⌥' : 'Alt'}</kbd>+<kbd>Enter</kbd> leave out · <kbd>-</kbd> in front leaves out · <kbd>#</kbd> tags only</li>`;
+  $('q').setAttribute('aria-activedescendant', 'sg-' + SEL_I);
+  $('sg-' + SEL_I)?.scrollIntoView({ block: 'nearest' });
+}
+const findEntries = debounce(async text => {
+  const t = text.trim(), mine = ++hitSeq;
+  if (t.length < 2 || /^[-!#]/.test(t) || parseFreqQuery(t) || parseBwQuery(t)) { ENTRY_HITS = []; renderSugg(); return; }
+  try { const j = await getJSON(`/api/labs/entities?q=${encodeURIComponent(t)}&limit=4&sort=heard`); if (mine !== hitSeq) return;
+    ENTRY_HITS = (j.entities || []).map(e => ({ ...e, notes: j.notes?.[e.id] || null })); renderSugg(); } catch { /* none */ }
+}, 200);
+function applySugg(i, alt) {
+  const s = SUGG[i]; if (!s) return;
+  $('q').value = ''; ENTRY_HITS = []; $('sugg').hidden = true; $('q').setAttribute('aria-expanded', 'false');
+  if (s.open) { openEntry(s.open); return; }
+  (alt && s.alt ? s.alt : s.go)();
+  changed();
+}
+$('q').addEventListener('input', () => { SEL_I = 0; renderSugg(); findEntries($('q').value); });
+$('q').addEventListener('focus', () => renderSugg());
+$('q').addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== $('q')) { $('sugg').hidden = true; $('q').setAttribute('aria-expanded', 'false'); } }, 120));
+$('q').addEventListener('keydown', e => {
+  const open = !$('sugg').hidden;
+  if (e.key === 'ArrowDown' && open) { e.preventDefault(); SEL_I = (SEL_I + 1) % SUGG.length; renderSugg(); }
+  else if (e.key === 'ArrowUp' && open) { e.preventDefault(); SEL_I = (SEL_I - 1 + SUGG.length) % SUGG.length; renderSugg(); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (open) applySugg(SEL_I, e.altKey); else if (ROWS.length) step(0); }
+  else if (e.key === 'Escape') { e.stopPropagation(); if (open) { $('sugg').hidden = true; $('q').setAttribute('aria-expanded', 'false'); } else if ($('q').value) $('q').value = ''; else $('q').blur(); }
+  else if (e.key === 'Backspace' && !$('q').value && CHIPS.length) { e.preventDefault(); CHIPS[CHIPS.length - 1].drop(); changed(); }
+});
+$('sugg').addEventListener('mousedown', e => { const li = e.target.closest('li[role="option"]'); if (li) { e.preventDefault(); applySugg(+li.dataset.i, e.altKey); } });
+
+// ---------------------------------------------------------------- the rail: beside the list, or a drawer on small screens
+const RAIL_KEY = 'diphy.logbook.rail';
+const narrow = () => matchMedia('(max-width: 1000px)').matches;
+function openRail() { if (narrow()) { $('shell').classList.add('rail-open'); $('rail-btn').setAttribute('aria-expanded', 'true'); } else setRail(true); }
+function closeRail() { if (narrow() && $('shell').classList.contains('rail-open')) { $('shell').classList.remove('rail-open'); $('rail-btn').setAttribute('aria-expanded', 'false'); } }
+function setRail(on) {
+  $('shell').classList.toggle('rail-off', !on); store.set(RAIL_KEY, on ? '1' : '0');
+  $('rail-btn').setAttribute('aria-expanded', String(on));
+  if (on) { drawHist('freq'); drawHist('bw'); }
+}
+$('rail-btn').onclick = () => {
+  if (narrow()) { $('shell').classList.contains('rail-open') ? closeRail() : (openRail(), $('rail').querySelector('.go')?.focus()); }
+  else setRail($('shell').classList.contains('rail-off'));
+};
+$('rail-shade').onclick = closeRail;
+$('rail-done').onclick = () => { closeRail(); $('rail-btn').focus(); };
+if (store.get(RAIL_KEY) === '0') setRail(false);
+if (narrow()) $('rail-btn').setAttribute('aria-expanded', 'false');
+
+// ---------------------------------------------------------------- state in the address bar
+function readUrl() {
+  const p = new URLSearchParams(location.search);
+  SORT = { sort: SORT_DIR[p.get('sort')] ? p.get('sort') : 'last', dir: ['asc', 'desc'].includes(p.get('dir')) ? p.get('dir') : '' };
+  state.id = p.get('id') || '';
+  for (const k of ['sort', 'dir', 'id']) p.delete(k);
+  // Nothing asked for: everything ("all", from older links, too).
+  p.delete('all');
+  F = [...p.keys()].length ? parse(p.toString()) : blank();
+}
+const state = { id: '' };
+function writeUrl() {
+  const p = new URLSearchParams(query(F));
+  if (SORT.sort !== 'last') p.set('sort', SORT.sort);
+  if (SORT.dir) p.set('dir', SORT.dir);
+  if (state.id) p.set('id', state.id);
+  const s = p.toString();
+  history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
+}
+
+// ---------------------------------------------------------------- the list
+let ROWS = [], TOTAL = 0, loading = 0, LOADED_AT = new Date();
+const PAGE = 100;
+const SEL = new Set(); // ids of the picked entries
+async function load(more) {
+  const p = apiParams();
+  if (!more) { loadFacets(); LOADED_AT = new Date(); $('fresh').hidden = true; }
+  // More starts after what is shown: entries tagged meanwhile may have left the server's list too.
+  p.set('limit', PAGE); p.set('offset', more ? ROWS.length : 0); p.set('sort', SORT.sort); p.set('counts', '1');
+  if (SORT.dir) p.set('dir', SORT.dir);
+  const mine = ++loading;
+  $('list').classList.add('busy');
+  let j;
+  try { j = await getJSON('/api/labs/entities?' + p); } catch (err) {
+    $('list').classList.remove('busy');
+    $('empty').hidden = false; $('empty').textContent = `Could not load the Logbook: ${err.message}`; return;
+  }
+  if (mine !== loading) return; // a newer search has started
+  $('list').classList.remove('busy');
+  const rows = j.entities || [];
+  for (const e of rows) { e.heard = j.heard?.[e.id] ?? 0; e.tags = j.tags?.[e.id] || []; e.notes = j.notes?.[e.id] || null; e.watches = j.watches?.[e.id] || []; }
+  const have = new Set(ROWS.map(e => e.id));
+  ROWS = more ? ROWS.concat(rows.filter(e => !have.has(e.id))) : rows;
+  TOTAL = j.total || 0;
+  if (!more) SEL.clear();
+  render();
+}
+function render() {
+  $('count').textContent = `${TOTAL.toLocaleString()} ${TOTAL === 1 ? 'entry' : 'entries'}`;
+  const focus = document.activeElement?.closest?.('#rows [data-fav], #rows [data-sel], #rows [data-open]');
+  const key = focus && ['fav', 'sel', 'open'].map(k => focus.dataset[k] && `[data-${k}="${focus.dataset[k]}"]`).find(Boolean);
+  $('rows').innerHTML = ROWS.map(row).join('');
+  if (key) $('rows').querySelector(key)?.focus();
+  $('more').hidden = ROWS.length >= TOTAL;
+  $('empty').hidden = ROWS.length > 0;
+  if (!ROWS.length) renderEmpty();
+  markSelected();
+  renderBulk();
+  if (OPEN) renderNav();
+}
+// An empty list says why and offers the way out: drop the filter that cut the most.
+function renderEmpty() {
+  const v = currentView(), ways = CHIPS.map((c, i) => `<button type="button" class="small" data-undo="${i}">Without ${esc(c.title.toLowerCase())} ${esc(c.text)}</button>`).slice(0, 4).join('');
+  $('empty').innerHTML = v?.id === 'notes' ? `<b>No notes yet</b>Open an entry and write what you found out under <b>Note</b> (<kbd>E</kbd>).`
+      : CHIPS.length ? `<b>Nothing matches all these filters</b>Take one away:<div class="ways">${ways}<button type="button" class="link" data-undo="all">Clear all</button></div>`
+        : `<b>Nothing heard yet</b>Entries appear as the tools hear things.`;
+}
+$('empty').addEventListener('click', e => {
+  const u = e.target.closest('[data-undo]'); if (!u) return;
+  if (u.dataset.undo === 'all') F = blank(); else CHIPS[+u.dataset.undo].drop();
+  changed();
+});
+function describe(e, a) {
+  const bits = [];
+  if (e.kind === 'aircraft') bits.push(a.registration, a.type, a.operator);
+  else if (e.kind === 'vessel' && a.ship_type) bits.push(a.ship_type, a.country, a.destination && 'to ' + a.destination);
+  else if (e.kind === 'satellite') bits.push(a.norad && 'NORAD ' + a.norad, a.downlink);
+  else if (e.kind === 'wildlife') bits.push(a.species, a.project && 'project ' + a.project, a.motus_id && 'Motus ' + a.motus_id,
+    a.gaps_ms && a.gaps_ms.map(g => g.toFixed(1)).join('/') + ' ms', a.pulses_per_min && Math.round(a.pulses_per_min) + ' a minute');
+  else if (e.kind === 'drone') bits.push(a.ua_type, a.class_eu && 'EU ' + a.class_eu, a.operator_id && 'operator ' + a.operator_id, a.description);
+  else if (e.kind === 'channel') bits.push(a.mode, [a.log_decodes && 'decodes', a.log_recordings && 'recordings'].filter(Boolean).join(' and ').replace(/^./, c => 'Logs ' + c));
+  else if (a.heard_by === 'receiver') bits.push(a.mode, a.grid, a.comment, a.model);
+  else bits.push(a.modulation);
+  return bits.filter(Boolean).join(' · ');
+}
+const shownName = e => e.notes?.label || e.name || e.key;
+// The Watchlist's form for a new watch on these entries, named after them. A band (saved
+// from the Observatory) is heard while any signal in it is on the air, identified or not:
+// its watch alerts when the band wakes up and when it goes quiet.
+function watchHref(rows) {
+  if (rows.some(e => e.kind === 'band')) {
+    if (rows.length > 1) return '';
+    return '/watch/?' + new URLSearchParams({ new: 'entity=' + rows[0].id, name: shownName(rows[0]).slice(0, 64) });
+  }
+  const names = rows.map(shownName);
+  let name = names.length <= 2 ? names.join(' and ') : `${names[0]}, ${names[1]} and ${names.length - 2} more`;
+  if (name.length > 64) name = name.slice(0, 63) + '…';
+  return '/watch/?' + new URLSearchParams({ new: 'entity=' + rows.map(e => e.id).join(','), name, identified: 1 });
+}
+// The glasses on a row: lit when a watch names the entry, and then they open that watch.
+function watchLink(e, name) {
+  const w = e.watches?.[0];
+  if (w) return `<a class="ibtn on" href="/watch/?w=${w.id}" aria-label="Watched by ${esc(w.name)}: open the watch" title="Watched by “${esc(w.name)}”${e.watches.length > 1 ? ` and ${e.watches.length - 1} more` : ''}: open the watch">${svg(ICON.glasses, 16)}</a>`;
+  return `<a class="ibtn" href="${esc(watchHref([e]))}" aria-label="Watch ${esc(name)}" title="Watch: get an alert when it comes on the air, is identified or goes quiet">${svg(ICON.glasses, 16)}</a>`;
+}
+// The icon for what an action opens (Heard.action's label).
+const ACT_ICON = { Receiver: ICON.play, Map: ICON.map, Passes: ICON.orbit, Detections: ICON.pulse, Readings: ICON.gauge };
+const actButton = (act, name) => act ? `<a class="ibtn" href="${esc(act.href)}" aria-label="${esc(act.title)}: ${esc(name)}" title="${esc(act.title)}">${svg(ACT_ICON[act.label] || ICON.map, 15)}</a>` : '';
+function row(e) {
+  const a = Heard.attrsOf(e), act = Heard.action(e, running), [num, unit] = fmtF(e.freq_hz || 0).split(' ');
+  const name = shownName(e), fav = e.tags.includes(FAVORITE);
+  const chipsH = e.tags.filter(t => t !== FAVORITE).map(t => `<button type="button" class="tg" data-tagf="${esc(t)}" title="Show everything tagged ${esc(TAG_NAME(t))}">${esc(TAG_NAME(t))}</button>`).join('');
+  const sub = [e.notes?.label && (e.name || e.key), describe(e, a)].filter(Boolean).join(' · ');
+  const noteH = e.notes?.note ? `<span class="nt" title="${esc(e.notes.note)}" role="img" aria-label="Has a note">${svg(NOTE_ICON, 12)}</span>` : '';
+  const [bn, bu] = a.bandwidth_hz > 0 ? fmtF(a.bandwidth_hz).split(' ') : [];
+  const id = String(e.id);
+  return `<tr data-id="${id}" aria-selected="false" class="${SEL.has(id) ? 'picked' : ''}">
+    <td class="c hide-s"><input type="checkbox" data-sel="${id}" aria-label="Select ${esc(name)}"${SEL.has(id) ? ' checked' : ''} /></td>
+    <td class="c"><button type="button" class="fav" data-fav="${id}" aria-pressed="${fav}" aria-label="Favorite: ${esc(name)}" title="${fav ? 'A favorite: click to unmark' : 'Mark as a favorite'}">${star(fav)}</button></td>
+    <td><div class="who">${icon(e.kind)}<span><button type="button" data-open="${id}" title="${esc(kindOf(e.kind)[3])}">${esc(name)}</button><small><span class="show-s">${esc(ago(e.last_seen))} · </span>${noteH}${chipsH}${esc(sub)}</small></span></div></td>
+    <td class="r f">${e.freq_hz ? `${esc(num)} <span class="muted">${esc(unit)}</span>` : '–'}</td>
+    <td class="r t hide-s">${bn ? `${esc(bn)} <span class="muted">${esc(bu)}</span>` : '<span class="muted">–</span>'}</td>
+    <td class="a hide-s hide-e hide-l">${esc(APP[appOf(e, a)] || appOf(e, a) || '–')}</td>
+    <td class="r hide-s">${e.heard.toLocaleString()}</td>
+    <td class="t hide-m hide-l hide-e" title="${esc(fullTime(e.first_seen))}">${esc(when(e.first_seen))}</td>
+    <td class="t hide-s" title="${esc(fullTime(e.last_seen))}">${esc(ago(e.last_seen))}</td>
+    <td class="hide-s hide-e muted">${esc(TOOL_NAME[e.source] || e.source)}</td>
+    <td class="acts">${actButton(act, name)}${watchLink(e, name)}</td></tr>`;
+}
+$('rows').addEventListener('click', e => {
+  const tg = e.target.closest('[data-tagf]');
+  if (tg) { setValue('tag', tg.dataset.tagf, 'in'); changed(); return; }
+  if (e.target.closest('a, td.c')) {
+    const fav = e.target.closest('[data-fav]');
+    if (fav) toggleTag([fav.dataset.fav], FAVORITE);
+    return;
+  }
+  const tr = e.target.closest('tr[data-id]');
+  if (tr) openEntry(tr.dataset.id);
+});
+$('rows').addEventListener('change', e => {
+  const box = e.target.closest('[data-sel]'); if (!box) return;
+  pick(box.dataset.sel, box.checked);
+  box.closest('tr').classList.toggle('picked', box.checked);
+  renderBulk();
+});
+$('more').onclick = () => load(true);
+
+// Sorting: a heading sorts by its column; again reverses it.
+const SORT_HEAD = [...document.querySelectorAll('thead th[data-sort]')];
+for (const th of SORT_HEAD) th.innerHTML = `<button type="button">${th.innerHTML}<span class="arr" aria-hidden="true"></span></button>`;
+function renderSort() {
+  const dir = SORT.dir || SORT_DIR[SORT.sort];
+  for (const th of SORT_HEAD) {
+    const on = th.dataset.sort === SORT.sort;
+    if (on) th.setAttribute('aria-sort', dir === 'asc' ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
+    th.querySelector('.arr').textContent = on ? (dir === 'asc' ? '↑' : '↓') : '';
+    th.querySelector('button').title = on ? 'Reverse the order' : `Sort by ${th.textContent.toLowerCase()}`;
+  }
+}
+document.querySelector('thead').addEventListener('click', e => {
+  const th = e.target.closest('th[data-sort]'); if (!th) return;
+  const key = th.dataset.sort, dir = SORT.dir || SORT_DIR[SORT.sort];
+  if (key === SORT.sort) SORT.dir = dir === 'asc' ? 'desc' : 'asc';
+  else { SORT.sort = key; SORT.dir = ''; }
+  if (SORT.dir === SORT_DIR[SORT.sort]) SORT.dir = '';
+  renderSort(); writeUrl(); updateExport(); load();
+});
+
+// ---------------------------------------------------------------- changing entries: tags and notes
+function pick(id, on) { if (on) SEL.add(String(id)); else SEL.delete(String(id)); }
+const picked = () => ROWS.filter(e => SEL.has(String(e.id)));
+const byId = id => ROWS.find(e => String(e.id) === String(id)) || (OPEN && String(OPEN.id) === String(id) ? OPEN : null);
+function renderBulk() {
+  const rows = picked(), n = rows.length;
+  $('bulk').hidden = !n;
+  $('all').checked = n > 0 && n === ROWS.length;
+  $('all').indeterminate = n > 0 && n < ROWS.length;
+  if (!n) return;
+  $('bulk-n').textContent = n.toLocaleString();
+  const all = t => rows.every(e => e.tags.includes(t));
+  $('bulk-fav').innerHTML = `${star(all(FAVORITE), 14)} ${all(FAVORITE) ? 'Unmark favorite' : 'Favorite'}`;
+}
+$('all').onchange = () => { for (const e of ROWS) pick(e.id, $('all').checked); render(); };
+$('bulk-none').onclick = () => { SEL.clear(); render(); };
+$('bulk-fav').onclick = () => toggleTag([...SEL], FAVORITE);
+$('bulk-tag').onclick = () => TagPicker.open($('bulk-tag'), [...SEL]);
+$('bulk-remove').onclick = () => removeEntries(picked());
+$('bulk-watch').onclick = () => { const href = watchHref(picked()); if (href) location.href = href; else note('A band is watched on its own, with the glasses on its row.'); };
+
+// toggleTag adds a tag to the entries, or takes it off when they all have it.
+function toggleTag(ids, tag) {
+  const rows = ids.map(byId).filter(Boolean);
+  const on = rows.length > 0 && rows.every(e => e.tags.includes(tag));
+  return setTags(ids, on ? [] : [tag], on ? [tag] : []);
+}
+const RECENT_KEY = 'diphy.logbook.recent-tags';
+const recent = () => { try { return JSON.parse(store.get(RECENT_KEY) || '[]'); } catch { return []; } };
+async function setTags(ids, add, remove, { quiet = false } = {}) {
+  let j;
+  try { j = await postJSON('/api/labs/entities/tags', { ids: ids.map(Number), add, remove }); } catch (err) { note(`Could not change the tags: ${err.message}`); return false; }
+  const mine = add.filter(t => t !== FAVORITE).map(t => t.toLowerCase().trim().replace(/\s+/g, ' '));
+  if (mine.length) store.set(RECENT_KEY, JSON.stringify([...new Set([...mine, ...recent()])].slice(0, 8)));
+  const what = [...add.map(t => `tagged ${TAG_NAME(t)}`), ...remove.map(t => `${TAG_NAME(t)} removed`)].join(', ');
+  applied(ids, e => { e.tags = j.tags?.[e.id] || []; }, what, { quiet });
+  // Learnt something about the open entry: offer it to its neighbours on the frequency.
+  if (ids.length === 1 && OPEN && String(ids[0]) === String(OPEN.id) && mine.length) offerSpread('tag', mine[0]);
+  return true;
+}
+async function setNotes(ids, change) {
+  let j;
+  try { j = await postJSON('/api/labs/entities/notes', { ids: ids.map(Number), ...change }); } catch (err) { note(`Could not save the note: ${err.message}`); return false; }
+  // Writing about an entry keeps it open even when that takes it out of the view.
+  const label0 = OPEN?.notes?.label || '';
+  applied(ids, e => { e.notes = j.notes?.[e.id] || null; }, 'saved', { stay: true });
+  if (ids.length === 1 && OPEN && String(ids[0]) === String(OPEN.id) && change.label && change.label !== label0) offerSpread('label', change.label);
+  return true;
+}
+// applied updates the entries a change was made to: in the list (those the filters no
+// longer show leave it) and in the open entry, which moves on to the next one when it
+// left the list (unless it should stay), or when asked to (advance).
+function applied(ids, update, what, { advance = false, stay = false, quiet = false } = {}) {
+  const openId = OPEN && String(OPEN.id), at = ROWS.findIndex(e => String(e.id) === openId);
+  let gone = 0;
+  for (const id of ids.map(String)) {
+    const e = ROWS.find(x => String(x.id) === id);
+    if (e) update(e);
+    if (OPEN && openId === id) { update(OPEN); }
+    if (e && !stillShown(e)) { ROWS = ROWS.filter(x => x !== e); SEL.delete(id); TOTAL--; gone++; }
+  }
+  const n = ids.length;
+  if (!quiet) note(`${n === 1 ? '1 entry' : `${n.toLocaleString()} entries`} ${what}${gone ? `; ${gone === n ? (n === 1 ? 'it leaves' : 'they leave') : `${gone} leave`} this view` : ''}.`);
+  render();
+  loadFacets(); loadStat(); countViews();
+  if (OPEN && ids.map(String).includes(openId)) {
+    const left = at >= 0 && !ROWS.some(e => String(e.id) === openId);
+    if (left) OPEN_AT = at;
+    if (advance || (left && !stay)) step(left ? at : at + 1, true);
+    else { renderNotes(); renderEntryTags(); loadHistory(); }
+  }
+}
+let noteTimer = null;
+function note(text) { $('note').textContent = text; clearTimeout(noteTimer); noteTimer = setTimeout(() => { $('note').textContent = ''; }, 7000); }
+
+// ---------------------------------------------------------------- the tag picker
+// One place to tag: suggestions from what the neighbours are tagged, recent tags, and all
+// the team's tags with how often each is used. Ticks show what the entries already have
+// (a dash: only some of them). Typing a new word offers to create it.
+const TagPicker = (() => {
+  let ids = [], anchor = null, items = [], sel = 0;
+  const pop = $('tagpop'), input = $('tp-in'), list = $('tp-list');
+  function stateFor(t) {
+    const rows = ids.map(byId).filter(Boolean), n = rows.filter(e => e.tags.includes(t)).length;
+    return !n ? 'none' : n === rows.length ? 'all' : 'some';
+  }
+  function build() {
+    const t = input.value.trim().toLowerCase().replace(/\s+/g, ' '), all = (FACETS?.all_tags || []).filter(x => x.value !== FAVORITE);
+    const seen = new Set(), add = (grp, tag, extra) => { if (seen.has(tag) || (t && !tag.includes(t))) return; seen.add(tag); items.push({ grp, tag, ...extra }); };
+    items = [];
+    const sug = ids.length === 1 && OPEN && String(OPEN.id) === String(ids[0]) ? SUGGEST?.tags || [] : [];
+    for (const s of sug) add('Suggested', s.tag, { why: s.near ? `${s.near} on this frequency` : `${s.same} named like it` });
+    for (const r of recent()) add('Recent', r, {});
+    for (const x of all) add('All tags', x.value, { c: x.n });
+    if (t && !seen.has(t) && t.length <= 32) items.unshift({ grp: 'New', tag: t, create: true });
+    for (const i of items) i.on = i.create ? 'none' : stateFor(i.tag);
+    sel = Math.min(sel, Math.max(0, items.length - 1));
+  }
+  function render() {
+    build();
+    let grp = '';
+    list.innerHTML = items.map((it, i) => `${it.grp !== grp ? `<li class="grp" role="presentation">${esc((grp = it.grp))}</li>` : ''}<li role="option" id="tp-${i}" data-i="${i}" data-on="${it.on}" aria-selected="${i === sel}" aria-checked="${it.on === 'all' ? 'true' : it.on === 'some' ? 'mixed' : 'false'}">
+      ${it.create ? '<span class="plus" aria-hidden="true">+</span>' : '<span class="box" aria-hidden="true"></span>'}<span class="nm">${it.create ? `Create “${esc(it.tag)}”` : esc(it.tag)}</span>
+      ${it.why ? `<span class="why">${esc(it.why)}</span>` : it.c != null ? `<span class="c">${it.c.toLocaleString()}</span>` : ''}</li>`).join('')
+      || '<li class="grp" role="presentation" style="text-transform:none;letter-spacing:0;font-weight:400">Type a word to create the first tag.</li>';
+    input.setAttribute('aria-activedescendant', items.length ? 'tp-' + sel : '');
+    $('tp-' + sel)?.scrollIntoView({ block: 'nearest' });
+  }
+  async function toggle(i) {
+    const it = items[i]; if (!it) return;
+    const on = it.on === 'all';
+    input.value = '';
+    await setTags(ids, on ? [] : [it.tag], on ? [it.tag] : []);
+    if (!pop.hidden) { render(); input.focus(); }
+  }
+  function open(a, forIds) {
+    ids = forIds.map(String); anchor = a; sel = 0; input.value = '';
+    pop.hidden = false; render(); place(pop, a, 300);
+    input.focus();
+  }
+  function close(refocus = true) { if (pop.hidden) return; pop.hidden = true; if (refocus && anchor?.isConnected) anchor.focus(); }
+  input.addEventListener('input', () => { sel = 0; render(); });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); sel = (sel + 1) % Math.max(1, items.length); render(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = (sel - 1 + items.length) % Math.max(1, items.length); render(); }
+    else if (e.key === 'Enter') { e.preventDefault(); toggle(sel); }
+    else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); close(); }
+  });
+  list.addEventListener('mousedown', e => { const li = e.target.closest('li[role="option"]'); if (li) { e.preventDefault(); toggle(+li.dataset.i); } });
+  document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && e.target !== anchor && !anchor?.contains(e.target)) close(false); });
+  return { open, close, refresh: () => { if (!pop.hidden) render(); } };
+})();
+
+// ---------------------------------------------------------------- one entry
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+let lastFocus = null, OPEN = null, OPEN_AT = 0, SUGGEST = null; // where the open entry was in the list, for when it has left it
+const openIndex = () => (OPEN ? ROWS.findIndex(e => String(e.id) === String(OPEN.id)) : -1);
+// step opens the entry at position i of the list (loading more when it is past the end).
+async function step(i, keepFocus) {
+  if (i >= ROWS.length && ROWS.length < TOTAL) await load(true);
+  if (!ROWS.length) { closeEntry(); note('That was the last one in this view.'); return; }
+  if (i >= ROWS.length) { note('That was the last one in this view.'); i = ROWS.length - 1; }
+  const e = ROWS[Math.max(0, i)];
+  if (OPEN && String(e.id) === String(OPEN.id)) { renderNav(); return; }
+  await openEntry(e.id, { keepFocus });
+  $('rows').querySelector(`tr[data-id="${e.id}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+async function move(d) {
+  if (!(await saveEdits())) return;
+  const i = openIndex();
+  // An entry that left the list is between its old neighbours: the next one has taken its place.
+  step(i < 0 ? Math.max(0, d > 0 ? OPEN_AT : OPEN_AT - 1) : i + d, true);
+}
+async function openEntry(id, { keepFocus = false } = {}) {
+  if (OPEN && String(OPEN.id) !== String(id) && !(await saveEdits())) return;
+  state.id = String(id); writeUrl(); markSelected();
+  if ($('entry').hidden) lastFocus = document.activeElement;
+  $('entry').hidden = false; $('main').classList.add('split');
+  if (!OPEN || String(OPEN.id) !== String(id)) $('entry').innerHTML = '<p class="muted">Loading…</p>';
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  let d, evs;
+  try {
+    [d, evs] = await Promise.all([getJSON(`/api/labs/entities/${id}?tz=${encodeURIComponent(tz)}`), getJSON(`/api/labs/events?entity=${id}&limit=100`)]);
+  } catch (err) { $('entry').innerHTML = `<p class="muted">Could not load this entry: ${esc(err.message)}</p>`; return; }
+  if (state.id !== String(id)) return;
+  const e = d.entity, a = Heard.attrsOf(e), act = Heard.action(e, running);
+  e.tags = d.tags || []; e.notes = d.notes || null; e.history = d.history || []; e.watches = d.watches || [];
+  e.heard = d.heard; OPEN = e; SUGGEST = null;
+  if (openIndex() >= 0) OPEN_AT = openIndex();
+  const max = Math.max(1, ...d.hours.flat());
+  const facts = [
+    ['Tool’s name', e.name || e.key],
+    ['Frequency', e.freq_hz ? fmtF(e.freq_hz) : ''],
+    ['Bandwidth', a.bandwidth_hz > 0 ? fmtF(a.bandwidth_hz) : ''],
+    ['What', describe(e, a)],
+    ['Application', APP[appOf(e, a)] || appOf(e, a)],
+    ['Band', a.band],
+    ['First heard', fullTime(e.first_seen)],
+    ['Last heard', `${fullTime(e.last_seen)} (${ago(e.last_seen)})`],
+    ['In the record', `${d.heard.toLocaleString()} ${d.heard === 1 ? 'time' : 'times'}`],
+    ['Recorded by', TOOL_NAME[e.source] || e.source],
+    ['Callsign', e.kind === 'aircraft' || e.kind === 'vessel' ? a.callsign : ''],
+    ['Grid', a.grid], ['MMSI', a.mmsi], ['IMO', a.imo], ['Flag', a.country], ['Ship type', a.ship_type],
+    ['Destination', a.destination], ['Address', a.address],
+    ['Passband', e.kind === 'channel' && a.hi_hz > a.lo_hz ? `${fmtF(a.lo_hz)} – ${fmtF(a.hi_hz)}` : ''],
+    ['Range', e.kind === 'band' && a.hi_hz > a.lo_hz ? `${fmtF(a.lo_hz)} – ${fmtF(a.hi_hz)}` : ''],
+    ['Logs', e.kind === 'channel' ? [a.log_decodes && 'what the decoder reads', a.log_recordings && 'recordings'].filter(Boolean).join(', ') || 'nothing (saved only)' : ''],
+    ['Position', a.lat != null && a.lon != null ? `${(+a.lat).toFixed(4)}, ${(+a.lon).toFixed(4)}` : ''],
+  ].filter(([, v]) => v);
+  $('entry').innerHTML = `<div class="e-nav" id="e-nav"></div>
+    <div class="e-top"><h2 id="e-name"></h2><div class="kind">${esc(kindOf(e.kind)[3])}${e.freq_hz ? ` · ${esc(fmtF(e.freq_hz))}` : ''}${a.bandwidth_hz > 0 ? `, ${esc(fmtF(a.bandwidth_hz))} wide` : ''}</div></div>
+    <div class="e-act">${act ? (t => `<a class="ibtn" href="${esc(act.href)}" aria-label="${esc(t)}" title="${esc(t)}">${svg(ACT_ICON[act.label] || ICON.map, 16)}</a>`)(
+        { Receiver: 'Open in the Receiver', Map: 'Open the map' }[act.label] || act.title) : ''}
+      ${e.watches.map(w => `<a class="ibtn on" href="/watch/?w=${w.id}" aria-label="Watched by ${esc(w.name)}: open the watch" title="Watched by “${esc(w.name)}”: open the watch">${svg(ICON.glasses, 16)}</a>`).join('') ||
+        (watchHref([e]) ? `<a class="ibtn" href="${esc(watchHref([e]))}" aria-label="Watch it" title="Watch it: get an alert when it comes on the air, is identified or goes quiet">${svg(ICON.glasses, 16)}</a>` : '')}
+      <button type="button" class="ibtn rm" id="e-remove" aria-label="Remove from the Logbook" title="Remove it from the Logbook">${svg(ICON.trash, 16)}</button></div>
+    ${e.kind === 'channel' ? channelCard(e, a) : e.kind === 'band' ? bandCard(e, a) : ''}
+    <h3 id="e-tags-h">Tags</h3>
+    <div class="e-tags" id="e-tags" role="group" aria-labelledby="e-tags-h"></div>
+    <div class="ideas" id="tag-ideas"></div>
+    <h3>Facts</h3>
+    <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    <div id="near"></div>
+    <h3>When it is heard <span class="note">${esc(d.tz.replace(/_/g, ' '))} time</span></h3>
+    <div class="heat" role="img" aria-label="${esc(heatLabel(d.hours))}">
+      ${d.hours.map((hrs, i) => `<span>${DAYS[i]}</span>` + hrs.map((n, h) => `<i title="${DAYS[i]} ${String(h).padStart(2, '0')}:00 · ${n} ${n === 1 ? 'time' : 'times'}"
+        style="${n ? `background:rgb(${Diphy.colormap()[Math.round(70 + 185 * n / max)].join(',')})` : ''}"></i>`).join('')).join('')}
+      <span></span>${[0, 6, 12, 18].map(h => `<span class="hx">${String(h).padStart(2, '0')}:00</span>`).join('')}
+    </div>
+    <h3>History</h3>
+    <ol class="evs" id="e-hist"></ol>
+    <h3>What happened <span class="note">${evs.events.length >= 100 ? 'latest 100' : ''}</span></h3>
+    <ol class="evs">${evs.events.map(v => `<li><time datetime="${esc(v.time)}" title="${esc(fullTime(v.time))}">${esc(when(v.time))}</time>
+      <span class="s">${esc(v.summary || v.kind)}</span>${recording(v)}</li>`).join('') || '<li class="muted">No events kept for it.</li>'}</ol>
+    <section class="card" aria-labelledby="rv-h">
+      <h3 id="rv-h">Notes</h3>
+      <form id="rv-form">
+        <label for="rv-label">Identified as</label>
+        <input id="rv-label" maxlength="128" autocomplete="off" placeholder="What it is: a station, service or device" />
+        <div class="ideas" id="rv-ideas"></div>
+        <label for="rv-note">Note</label>
+        <textarea id="rv-note" maxlength="4000" rows="3" placeholder="What you found out, how you know, what to watch for"></textarea>
+        <div class="row"><button type="submit" class="primary" id="rv-save" title="Save (Ctrl+Enter)">Save</button><span class="saved" id="rv-saved"></span></div>
+      </form>
+      <div class="spread" id="spread" hidden role="status"></div>
+      <div class="keys" aria-hidden="true"><span><kbd>J</kbd><kbd>K</kbd> next, previous</span><span><kbd>L</kbd> identify</span><span><kbd>E</kbd> note</span><span><kbd>T</kbd> tags</span><span><kbd>F</kbd> favorite</span></div>
+    </section>`;
+  renderNav(); renderNotes(true); renderEntryTags(); renderHistory(); loadNear(e, a); loadSuggest(e.id);
+  if (keepFocus) { if (!document.activeElement || document.activeElement === document.body) $('e-next')?.focus({ preventScroll: true }); }
+  else if (narrow()) $('e-close').focus();
+}
+// A channel saved from the Receiver: its name, passband and what it logs can be changed here (the Receiver
+// saves them, so it must be running), and it can be removed from the Logbook.
+const MHZ = hz => (hz / 1e6).toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+function channelCard(e, a) {
+  const on = running('receiver');
+  return `<section class="card" aria-labelledby="ch-h"><h3 id="ch-h">Channel</h3>
+    <form id="ch-form">
+      <label for="ch-name">Name</label><input id="ch-name" maxlength="128" autocomplete="off" value="${esc(e.name)}" />
+      <div class="pair">
+        <div><label for="ch-lo">Passband from (MHz)</label><input id="ch-lo" inputmode="decimal" autocomplete="off" value="${esc(MHZ(a.lo_hz || e.freq_hz))}" /></div>
+        <div><label for="ch-hi">to (MHz)</label><input id="ch-hi" inputmode="decimal" autocomplete="off" value="${esc(MHZ(a.hi_hz || e.freq_hz))}" /></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="ch-dec" ${a.log_decodes ? 'checked' : ''} /> Log what the decoder reads</label>
+      <label class="chk"><input type="checkbox" id="ch-rec" ${a.log_recordings ? 'checked' : ''} /> Keep recordings</label>
+      <div class="row"><button type="submit" class="primary" id="ch-save" ${on ? '' : 'disabled'}>Save</button><span class="saved" id="ch-saved"></span></div>
+      ${on ? '' : '<p class="hint">The Receiver is not running: it saves changes to channels. Removing works without it.</p>'}
+    </form></section>`;
+}
+async function saveChannel() {
+  const e = OPEN, a = Heard.attrsOf(e);
+  const lo = parseFloat($('ch-lo').value) * 1e6, hi = parseFloat($('ch-hi').value) * 1e6;
+  if (!(hi > lo)) { $('ch-saved').textContent = 'The passband must end above where it starts.'; return; }
+  $('ch-save').disabled = true;
+  try {
+    await postJSON('/tools/receiver/api/channels', { freq_hz: e.freq_hz, lo_hz: lo, hi_hz: hi, mode: a.receiver_mode || 'nfm', decoder: a.receiver_dec || '',
+      name: $('ch-name').value.trim(), log_decodes: $('ch-dec').checked, log_recordings: $('ch-rec').checked });
+    $('ch-saved').textContent = 'Saved.';
+    // The Receiver sends the change to the record: show the entry as it is there once it has arrived.
+    setTimeout(() => { if (OPEN && OPEN.id === e.id) { openEntry(e.id, { keepFocus: true }); load(); } }, 1500);
+  } catch (err) { $('ch-saved').textContent = `Could not save: ${err.message}`; $('ch-save').disabled = false; }
+}
+// A band saved from the Observatory: its range, and what it is for. Removing it leaves what was logged in it.
+function bandCard(e, a) {
+  const list = `/logbook/?${new URLSearchParams({ f: `${Math.round(a.lo_hz)}-${Math.round(a.hi_hz)}` })}`;
+  return `<section class="card" aria-labelledby="bd-h"><h3 id="bd-h">Band</h3>
+    <p class="hint">Saved from the Observatory, which hears it whenever a signal in it is on the air, identified or not. Watching it alerts on each signal that comes on the air in it, and when the band goes quiet. <a href="${esc(list)}">What the Logbook has in it</a>.</p></section>`;
+}
+// Removing entries: their tags, notes and history go, what was logged stays on the timeline.
+// A logged Observatory signal stops being logged first, or it would come straight back; a
+// tool that hears anything else again adds it back as a new entry.
+const fromObservatory = e => e.kind === 'rf.signal' && e.source === 'observatory';
+async function removeEntries(rows) {
+  if (!rows.length) return;
+  const one = rows.length === 1 ? rows[0] : null;
+  const back = rows.some(e => e.kind !== 'channel' && e.kind !== 'band' && !fromObservatory(e));
+  const msg = (one ? `Remove “${shownName(one)}”${one.freq_hz ? ` (${fmtF(one.freq_hz)})` : ''} from the Logbook?` : `Remove ${rows.length} entries from the Logbook?`) +
+    '\n\nWhat was logged stays on the timeline. Tags and notes go.' +
+    (rows.some(e => e.kind === 'channel') ? ' The Receiver stops logging on a removed channel.' : '') +
+    (rows.some(fromObservatory) ? ' The Observatory stops logging a removed signal.' : '') +
+    (back ? `\n\nA tool that hears ${one ? 'it' : 'one of them'} again adds it back. To only hide ${one ? 'it' : 'them'}, mark ${one ? 'it' : 'them'} Noise instead.` : '');
+  if (!confirm(msg)) return;
+  let failed = 0;
+  for (const e of rows) {
+    const sig = fromObservatory(e) && Heard.attrsOf(e).signal_id;
+    if (sig) await send('PATCH', `/tools/observatory/api/signals/${sig}`, { logged: false }).catch(() => {});
+    try { await send('DELETE', `/api/labs/entities/${e.id}`); } catch { failed++; continue; }
+    const i = ROWS.findIndex(x => String(x.id) === String(e.id));
+    if (i >= 0) { ROWS.splice(i, 1); TOTAL--; }
+    SEL.delete(String(e.id));
+    if (OPEN && String(OPEN.id) === String(e.id)) { OPEN = null; await closeEntry(); }   // nothing left to save
+  }
+  if (rows.some(e => e.kind === 'channel') && running('receiver')) send('POST', '/tools/receiver/api/channels/refresh').catch(() => {}); // it stops logging there now
+  render(); loadFacets(); loadStat(); countViews();
+  const done = rows.length - failed;
+  note(failed ? `Removed ${done}, could not remove ${failed}.` : one ? `“${shownName(one)}” removed.` : `${done} entries removed.`);
+}
+$('entry').addEventListener('submit', e => { if (e.target.id === 'ch-form') { e.preventDefault(); saveChannel(); } });
+$('entry').addEventListener('click', e => { if (e.target.closest('#e-remove') && OPEN) removeEntries([OPEN]); });
+// Exporting the IQ of the signals shown: counted first, so an export with nothing in it says so.
+$('export-iq').addEventListener('click', async ev => {
+  ev.preventDefault();
+  const href = $('export-iq').href;
+  try {
+    const c = await getJSON(href + (href.includes('?') ? '&' : '?') + 'count=1');
+    if (!c.recordings) { note('None of the signals shown has an IQ recording yet. Record one in the Observatory: Identify on a signal keeps its IQ.'); return; }
+    note(`Downloading ${c.recordings} IQ ${c.recordings === 1 ? 'recording' : 'recordings'}, ${(c.bytes / 1048576).toFixed(c.bytes < 10485760 ? 1 : 0)} MB.`);
+    location.href = href;
+  } catch { note('Could not export the IQ: the Observatory keeps it, and it does not answer.'); }
+});
+
+// A recording kept on an entry: the Receiver's audio on a channel, played from the Receiver, or
+// the Observatory's IQ of a signal, as SigMF. The tool keeps the file (while there is room).
+function recording(v) {
+  if (v.kind === 'signal.recording') return iqRecording(v);
+  if (v.kind !== 'channel.recording') return '';
+  let d = {}; try { d = typeof v.data === 'string' ? JSON.parse(v.data) : v.data || {}; } catch { /* none */ }
+  if (!/^\/tools\/receiver\/api\/recordings\/[\w.-]+$/.test(d.url || '')) return '';
+  return `<span class="rec"><audio controls preload="none" src="${esc(d.url)}" aria-label="Recording of ${esc(when(v.time))}"></audio>
+    <a href="${esc(d.url)}" download="${esc('receiver-' + (d.file || 'recording.wav'))}">Download</a></span>`;
+}
+function iqRecording(v) {
+  let d = {}; try { d = typeof v.data === 'string' ? JSON.parse(v.data) : v.data || {}; } catch { /* none */ }
+  if (!/^\/tools\/observatory\/api\/recordings\/[\w.-]+\.sigmf$/.test(d.url || '')) return '';
+  return `<span class="rec"><a href="${esc(d.url)}" download="${esc(d.file || 'recording.sigmf')}"
+    title="SigMF archive: the samples (${esc(d.datatype || '8 bit IQ')}) and what is known of the signal">Download SigMF</a></span>`;
+}
+// Where the open entry is in the list, with previous and next.
+function renderNav() {
+  const nav = $('e-nav'); if (!nav) return;
+  const i = openIndex(), end = ROWS.length >= TOTAL;
+  const noPrev = i < 0 ? OPEN_AT <= 0 || !ROWS.length : i === 0, noNext = i < 0 ? OPEN_AT >= ROWS.length && end : i >= ROWS.length - 1 && end;
+  nav.innerHTML = `<button type="button" id="e-prev" aria-label="Previous entry (K)" ${noPrev ? 'disabled' : ''}>‹</button>
+    <button type="button" id="e-next" aria-label="Next entry (J)" ${noNext ? 'disabled' : ''}>›</button>
+    <span>${i >= 0 ? `${(i + 1).toLocaleString()} of ${TOTAL.toLocaleString()}` : 'Not in this view'}</span><span class="sp"></span>
+    <button type="button" id="e-close" aria-label="Close (Esc)">Close</button>`;
+  $('e-prev').onclick = () => move(-1);
+  $('e-next').onclick = () => move(1);
+  $('e-close').onclick = closeEntry;
+}
+// The notes card: what it was identified as and the note, and when they were saved.
+function renderNotes(fill) {
+  if (!OPEN || !$('rv-form')) return;
+  const rv = OPEN.notes || {};
+  $('e-name').textContent = rv.label || OPEN.name || OPEN.key;
+  if (fill) { $('rv-label').value = rv.label || ''; $('rv-note').value = rv.note || ''; }
+  dirty(); renderIdeas();
+}
+const edits = () => (OPEN && $('rv-label') ? { label: $('rv-label').value.trim().replace(/\s+/g, ' '), note: $('rv-note').value.trim() } : null);
+function dirty() {
+  const x = edits(); if (!x) return false;
+  const rv = OPEN.notes || {}, d = x.label !== (rv.label || '') || x.note !== (rv.note || '');
+  $('rv-save').disabled = !d;
+  $('rv-saved').textContent = d ? 'Not saved yet' : rv.updated_at ? `Saved ${ago(rv.updated_at)}` : '';
+  return d;
+}
+// saveEdits keeps typed identification and notes when moving on; false when saving failed.
+async function saveEdits() {
+  if (!OPEN || !$('rv-label') || !dirty()) return true;
+  return setNotes([OPEN.id], edits());
+}
+$('entry').addEventListener('input', e => { if (e.target.closest('#rv-form')) dirty(); });
+$('entry').addEventListener('submit', e => { if (e.target.id === 'rv-form') { e.preventDefault(); saveEdits(); } });
+$('entry').addEventListener('keydown', e => {
+  // Ctrl/⌘+Enter in the card saves. Esc in a field: leave it.
+  if (e.target.closest('#rv-form') && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveEdits(); }
+  else if (e.key === 'Escape' && e.target.closest('input, textarea')) { e.stopPropagation(); e.target.blur(); }
+});
+$('entry').addEventListener('click', e => {
+  const n = e.target.closest('[data-near]');
+  if (n) { openEntry(n.dataset.near); return; }
+  const idea = e.target.closest('[data-idea]');
+  if (idea && OPEN) {
+    const [kind, v] = [idea.dataset.idea, idea.dataset.v];
+    if (kind === 'label') { $('rv-label').value = v; dirty(); renderIdeas(); $('rv-label').focus(); }
+    if (kind === 'tag') setTags([OPEN.id], [v], []);
+    return;
+  }
+  const sp = e.target.closest('[data-spread]');
+  if (sp && OPEN) { spread(sp.dataset.spread); return; }
+  const tg = e.target.closest('#e-tags [data-k]'); if (!tg || !OPEN) return;
+  const [op, tag] = [tg.dataset.k.slice(0, 1), tg.dataset.k.slice(2)];
+  if (op === 't') toggleTag([OPEN.id], tag);
+  if (op === 'r') setTags([OPEN.id], [], [tag]);
+  if (op === 'f') { setValue('tag', tag, 'in'); changed(); }
+  if (op === 'p') TagPicker.open(tg, [OPEN.id]);
+});
+// The open entry's tags: Favorite as a toggle, its own tags as chips (click to filter by one), and the picker.
+function renderEntryTags() {
+  const box = $('e-tags'); if (!box || !OPEN) return;
+  const t = OPEN.tags, focusK = document.activeElement?.closest?.('#e-tags') ? document.activeElement.dataset.k : null;
+  box.innerHTML = `<button type="button" data-k="t:${FAVORITE}" aria-pressed="${t.includes(FAVORITE)}">${star(t.includes(FAVORITE), 14)} Favorite</button>
+    ${t.filter(x => x !== FAVORITE).map(x => `<span class="chip"><button type="button" class="t" data-k="f:${esc(x)}" title="Show everything tagged ${esc(x)}"><span>${esc(x)}</span></button><button type="button" class="x" data-k="r:${esc(x)}" aria-label="Remove the tag ${esc(x)}" title="Remove">${svg('<path d="M7 7l10 10M17 7L7 17"/>', 11)}</button></span>`).join('')}
+    <button type="button" data-k="p:" id="e-tag-btn" aria-haspopup="listbox" title="Add or remove tags (T)">+ Tag</button>`;
+  if (focusK) box.querySelector(`[data-k="${CSS.escape(focusK)}"]`)?.focus();
+  renderIdeas();
+}
+// Ideas from the neighbours: what they were identified as, and how they were tagged.
+async function loadSuggest(id) {
+  try { const s = await getJSON(`/api/labs/entities/${id}/suggest`); if (OPEN && String(OPEN.id) === String(id)) { SUGGEST = s; renderIdeas(); TagPicker.refresh(); } } catch { /* no ideas */ }
+}
+function renderIdeas() {
+  if (!OPEN || !$('rv-ideas')) return;
+  const s = SUGGEST, cur = $('rv-label').value.trim().toLowerCase();
+  const labels = (s?.labels || []).filter(l => l.label.toLowerCase() !== cur);
+  $('rv-ideas').innerHTML = labels.length ? `On this frequency:${labels.map(l => `<button type="button" class="idea" data-idea="label" data-v="${esc(l.label)}" title="Use this identification">${esc(l.label)}<span class="why">${l.n}×</span></button>`).join('')}` : '';
+  const tags = (s?.tags || []).filter(x => !OPEN.tags.includes(x.tag)).slice(0, 4);
+  $('tag-ideas').innerHTML = tags.length ? `Suggested:${tags.map(x => `<button type="button" class="idea" data-idea="tag" data-v="${esc(x.tag)}" title="Add this tag">+ ${esc(x.tag)}<span class="why">${x.near ? `${x.near} on this frequency` : `${x.same} named like it`}</span></button>`).join('')}` : '';
+}
+// After a tag or identification on the open entry, offer the same to the others on its frequency.
+let SPREAD = null;
+function offerSpread(kind, value) {
+  const s = SUGGEST; if (!s?.near?.length || !$('spread')) return;
+  const n = s.near.length, f = OPEN.freq_hz ? fmtF(OPEN.freq_hz) : 'this frequency';
+  SPREAD = { kind, value, ids: s.near, lo: s.lo, hi: s.hi };
+  $('spread').hidden = false;
+  $('spread').innerHTML = kind === 'tag'
+    ? `${n} ${n === 1 ? 'other entry is' : 'other entries are'} on ${esc(f)}. Tag ${n === 1 ? 'it' : 'them'} “${esc(value)}” too?<div class="row"><button type="button" class="small primary" data-spread="go">Tag ${n}</button><button type="button" class="small" data-spread="show">Show them</button><button type="button" class="link" data-spread="no">Not now</button></div>`
+    : `${n} ${n === 1 ? 'other entry is' : 'other entries are'} on ${esc(f)}. Identify the ones nobody has identified as “${esc(value)}” too?<div class="row"><button type="button" class="small primary" data-spread="go">Identify them</button><button type="button" class="small" data-spread="show">Show them</button><button type="button" class="link" data-spread="no">Not now</button></div>`;
+}
+async function spread(what) {
+  const s = SPREAD; if (!s) return;
+  if (what === 'no') { $('spread').hidden = true; return; }
+  if (what === 'show') { F = { ...blank(), kind: [OPEN.kind], freq: [s.lo, s.hi] }; $('spread').hidden = true; changed(); return; }
+  $('spread').hidden = true;
+  if (s.kind === 'tag') await setTags(s.ids, [s.value], [], { quiet: true });
+  else await postJSON('/api/labs/entities/notes', { ids: s.ids, label: s.value, fill: true }).then(() => load()).catch(err => note(`Could not save: ${err.message}`));
+  note(s.kind === 'tag' ? `Tagged ${s.ids.length} more “${s.value}”.` : `Identified the others on this frequency that nobody had as “${s.value}”.`);
+  loadSuggest(OPEN.id);
+}
+function renderHistory() {
+  if (!$('e-hist') || !OPEN) return;
+  $('e-hist').innerHTML = OPEN.history.map(h => `<li><time datetime="${esc(h.time)}" title="${esc(fullTime(h.time))}">${esc(when(h.time))}</time>
+    <span class="s">${esc(h.what)}</span></li>`).join('') || '<li class="muted">Nobody has written about it or tagged it yet.</li>';
+}
+async function loadHistory() {
+  const id = OPEN?.id; if (!id) return;
+  try { const d = await getJSON(`/api/labs/entities/${id}`); if (OPEN && OPEN.id === id) { OPEN.history = d.history || []; renderHistory(); } } catch { /* stays as it was */ }
+}
+// Neighbours: other entries on the same frequency (within its width), to spot duplicates, harmonics and the rest of a system.
+async function loadNear(e, a) {
+  if (!e.freq_hz) return;
+  const half = Math.max(12.5e3, (a.bandwidth_hz || 0) / 2 + 12.5e3), id = e.id;
+  let j;
+  try { j = await getJSON(`/api/labs/entities?lo=${Math.round(e.freq_hz - half)}&hi=${Math.round(e.freq_hz + half)}&limit=9&sort=heard&counts=1`); } catch { return; }
+  if (!OPEN || OPEN.id !== id || !$('near')) return;
+  const others = (j.entities || []).filter(x => x.id !== id).slice(0, 8);
+  if (!others.length) return;
+  for (const x of others) x.notes = j.notes?.[x.id] || null;
+  $('near').innerHTML = `<h3>Also on this frequency <span class="note">within ${esc(fmtF(half))}</span></h3>
+    <ul class="near">${others.map(x => `<li>
+      <button type="button" data-near="${x.id}" title="${esc(kindOf(x.kind)[3])}">${esc(shownName(x))}</button>
+      <span class="f">${esc(fmtF(x.freq_hz))} · ${(j.heard?.[x.id] ?? 0).toLocaleString()}×</span></li>`).join('')}</ul>`;
+}
+function heatLabel(hours) {
+  const byHour = Array(24).fill(0);
+  hours.forEach(r => r.forEach((n, h) => { byHour[h] += n; }));
+  const top = byHour.map((n, h) => [n, h]).filter(([n]) => n).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, h]) => `${h}:00`);
+  return top.length ? `Heard most around ${top.join(', ')}` : 'Not enough history yet';
+}
+async function closeEntry() {
+  if (!(await saveEdits())) return;
+  state.id = ''; OPEN = null; SUGGEST = null; writeUrl(); markSelected();
+  $('entry').hidden = true; $('main').classList.remove('split');
+  if (lastFocus?.isConnected) lastFocus.focus();
+}
+function markSelected() {
+  for (const tr of $('rows').children) tr.setAttribute('aria-selected', String(tr.dataset.id === state.id));
+}
+// Keys: going through the list is fast with them. None of them act while typing.
+document.addEventListener('keydown', e => {
+  if (e.target.closest('.view-pop, .howto, #tagpop')) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const typing = e.target.closest('input, select, textarea');
+  if (e.key === 'Escape' && !typing) { if ($('shell').classList.contains('rail-open')) { closeRail(); $('rail-btn').focus(); return; } if (!$('entry').hidden) { closeEntry(); return; } }
+  if (typing) return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k === '/') { e.preventDefault(); $('q').focus(); return; }
+  if (k === 'j' || k === 'ArrowDown' && OPEN) { e.preventDefault(); OPEN ? move(1) : step(0); return; }
+  if (k === 'k' || k === 'ArrowUp' && OPEN) { e.preventDefault(); OPEN ? move(-1) : step(0); return; }
+  if (k === 't' && !OPEN && SEL.size) { e.preventDefault(); TagPicker.open($('bulk-tag'), [...SEL]); return; }
+  if (!OPEN || $('entry').hidden) return;
+  const act = {
+    f: () => toggleTag([OPEN.id], FAVORITE),
+    l: () => $('rv-label')?.focus(),
+    e: () => $('rv-note')?.focus(),
+    t: () => TagPicker.open($('e-tag-btn'), [OPEN.id]),
+    x: () => { pick(OPEN.id, !SEL.has(String(OPEN.id))); render(); },
+  }[k];
+  if (act) { e.preventDefault(); act(); }
+});
+addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); }); // typed notes are not lost by accident
+
+// ---------------------------------------------------------------- loading the facets, and applying a change
+let facetsSeq = 0;
+async function loadFacets() {
+  const mine = ++facetsSeq, p = apiParams();
+  updateExport();
+  let f;
+  try { f = await getJSON('/api/labs/entities/facets?' + p); } catch { return; }
+  if (mine !== facetsSeq) return;
+  FACETS = f;
+  renderFacets(); TagPicker.refresh();
+}
+function updateExport() {
+  const q = apiParams(); q.set('sort', SORT.sort); if (SORT.dir) q.set('dir', SORT.dir);
+  $('export').href = '/api/labs/entities.csv?' + q;
+  $('export-iq').href = '/api/labs/entities.sigmf?' + q;
+}
+async function changed() {
+  if (!(await saveEdits())) return;
+  for (const k of LISTS) F[k] = [...new Set(F[k])];
+  renderChips(); renderViews(); renderFacets(); writeUrl(); load();
+}
+
+// New entries: every 30 s, how many entries these filters would add that were first heard since the list loaded.
+async function checkFresh() {
+  if (document.hidden) return;
+  const p = apiParams(); p.set('first_since', LOADED_AT.toISOString()); p.set('limit', 1);
+  try {
+    const j = await getJSON('/api/labs/entities?' + p);
+    $('fresh').hidden = !j.total;
+    $('fresh').textContent = `${j.total.toLocaleString()} new since ${clock(LOADED_AT)} · Show`;
+  } catch { /* try again next time */ }
+}
+$('fresh').onclick = () => load();
+
+// ---------------------------------------------------------------- start
+async function loadStat() {
+  try {
+    const [s, h] = await Promise.all([getJSON('/api/labs/summary'), getJSON('/api/labs/health')]);
+    const days = h.storage?.retention_days, n = s.entities || 0;
+    $('stat').innerHTML = `<span><b>${n.toLocaleString()}</b> on record</span>${days ? `<span class="long">· kept ${days} days</span>` : ''}`;
+  } catch { /* the list says what went wrong */ }
+}
+Diphy.view({ mount: $('view-mount') });
+Diphy.onPalette(() => { if (state.id) openEntry(state.id, { keepFocus: true }); }); // recolour the heard-when grid
+Howto.button('logbook', $('howto-mount'));
+readUrl(); renderSort(); renderChips(); renderViews();
+getJSON('/api/labs/tools').then(j => { TOOLS = j.tools; }).catch(() => {}).finally(() => {
+  load().then(() => { if (state.id) openEntry(state.id); });
+});
+loadSaved(); loadStat();
+setInterval(loadStat, 30000);
+setInterval(checkFresh, 30000);
+setInterval(countViews, 30000);
+</script>
+</body>
+</html>

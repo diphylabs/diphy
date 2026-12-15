@@ -1,0 +1,231 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 750" width="1200" height="750" role="img" aria-label="Radio hosts stream IQ samples over SoapyRemote TCP to the tool containers: Observatory, Aircraft, Vessels, Sensors, Drones, Satellites, Receiver, Science and Wildlife, with Exposure, the Relay and the Flight trackers, Vessel trackers and Assistant connectors using no radio. Drones, Satellites, Science and Wildlife are experimental, not yet tested on real signals. Drones shows on the Aircraft map, the Relay sends to ESP32 displays over Bluetooth, Flight trackers forwards Aircraft to Flightradar24 and Vessel trackers forwards Vessels to the ship trackers. Every tool checks in with Labs for its radios, leases and events. Labs signs people in, discovers radios on the hosts, keeps one record, serves the UI kit and maps, and proxies tool pages to the browser, on the LAN directly or from elsewhere through a TLS proxy. Labs and the tools all store data in one TimescaleDB.">
+<title>Diphy Labs architecture</title>
+<style>
+:root, svg { --panel:#ffffff; --raised:#f5f7fb; --line:#c9d1df; --line-strong:#8d9ab3; --fg:#1f2635; --muted:#5b6679;
+  --iq:#0a78b5; --ctl:#6b778c; --http:#2f6feb; --accent:#b86e00; --db:#0f8f6c;
+  --display:"Red Hat Display",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
+  --text:"Red Hat Text",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
+  --mono:"Red Hat Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace; }
+@media (prefers-color-scheme: dark) { svg { --panel:#111827; --raised:#172033; --line:#243049; --line-strong:#3b4a6b;
+  --fg:#d7deea; --muted:#8592a8; --iq:#4cc9f0; --ctl:#8592a8; --http:#5b8ff5; --accent:#ffb703; --db:#06d6a0; } }
+svg { font-family: var(--text); }
+.bg { fill: var(--panel); }
+
+.box { fill: var(--panel); stroke: var(--line-strong); stroke-width: 1.2; }
+.inner { fill: var(--raised); stroke: var(--line); }
+.frame { fill: none; stroke: var(--line-strong); stroke-dasharray: 3 4; }
+.dashed { stroke-dasharray: 5 4; }
+.planned { fill: none; stroke: var(--line); stroke-dasharray: 3 4; }
+.t-title { font: 600 14px var(--display); fill: var(--fg); }
+.t-big { font: 700 17px var(--display); fill: var(--fg); }
+.t-sub { font-size: 11.5px; fill: var(--muted); }
+.t-row { font: 600 12px var(--text); fill: var(--fg); }
+.t-lbl { font-size: 11px; fill: var(--muted); }
+.t-mono { font: 500 11px var(--mono); fill: var(--muted); }
+.t-acc { fill: var(--accent); }
+.w-iq { stroke: var(--iq); stroke-width: 3; fill: none; }
+.w-ctl { stroke: var(--ctl); stroke-width: 1.4; fill: none; stroke-dasharray: 5 4; }
+.w-http { stroke: var(--http); stroke-width: 2; fill: none; }
+.w-db { stroke: var(--db); stroke-width: 2; fill: none; }
+.f-iq { fill: var(--iq); } .f-ctl { fill: var(--ctl); } .f-http { fill: var(--http); } .f-db { fill: var(--db); }
+.t-iq { fill: var(--iq); font: 600 11px var(--text); } .t-db { fill: var(--db); font: 600 11px var(--text); }
+.labs-box { fill: var(--panel); stroke: var(--http); stroke-width: 1.6; }
+.db-box { fill: var(--panel); stroke: var(--db); stroke-width: 1.6; }
+.t-exp { font: 600 9.5px var(--text); fill: var(--accent); }
+</style>
+<rect class="bg" x="0" y="0" width="1200" height="750" rx="12"/>
+
+      <defs>
+        <marker id="a-iq" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path class="f-iq" d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="a-ctl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="f-ctl" d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="a-http" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="f-http" d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="a-db" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="f-db" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+
+      <!-- Discovery: Labs scans radio hosts -->
+      <path class="w-ctl" d="M910,84 V30 H135 V78" marker-end="url(#a-ctl)"/>
+      <text class="t-lbl" x="520" y="24" text-anchor="middle">Labs scans each radio host for radios every 20 s</text>
+
+      <!-- Radio hosts -->
+      <rect class="box" x="20" y="80" width="230" height="250" rx="8"/>
+      <text class="t-big" x="36" y="108">Radio hosts</text>
+      <text class="t-sub" x="36" y="126">SoapySDRServer, patched</text>
+      <text class="t-mono" x="36" y="142">:55132 · SoapyRemote</text>
+      <rect class="inner" x="36" y="156" width="198" height="34" rx="5"/>
+      <text class="t-row" x="48" y="177">USB: HackRF · RTL-SDR</text>
+      <text class="t-lbl" x="36" y="214">Where a host runs</text>
+      <text class="t-sub" x="36" y="234">· Mac, native install</text>
+      <text class="t-sub" x="36" y="254">· Linux, <tspan class="t-mono">radios</tspan> container</text>
+      <text class="t-sub" x="36" y="274">· Raspberry Pi by the antenna</text>
+      <text class="t-sub" x="36" y="294">· <tspan class="t-mono">radios-sim</tspan>: 3 simulated</text>
+      <text class="t-sub" x="36" y="312">  radios, signals for every tool</text>
+
+      <!-- Other apps on free radios -->
+      <path class="w-iq" d="M135,330 V396" marker-end="url(#a-iq)" style="stroke-width:2;stroke-dasharray:5 4"/>
+      <text class="t-lbl" x="145" y="368">radios set to Free</text>
+      <rect class="box dashed" x="20" y="400" width="230" height="64" rx="8"/>
+      <text class="t-title" x="36" y="426">Other apps</text>
+      <text class="t-sub" x="36" y="446">SDR++ · GQRX · rtl_433 · AIS-catcher</text>
+
+      <!-- IQ bus -->
+      <path class="w-iq" d="M250,116 H300 V420"/>
+      <path class="w-iq" d="M300,116 H336" marker-end="url(#a-iq)"/>
+      <path class="w-iq" d="M300,220 H336" marker-end="url(#a-iq)"/>
+      <path class="w-iq" d="M300,324 H336" marker-end="url(#a-iq)"/>
+      <path class="w-iq" d="M300,420 H336" marker-end="url(#a-iq)"/>
+      <text class="t-iq" transform="translate(290 268) rotate(-90)" text-anchor="middle">IQ samples · SoapyRemote over TCP</text>
+
+      <!-- Tool containers -->
+      <rect class="frame" x="340" y="56" width="352" height="434" rx="10"/>
+      <text class="t-lbl" x="356" y="74">TOOL CONTAINERS · one per tool</text>
+
+      <rect class="box" x="352" y="84" width="160" height="44" rx="7"/>
+      <text class="t-title" x="366" y="103">Observatory</text>
+      <text class="t-sub" x="366" y="119">sweeps 500 kHz–2 GHz</text>
+
+      <rect class="box" x="352" y="134" width="160" height="44" rx="7"/>
+      <text class="t-title" x="366" y="153">Aircraft</text>
+      <text class="t-sub" x="366" y="169">dump1090-fa · 1090 MHz</text>
+
+      <rect class="box" x="352" y="184" width="160" height="44" rx="7"/>
+      <text class="t-title" x="366" y="203">Vessels</text>
+      <text class="t-sub" x="366" y="219">AIS-catcher · 162 MHz</text>
+
+      <rect class="box" x="352" y="234" width="160" height="44" rx="7"/>
+      <text class="t-title" x="366" y="253">Sensors</text>
+      <text class="t-sub" x="366" y="269">rtl_433 · 433/868 MHz</text>
+
+      <rect class="box" x="352" y="284" width="160" height="44" rx="7"/>
+      <text class="t-title" x="366" y="303">Drones</text>
+      <text class="t-exp" x="502" y="302" text-anchor="end">experimental</text>
+      <text class="t-sub" x="366" y="319">Remote ID · on Aircraft map</text>
+
+      <rect class="box" x="352" y="334" width="160" height="44" rx="7"/>
+      <text class="t-title" x="366" y="353">Satellites</text>
+      <text class="t-exp" x="502" y="352" text-anchor="end">experimental</text>
+      <text class="t-sub" x="366" y="369">SGP4 · SatDump</text>
+
+      <rect class="box" x="352" y="384" width="160" height="44" rx="7"/>
+      <text class="t-title" x="366" y="403">Science</text>
+      <text class="t-exp" x="502" y="402" text-anchor="end">experimental</text>
+      <text class="t-sub" x="366" y="419">meteors · hydrogen line</text>
+
+      <rect class="box" x="520" y="84" width="160" height="44" rx="7"/>
+      <text class="t-title" x="534" y="103">Receiver</text>
+      <text class="t-sub" x="534" y="119">OpenWebRX+ engine</text>
+
+      <rect class="box" x="520" y="134" width="160" height="44" rx="7"/>
+      <text class="t-title" x="534" y="153">Wildlife</text>
+      <text class="t-exp" x="670" y="152" text-anchor="end">experimental</text>
+      <text class="t-sub" x="534" y="169">Motus tags · collars</text>
+
+      <rect class="box dashed" x="520" y="184" width="160" height="44" rx="7"/>
+      <text class="t-title" x="534" y="203">Exposure</text>
+      <text class="t-sub" x="534" y="219">no radio · sweeps</text>
+
+      <rect class="box dashed" x="520" y="234" width="160" height="44" rx="7"/>
+      <text class="t-title" x="534" y="253">Relay</text>
+      <text class="t-sub" x="534" y="269">no radio · ESP32 displays</text>
+
+      <rect class="box dashed" x="520" y="284" width="160" height="44" rx="7"/>
+      <text class="t-title" x="534" y="303">Flight trackers</text>
+      <text class="t-sub" x="534" y="319">connector · Flightradar24</text>
+
+      <rect class="box dashed" x="520" y="334" width="160" height="44" rx="7"/>
+      <text class="t-title" x="534" y="353">Vessel trackers</text>
+      <text class="t-sub" x="534" y="369">connector · ship trackers</text>
+
+      <rect class="box dashed" x="520" y="384" width="160" height="44" rx="7"/>
+      <text class="t-title" x="534" y="403">Assistant</text>
+      <text class="t-sub" x="534" y="419">connector · a model server</text>
+
+      <!-- Tool ↔ Labs -->
+      <path class="w-ctl" d="M696,116 H796" marker-start="url(#a-ctl)" marker-end="url(#a-ctl)"/>
+      <path class="w-ctl" d="M696,196 H796" marker-start="url(#a-ctl)" marker-end="url(#a-ctl)"/>
+      <path class="w-ctl" d="M696,276 H796" marker-start="url(#a-ctl)" marker-end="url(#a-ctl)"/>
+      <path class="w-ctl" d="M696,356 H796" marker-start="url(#a-ctl)" marker-end="url(#a-ctl)"/>
+      <path class="w-ctl" d="M696,436 H796" marker-start="url(#a-ctl)" marker-end="url(#a-ctl)"/>
+      <text class="t-lbl" x="746" y="148" text-anchor="middle">heartbeat →</text>
+      <text class="t-lbl" x="746" y="164" text-anchor="middle">← your radios</text>
+      <text class="t-lbl" x="746" y="228" text-anchor="middle">lease 20 s,</text>
+      <text class="t-lbl" x="746" y="244" text-anchor="middle">renewed 5 s</text>
+      <text class="t-lbl" x="746" y="308" text-anchor="middle">events →</text>
+      <text class="t-lbl" x="746" y="324" text-anchor="middle">aircraft.seen…</text>
+      <text class="t-lbl" x="746" y="388" text-anchor="middle">← proxied page</text>
+      <text class="t-lbl" x="746" y="404" text-anchor="middle">and API calls</text>
+
+      <!-- Labs -->
+      <rect class="labs-box" x="800" y="84" width="220" height="426" rx="8"/>
+      <text class="t-big" x="816" y="112">Labs</text>
+      <text class="t-mono" x="864" y="112">cmd/diphy · :8080</text>
+      <rect class="inner" x="814" y="128" width="192" height="48" rx="5"/>
+      <text class="t-row" x="826" y="147">Access control</text>
+      <text class="t-sub" x="826" y="164">sign-in · the tools’ token</text>
+      <rect class="inner" x="814" y="182" width="192" height="48" rx="5"/>
+      <text class="t-row" x="826" y="201">Radio hosts &amp; discovery</text>
+      <text class="t-sub" x="826" y="218">radio names, settings, Used by</text>
+      <rect class="inner" x="814" y="236" width="192" height="48" rx="5"/>
+      <text class="t-row" x="826" y="255">Broker</text>
+      <text class="t-sub" x="826" y="272">assignments · expiring leases</text>
+      <rect class="inner" x="814" y="290" width="192" height="48" rx="5"/>
+      <text class="t-row" x="826" y="309">Events &amp; entities</text>
+      <text class="t-sub" x="826" y="326">one record from every tool</text>
+      <rect class="inner" x="814" y="344" width="192" height="48" rx="5"/>
+      <text class="t-row" x="826" y="363">Proxy <tspan class="t-mono">/tools/&lt;id&gt;/</tspan></text>
+      <text class="t-sub" x="826" y="380">tool pages and APIs, gzip</text>
+      <rect class="inner" x="814" y="398" width="192" height="48" rx="5"/>
+      <text class="t-row" x="826" y="417">UI kit &amp; maps</text>
+      <text class="t-sub" x="826" y="434"><tspan class="t-mono">/ui/</tspan> · <tspan class="t-mono">/map/</tspan> · served offline</text>
+      <rect class="inner" x="814" y="452" width="192" height="48" rx="5"/>
+      <text class="t-row" x="826" y="471">Own pages</text>
+      <text class="t-sub" x="826" y="488">Logbook · Watchlist · Handbook</text>
+
+      <!-- Browser side -->
+      <rect class="box" x="1050" y="84" width="140" height="56" rx="7"/>
+      <text class="t-title" x="1064" y="108">Browser</text>
+      <text class="t-sub" x="1064" y="126">Labs design, all tools</text>
+      <path class="w-http" d="M1120,140 V196" marker-start="url(#a-http)" marker-end="url(#a-http)"/>
+      <text class="t-lbl" x="1128" y="172">HTTPS</text>
+      <rect class="box" x="1050" y="200" width="140" height="70" rx="7"/>
+      <text class="t-title" x="1064" y="224">TLS proxy</text>
+      <text class="t-mono" x="1064" y="244">optional</text>
+      <text class="t-sub" x="1064" y="260">for remote access</text>
+      <path class="w-http" d="M1046,235 H1024" marker-start="url(#a-http)" marker-end="url(#a-http)"/>
+      <text class="t-lbl t-acc" x="1050" y="292">uplink ~25 KB/s:</text>
+      <text class="t-lbl" x="1050" y="308">live feeds sent as</text>
+      <text class="t-lbl" x="1050" y="324">deltas, 1-byte spectra</text>
+      <text class="t-lbl" x="1050" y="360">On the LAN: straight</text>
+      <text class="t-lbl" x="1050" y="376">to <tspan class="t-mono">localhost:8080</tspan></text>
+
+      <!-- Database -->
+      <path class="w-db" d="M516,490 V548" marker-end="url(#a-db)"/>
+      <text class="t-db" x="526" y="526">each tool writes its own tables</text>
+      <path class="w-db" d="M910,510 V548" marker-end="url(#a-db)"/>
+      <text class="t-db" x="920" y="534">platform tables</text>
+      <rect class="db-box" x="340" y="552" width="680" height="152" rx="8"/>
+      <text class="t-big" x="356" y="578">db · TimescaleDB</text>
+      <text class="t-sub" x="500" y="578">PostgreSQL 17 · database “observatory” · volume pgdata</text>
+      <text class="t-lbl" x="356" y="602">TOOLS</text>
+      <text class="t-mono" x="356" y="620">signals · observations · sweeps</text>
+      <text class="t-mono" x="356" y="636">aircraft · flights · positions ⏱</text>
+      <text class="t-mono" x="356" y="652">vessels · passages · positions ⏱</text>
+      <text class="t-mono" x="356" y="668">drones · flights · positions ⏱</text>
+      <text class="t-mono" x="600" y="620">sensors · readings</text>
+      <text class="t-mono" x="600" y="636">satellite passes · elements</text>
+      <text class="t-mono" x="600" y="652">science · wildlife hits ⏱</text>
+      <text class="t-mono" x="600" y="668">exposure samples</text>
+      <text class="t-mono" x="356" y="688">feed and assistant settings · relay links</text>
+      <text class="t-lbl" x="800" y="602">PLATFORM</text>
+      <text class="t-mono" x="800" y="620">devices · radio hosts · leases</text>
+      <text class="t-mono" x="800" y="636">entities · events ⏱ (90 days)</text>
+      <text class="t-mono" x="800" y="652">tags · notes · history · views</text>
+      <text class="t-mono" x="800" y="668">watches · users · sessions</text>
+
+      <!-- Legend -->
+      <line class="w-iq" x1="20" y1="730" x2="50" y2="730"/><text class="t-lbl" x="58" y="734">IQ samples from a radio</text>
+      <line class="w-ctl" x1="210" y1="730" x2="240" y2="730"/><text class="t-lbl" x="248" y="734">control: discovery, heartbeat, leases, events</text>
+      <line class="w-http" x1="510" y1="730" x2="540" y2="730"/><text class="t-lbl" x="548" y="734">HTTP to the browser</text>
+      <line class="w-db" x1="680" y1="730" x2="710" y2="730"/><text class="t-lbl" x="718" y="734">SQL writes</text>
+      <text class="t-lbl" x="800" y="734">⏱ hypertable with a retention policy</text>
+      <rect class="planned" x="1030" y="722" width="22" height="14" rx="3"/><text class="t-lbl" x="1060" y="734">planned</text>
+</svg>

@@ -1,0 +1,1266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Satellites · Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<script src="/ui/howto.js"></script>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+<script src="vendor/leaflet/leaflet.js"></script>
+<link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css" />
+<script src="vendor/maplibre/maplibre-gl.js"></script>
+<script src="vendor/maplibre/leaflet-maplibre-gl.js"></script>
+<script src="vendor/pmtiles/pmtiles.js"></script>
+<style>
+  /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.45 var(--font); }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--line);
+    background: var(--panel); flex-wrap: wrap; row-gap: 8px; }
+  .hgroup { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  button, select, input, textarea { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+  input, select, textarea { border-color: var(--field-line); }
+  button { cursor: pointer; min-height: 26px; }
+  button:hover { border-color: var(--line-hi); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); }
+  button.small { padding: 1px 8px; font-size: 11.5px; min-height: 24px; }
+  button.link { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; min-height: 0; }
+  button.link:hover { color: var(--primary); }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+  .stat { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stat b { color: var(--strong); font-weight: 600; }
+  .pop a, main a, dialog a { color: var(--primary); }
+  button.pill[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
+  .pop { width: min(420px, calc(100vw - 32px)); }
+  .pill[hidden] { display: none; }
+
+  .tabs { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; overflow-x: auto; }
+  .tabs button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 9px 12px 8px; min-height: 0;
+    font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid transparent; white-space: nowrap; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--primary); }
+  .tabs .tc { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); margin-left: 4px; }
+  .tabs .sdot { display: inline-block; margin-left: 6px; vertical-align: 1px; }
+
+  main { flex: 1; overflow-y: auto; min-height: 0; }
+  .pane[hidden] { display: none; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 14px 16px 28px; display: grid; gap: 14px; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+  .full { grid-column: 1 / -1; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+  .card h2 { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--heading);
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card h2 .r { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .hint { color: var(--muted); font-size: 11.5px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 4px 10px; background: transparent; color: var(--muted); font-size: 11.5px; min-height: 24px; }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--strong); }
+  .seg button:focus-visible { outline-offset: -2px; }
+  code { background: var(--kbd); padding: 0 4px; border-radius: 4px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .warn-line { color: var(--err-soft); font-size: 11.5px; margin-top: 8px; }
+  .note-line { color: var(--text-soft); font-size: 11.5px; margin-top: 8px; }
+
+  /* Empty states */
+  .empty { grid-column: 1 / -1; padding: 22px; border: 1px dashed var(--line-hi); border-radius: 10px; color: var(--text-soft); background: var(--panel); }
+  .empty h2 { margin: 0 0 6px; font-size: 15px; color: var(--strong); font-weight: 600; }
+  .empty p { margin: 0 0 8px; max-width: 82ch; }
+  .empty p:last-child { margin-bottom: 0; }
+
+  /* Now / next */
+  .sat-name { font-family: var(--font-display); font-size: 24px; font-weight: 600; color: var(--strong); line-height: 1.15; }
+  .big { font-family: var(--font-display); font-size: 40px; font-weight: 600; color: var(--strong); font-variant-numeric: tabular-nums; line-height: 1.1; letter-spacing: -.5px; }
+  .big small { font-size: 15px; font-weight: 500; color: var(--text-soft); margin-left: 6px; letter-spacing: 0; }
+  .sub { color: var(--text-soft); margin-top: 4px; }
+  .state { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line-hi);
+    background: var(--chip); font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .state.rec { border-color: color-mix(in srgb, var(--ok) 50%, transparent); color: var(--ok); }
+  dl.facts2 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; margin: 14px 0 0; }
+  dl.facts2 dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+  dl.facts2 dd { margin: 0; color: var(--strong); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .progress { position: relative; height: 4px; border-radius: 2px; background: var(--cv-plot-grid); overflow: hidden; margin-top: 12px; }
+  .progress i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ok); }
+  .meter { height: 8px; border-radius: 4px; background: var(--chip); overflow: hidden; margin-top: 4px; }
+  .meter i { display: block; height: 100%; background: var(--accent2); width: 0; transition: width .4s; }
+  .wf { position: relative; margin-top: 12px; }
+  .wf canvas { display: block; width: 100%; height: 150px; border-radius: 6px; background: var(--cv-wf-bg); image-rendering: pixelated; }
+  .wf .scale-l { display: flex; justify-content: space-between; color: var(--muted); font-size: 10.5px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .later { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--line); }
+  .later li { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--row-line); align-items: baseline; }
+  .later li:last-child { border-bottom: 0; }
+  .later .t { font-variant-numeric: tabular-nums; color: var(--strong); }
+  .later .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .later .e { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+
+  /* Sky dome and map */
+  .sky-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .dome { position: relative; width: 100%; max-width: 520px; margin: 0 auto; aspect-ratio: 1; }
+  .dome canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; color: var(--muted); font-size: 11.5px; justify-content: center; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: -1px; margin-right: 5px; }
+  .legend i.line { width: 16px; height: 2px; border-radius: 1px; vertical-align: 3px; }
+  #map { height: 380px; border-radius: 8px; border: 1px solid var(--line); }
+  .leaflet-container { font: inherit; background: var(--cv-tile); }
+  :root:not([data-theme="daylight"]) .tiles-filter { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.9) saturate(.5); }
+  .leaflet-control-attribution { background: var(--overlay) !important; color: var(--muted) !important; font-size: 11px; }
+  .leaflet-control-attribution a { color: var(--muted) !important; }
+  .leaflet-bar a { background: var(--panel) !important; color: var(--text) !important; border-color: var(--line) !important; }
+  .sat-ico { background: none; border: 0; }
+  .sat-ico span { position: absolute; left: 14px; top: -2px; white-space: nowrap; font-size: 11px; font-weight: 600; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+  .tip { position: absolute; pointer-events: none; background: var(--tooltip-bg); border: 1px solid var(--line-hi); border-radius: 6px;
+    padding: 6px 9px; font-size: 11.5px; box-shadow: 0 8px 24px var(--shadow); white-space: nowrap; font-variant-numeric: tabular-nums; z-index: 5; }
+  .tip[hidden] { display: none; }
+  .tip b { color: var(--strong); }
+
+  /* Latest pictures, and the gallery */
+  .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .shot { display: flex; flex-direction: column; text-align: left; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card);
+    overflow: hidden; min-width: 0; color: var(--text); }
+  .shot:hover { border-color: var(--line-hi); }
+  .shot .img { position: relative; aspect-ratio: 4 / 3; background: var(--cv-wf-bg); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .shot .img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .shot .img .none { color: var(--muted); font-size: 11.5px; padding: 10px; text-align: center; }
+  .shot .img .badge { position: absolute; top: 6px; left: 6px; background: var(--overlay-strong); }
+  .shot .cap { padding: 7px 9px 8px; display: grid; gap: 1px; }
+  .shot .cap b { color: var(--strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .shot .cap span { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge.rec { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+  .badge.err { color: var(--err-soft); border-color: color-mix(in srgb, var(--err) 45%, transparent); }
+  .badge.dec { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+
+  /* Passes */
+  .timeline { position: relative; }
+  .timeline canvas { display: block; width: 100%; }
+  table.list { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table.list th { text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; color: var(--heading);
+    padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--th); position: sticky; top: 0; white-space: nowrap; }
+  table.list td { padding: 7px 8px; border-bottom: 1px solid var(--row-line); vertical-align: middle; }
+  table.list tr:hover td { background: var(--row-hover); }
+  table.list tr.day td { background: transparent; color: var(--heading); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; padding-top: 14px; }
+  table.list tr.dim td { color: var(--muted); }
+  table.list tr.dim td b { color: var(--text-soft); }
+  table.list tr.sel td { background: var(--sel-bg); }
+  table.list td b { color: var(--strong); font-weight: 600; white-space: nowrap; }
+  table.list td small { display: block; color: var(--muted); font-size: 11px; }
+  .what { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .what .sdot { width: 7px; height: 7px; }
+  .acts { display: flex; gap: 4px; justify-content: flex-end; }
+  .elbar { display: inline-block; width: 46px; height: 6px; border-radius: 3px; background: var(--chip); vertical-align: 1px; margin-right: 6px; overflow: hidden; }
+  .elbar i { display: block; height: 100%; background: var(--accent2); }
+  tr.dim .elbar i { background: var(--dot-off); }
+  .scroll-x { overflow-x: auto; }
+
+  /* Satellites */
+  .sat-row { display: grid; grid-template-columns: minmax(180px, 1.2fr) minmax(0, 2fr) minmax(140px, .9fr) auto; gap: 14px; padding: 10px 0;
+    border-bottom: 1px solid var(--row-line); align-items: start; }
+  .sat-row:last-child { border-bottom: 0; }
+  .sat-row .nm b { color: var(--strong); font-weight: 600; }
+  .sat-row .nm small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+  .links { display: grid; gap: 3px; }
+  .links div { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+  .links .f { font-variant-numeric: tabular-nums; color: var(--strong); min-width: 92px; }
+  .links .off { opacity: .55; }
+  .links .off .f { text-decoration: line-through; }
+  .sat-passes { grid-column: 1 / -1; margin: -2px 0 4px; }
+  .sat-passes table { width: 100%; }
+  .sat-passes .hint { margin: 0; }
+  .grp-h { margin: 16px 0 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  .grp-h:first-child { margin-top: 0; }
+  .grp-h small { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); margin-left: 8px; }
+  .age { font-size: 11.5px; }
+  .age.old { color: var(--err-soft); }
+  textarea { width: 100%; min-height: 110px; font-family: var(--font-mono); font-size: 11.5px; resize: vertical; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  /* Dialogs: a pass, a satellite's entry */
+  dialog { border: 1px solid var(--line-hi); border-radius: 10px; background: var(--panel); color: var(--text); padding: 0; box-shadow: 0 12px 32px var(--shadow);
+    width: min(1180px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
+  dialog::backdrop { background: var(--overlay); }
+  dialog.narrow { width: min(720px, calc(100vw - 24px)); }
+  .dlg-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 2; }
+  .dlg-head h2 { margin: 0; font-size: 15px; color: var(--strong); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dlg-body { padding: 14px 16px 18px; display: grid; gap: 14px; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); }
+  .viewer { min-width: 0; }
+  .viewer .stage { background: var(--cv-wf-bg); border-radius: 8px; overflow: auto; max-height: 68vh; display: flex; justify-content: center; }
+  .viewer .stage img { display: block; max-width: 100%; height: auto; cursor: zoom-in; }
+  .viewer .stage.zoom img { max-width: none; cursor: zoom-out; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .chips button { padding: 2px 9px; font-size: 11.5px; border-radius: 999px; min-height: 24px; background: transparent; color: var(--muted); }
+  .chips button[aria-pressed="true"] { background: var(--seg-on); color: var(--strong); border-color: var(--seg-on); }
+  .side { display: grid; gap: 12px; align-content: start; min-width: 0; }
+  dl.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+  dl.kv dt { color: var(--muted); }
+  dl.kv dd { margin: 0; color: var(--strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .chart { position: relative; height: 140px; }
+  .chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .mini-dome { position: relative; width: 210px; height: 210px; margin: 0 auto; }
+  .mini-dome canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  details.log summary { cursor: pointer; color: var(--muted); }
+  details.log pre { white-space: pre-wrap; font-size: 11px; background: var(--chip); padding: 8px; border-radius: 6px; max-height: 240px; overflow: auto; }
+  audio { width: 100%; }
+  .form { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+  .form label { color: var(--muted); }
+  .dl-edit { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .dl-edit label { display: grid; gap: 2px; font-size: 11.5px; color: var(--muted); }
+  .dl-edit label.wide { grid-column: span 2; }
+  .dl-edit input, .dl-edit select { width: 100%; }
+  .err-msg { color: var(--err-soft); font-size: 12px; min-height: 16px; }
+
+  @media (max-width: 960px) { .wrap { grid-template-columns: minmax(0, 1fr); } .dlg-body { grid-template-columns: minmax(0, 1fr); }
+    .sat-row { grid-template-columns: minmax(0, 1fr) auto; } .sat-row .links, .sat-row .when { grid-column: 1 / -1; } }
+  @media (max-width: 640px) { .big { font-size: 32px; } dl.facts2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } #map { height: 300px; }
+    .hide-s { display: none; } .form { grid-template-columns: minmax(0, 1fr); } .dl-edit { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Satellites</h1>
+  <div class="hgroup" id="stats"></div>
+  <span class="spacer"></span>
+  <div class="hgroup">
+    <div class="hgroup" role="status">
+      <span class="pill" id="live-pill" title="Updates every 2 seconds"><i></i><span>connecting…</span></span>
+      <span class="pill" id="el-pill" hidden><i></i><span></span></span>
+      <div class="pop-wrap">
+        <button class="pill" id="radio-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="radio-pop" title="Radios"><i></i><span>radios</span> ▾</button>
+        <div id="radio-pop" class="pop" role="dialog" aria-label="Radios" hidden>
+          <section>
+            <h2>Radios recording passes</h2>
+            <div id="radio-list"><span class="hint">Loading…</span></div>
+            <p class="hint">Radios are assigned in <a href="/">Diphy Labs</a> (Radios menu, R): set <b>Used by → Satellites</b>, then its
+              <b>Antenna location</b> and which <b>Satellites</b> it records under <b>Settings for Satellites</b>. A radio waits between passes and records each one it is given.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+    <span id="howto-mount"></span>
+    <div id="view-mount" hidden></div>
+  </div>
+</header>
+<script>
+Diphy.view({ mount: document.getElementById('view-mount'), sections: [] });
+Howto.button('satellites', document.getElementById('howto-mount'));
+</script>
+<nav class="tabs" role="tablist" aria-label="Satellites">
+  <button role="tab" id="tab-sky" data-tab="sky" aria-selected="true" aria-controls="pane-sky">Sky<span id="tc-sky"></span></button>
+  <button role="tab" id="tab-passes" data-tab="passes" aria-selected="false" aria-controls="pane-passes">Passes<span class="tc" id="tc-passes"></span></button>
+  <button role="tab" id="tab-pictures" data-tab="pictures" aria-selected="false" aria-controls="pane-pictures">Pictures<span class="tc" id="tc-pictures"></span></button>
+  <button role="tab" id="tab-satellites" data-tab="satellites" aria-selected="false" aria-controls="pane-satellites">Satellites<span class="tc" id="tc-satellites"></span></button>
+</nav>
+<main>
+  <!-- ------------------------------------------------------------ sky -->
+  <section class="pane" id="pane-sky" role="tabpanel" aria-labelledby="tab-sky">
+    <div class="wrap">
+      <div class="empty" id="sky-empty" hidden>
+        <h2>No radio is recording satellites yet</h2>
+        <p>Weather satellites fly over every few hours, a few hundred kilometres up, and send pictures of the Earth below them as they go.
+          The Russian <b>Meteor-M</b> satellites send theirs on <b>137.9 MHz</b>: with a simple antenna outdoors and any radio here, each pass gives a strip of
+          pictures about 2800 km wide, in visible light and infrared. The ISS and amateur satellites can be heard on 145 and 435 MHz.</p>
+        <p>This tool works out when each satellite rises over you, records it while it crosses the sky, following its Doppler shift, and decodes it afterwards with
+          <a href="https://www.satdump.org" rel="noopener" target="_blank">SatDump</a>. In <a href="/">Diphy Labs</a>, press R, set a radio's <b>Used by → Satellites</b> and give its
+          <b>Antenna location</b>. A V-dipole for 137 MHz is two 53 cm rods at 120°, lying flat, outside.</p>
+      </div>
+      <section class="card" id="now-card" aria-labelledby="h-now">
+        <h2 id="h-now"><span id="now-title">Next pass</span><span class="r hint" id="now-radio"></span></h2>
+        <div id="now-body"><p class="hint" style="margin:0">Loading…</p></div>
+      </section>
+      <section class="card" aria-labelledby="h-dome">
+        <h2 id="h-dome">The sky now <span class="r hint" id="dome-note"></span></h2>
+        <div class="dome" id="dome"><canvas id="dome-cv" role="img" aria-label="Satellites on the sky dome: the horizon is the circle, overhead is the centre, north is up"></canvas><div class="tip" hidden></div></div>
+        <div class="legend" id="dome-legend"></div>
+      </section>
+      <section class="card full" aria-labelledby="h-map">
+        <h2 id="h-map">Over the Earth <span class="r hint">where each satellite is, its path for the next 20 minutes, and the area it can see. Click one for its whole orbit.</span></h2>
+        <div id="map" role="region" aria-label="Map of the satellites"></div>
+      </section>
+      <section class="card full" id="latest-card" aria-labelledby="h-latest" hidden>
+        <h2 id="h-latest">Latest pictures <span class="r"><button type="button" class="link" data-goto="pictures">All pictures</button></span></h2>
+        <div class="thumbs" id="latest"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------------ passes -->
+  <section class="pane" id="pane-passes" role="tabpanel" aria-labelledby="tab-passes" hidden>
+    <div class="wrap">
+      <div class="empty" id="passes-empty" hidden></div>
+      <section class="card full" aria-labelledby="h-timeline">
+        <h2 id="h-timeline">The next <span id="tl-hours">36</span> hours <span class="r hint" id="tl-note"></span></h2>
+        <div class="timeline" id="timeline"><canvas id="tl-cv" role="img" aria-label="Passes on a timeline, one row per radio"></canvas><div class="tip" hidden></div></div>
+        <div class="legend" style="justify-content:flex-start" id="tl-legend"></div>
+      </section>
+      <section class="card full" aria-labelledby="h-plan">
+        <h2 id="h-plan">Passes <span class="r"><span class="seg" role="group" aria-label="Which passes" id="plan-which">
+          <button type="button" data-w="record" aria-pressed="true">To record</button><button type="button" data-w="all" aria-pressed="false">All visible</button></span></span></h2>
+        <div class="scroll-x"><table class="list" id="plan-table">
+          <thead><tr><th>Time</th><th>Satellite</th><th>Highest</th><th class="hide-s">Length</th><th class="hide-s">Light</th><th>What happens</th><th><span class="sr" style="position:absolute;left:-9999px">Choose</span></th></tr></thead>
+          <tbody id="plan-rows"></tbody>
+        </table></div>
+        <p class="hint" style="margin:10px 0 0">Each pass is recorded by one radio. When two overlap on a radio the higher one wins; passes lower than the radio's <b>minimum elevation</b> are listed but not recorded.
+          <b>Record</b> and <b>Skip</b> overrule both, for everyone who uses this station.</p>
+      </section>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------------ pictures -->
+  <section class="pane" id="pane-pictures" role="tabpanel" aria-labelledby="tab-pictures" hidden>
+    <div class="wrap">
+      <section class="card full" aria-labelledby="h-gallery">
+        <h2 id="h-gallery">Recorded passes <span class="r">
+          <select id="g-sat" aria-label="Satellite"><option value="">Every satellite</option></select>
+          <span class="seg" role="group" aria-label="Which" id="g-show"><button type="button" data-v="pictures" aria-pressed="true">Decoded</button><button type="button" data-v="" aria-pressed="false">All</button></span>
+          <span class="seg" role="group" aria-label="Period" id="g-days"><button type="button" data-d="7" aria-pressed="false">7 days</button><button type="button" data-d="30" aria-pressed="true">30 days</button><button type="button" data-d="365" aria-pressed="false">A year</button></span>
+        </span></h2>
+        <div class="gallery" id="gallery"><p class="hint">Loading…</p></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------------ satellites -->
+  <section class="pane" id="pane-satellites" role="tabpanel" aria-labelledby="tab-satellites" hidden>
+    <div class="wrap">
+      <section class="card" aria-labelledby="h-el">
+        <h2 id="h-el">Orbital elements</h2>
+        <div id="el-status"></div>
+        <p class="hint">Passes are predicted from each satellite's orbital elements (two-line element sets, “TLE”). They age: after two weeks a pass can be seconds off, after months minutes.
+          With internet the tool fetches them from <a href="https://celestrak.org" rel="noopener" target="_blank">CelesTrak</a> twice a day. Without, copy them from
+          <a href="https://celestrak.org/NORAD/elements/gp.php?GROUP=weather&FORMAT=tle" rel="noopener" target="_blank">celestrak.org</a> on another computer and paste or upload them here, about once a week.</p>
+        <div class="row" style="margin-top:8px">
+          <button type="button" id="el-fetch">Update now</button>
+          <label class="row"><span class="muted">or upload a file</span><input type="file" id="el-file" accept=".txt,.tle,text/plain"></label>
+          <a href="api/elements.tle" download>Download the elements held</a>
+        </div>
+        <label for="el-paste" class="hint" style="display:block;margin-top:10px">Paste element sets (with or without name lines)</label>
+        <textarea id="el-paste" spellcheck="false" placeholder="METEOR-M2 4&#10;1 59051U 24039A   …&#10;2 59051  98.7193 …"></textarea>
+        <div class="row" style="margin-top:6px"><button type="button" class="primary" id="el-add">Add these elements</button><span class="err-msg" id="el-msg" role="status"></span></div>
+      </section>
+      <section class="card" aria-labelledby="h-how">
+        <h2 id="h-how">How a pass is recorded</h2>
+        <div class="hint" style="font-size:12.5px;color:var(--text-soft)">
+          <p style="margin-top:0">The passes are worked out with SGP4, the model the orbital elements are made for, for each radio's antenna location. A few seconds before a satellite rises, its radio
+            is tuned a little beside the downlink (so the radio's own spike at its centre stays out), and the channel is cut out and recorded until it sets. The Doppler shift, up to ±3.5 kHz at 137 MHz
+            and ±40 kHz at 1.7 GHz, is predicted for every second and taken out, so the signal stays in the middle.</p>
+          <p>Weather downlinks are kept as baseband and decoded by <a href="https://www.satdump.org" rel="noopener" target="_blank">SatDump</a> once the satellite has set: its pictures appear under
+            <b>Pictures</b> a minute or two later. Voice and packet downlinks are FM-demodulated and kept as a recording to listen to. Each satellite heard goes into the <a href="/logbook/">Logbook</a>.</p>
+          <p style="margin-bottom:0">With a dish on a rotator, set its <b>Rotator</b> (hamlib's rotctld) and it follows every pass. The frequencies below are a starting point:
+            satellites change them, so edit one when you hear it elsewhere.</p>
+        </div>
+      </section>
+      <section class="card full" aria-labelledby="h-cat">
+        <h2 id="h-cat">Satellites <span class="r"><button type="button" class="small" id="cat-add">Add a satellite</button></span></h2>
+        <div id="cat-list"><p class="hint">Loading…</p></div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<dialog id="pass-dlg" aria-labelledby="pass-title">
+  <div class="dlg-head"><h2 id="pass-title">Pass</h2><span class="hint" id="pass-pos"></span>
+    <button type="button" class="small" id="pass-prev" title="Previous pass">‹</button><button type="button" class="small" id="pass-next" title="Next pass">›</button>
+    <button type="button" class="small" data-close>Close</button></div>
+  <div class="dlg-body" id="pass-body"></div>
+</dialog>
+<dialog id="sat-dlg" class="narrow" aria-labelledby="sat-title">
+  <div class="dlg-head"><h2 id="sat-title">Satellite</h2><button type="button" class="small" data-close>Close</button></div>
+  <form id="sat-form" style="padding:14px 16px 18px;display:grid;gap:12px" method="dialog"></form>
+</dialog>
+<dialog id="prev-dlg" class="narrow" aria-labelledby="prev-title">
+  <div class="dlg-head"><h2 id="prev-title">Pass</h2><button type="button" class="small" data-close>Close</button></div>
+  <div id="prev-body" style="padding:14px 16px 18px;display:grid;gap:12px;grid-template-columns:220px minmax(0,1fr)"></div>
+</dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+async function getJSON(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.json();
+}
+async function send(method, url, body, raw) {
+  const r = await fetch(url, { method, headers: raw ? {} : { 'Content-Type': 'application/json' }, body: raw ? body : body && JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const FONT = '"Red Hat Text", ui-sans-serif, system-ui, sans-serif';
+const fmtMHz = f => `${+(f / 1e6).toFixed(4)} MHz`;
+const signed = (v, d = 0) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(d);
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const compass = az => COMPASS[Math.floor(((az + 22.5) % 360 + 360) % 360 / 45) % 8];
+const hhmm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const hhmmss = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function dayWord(t) {
+  const d = new Date(t), today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((new Date(d).setHours(0, 0, 0, 0) - today) / 86400e3);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tomorrow';
+  if (diff === -1) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
+}
+const when = t => `${dayWord(t)} ${hhmm(t)}`;
+function dur(ms) { const s = Math.max(0, Math.round(ms / 1000)); return s >= 3600 ? `${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, '0')} min` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+const mins = ms => `${Math.round(ms / 60000)} min`;
+function ago(t) {
+  const s = (Date.now() - Date.parse(t)) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+const across = p => `rises in the ${compass(p.aos_az)}, ${Math.round(p.max_el)}° up in the ${compass(p.tca_az ?? p.aos_az)}, sets in the ${compass(p.los_az)}`;
+function setup(cv) {
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.max(1, Math.round(h * dpr));
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  c.font = `10.5px ${FONT}`;
+  return { c, w, h };
+}
+function tipAt(box, html, px, py) {
+  const tip = box.querySelector('.tip');
+  if (!html) { tip.hidden = true; return; }
+  tip.innerHTML = html; tip.hidden = false;
+  tip.style.left = Math.max(4, Math.min(px + 12, box.clientWidth - tip.offsetWidth - 4)) + 'px';
+  tip.style.top = Math.max(4, py - tip.offsetHeight - 10) + 'px';
+}
+const STATE = {
+  record: ['will record', 'leased'], recording: ['recording now', 'recording'], low: ['too low', ''], overlap: ['overlaps', ''], skipped: ['skipped', ''],
+};
+const GROUP_WORD = { weather: 'Weather, VHF', 'weather-l': 'Weather, L-band', amateur: 'Amateur and the ISS', simulator: 'Simulator' };
+const STATUS_WORD = { recording: 'recording', decoding: 'decoding', done: 'decoded', empty: 'nothing decoded', failed: 'failed' };
+
+let LIVE = null, PLAN = null, CAT = null, failures = 0, seq = 0, liveId = 0;
+
+// ---------------------------------------------------------------- tabs
+const TABS = ['sky', 'passes', 'pictures', 'satellites'];
+const params = new URLSearchParams(location.search);
+const hashTab = location.hash.slice(1).split('&')[0]; // #pictures&pass=12 opens a pass
+let tab = TABS.includes(hashTab) ? hashTab : params.get('sat') ? 'pictures' : 'sky';
+function showTab(t, focus) {
+  tab = t;
+  for (const id of TABS) {
+    const b = $('tab-' + id);
+    b.setAttribute('aria-selected', String(id === t)); b.tabIndex = id === t ? 0 : -1;
+    $('pane-' + id).hidden = id !== t;
+  }
+  const keep = t === 'pictures' ? (location.hash.match(/&pass=\d+/) || [''])[0] : '';
+  history.replaceState(null, '', location.pathname + location.search + '#' + t + keep);
+  if (focus) $('tab-' + t).focus();
+  if (t === 'sky') { setTimeout(() => map.invalidateSize(), 0); renderSky(); }
+  if (t === 'passes') loadPlan();
+  if (t === 'pictures') loadGallery();
+  if (t === 'satellites') loadCatalog();
+}
+document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+document.querySelector('.tabs').addEventListener('keydown', e => {
+  const i = TABS.indexOf(tab);
+  if (e.key === 'ArrowRight') showTab(TABS[(i + 1) % TABS.length], true);
+  else if (e.key === 'ArrowLeft') showTab(TABS[(i + TABS.length - 1) % TABS.length], true);
+});
+document.addEventListener('click', e => { const b = e.target.closest('[data-goto]'); if (b) showTab(b.dataset.goto); });
+
+// ---------------------------------------------------------------- live
+async function poll() {
+  try { LIVE = await getJSON(`api/live?since=${liveId ? seq : 0}`); failures = 0; }
+  catch {
+    if (++failures === 2) { $('live-pill').className = 'pill bad'; $('live-pill').children[1].textContent = 'not reachable'; $('live-pill').hidden = false; }
+    return;
+  }
+  takeRows();
+  render();
+}
+function render() {
+  if (!LIVE) return;
+  const rec = LIVE.live.length, rs = LIVE.radios, ok = rs.filter(r => r.state === 'standby' || r.state === 'recording').length;
+  $('live-pill').className = 'pill ' + (rec ? 'ok' : ok ? 'ok' : rs.length ? 'warn' : '');
+  $('live-pill').children[1].textContent = rec ? 'recording' : ok ? 'live' : rs.length ? 'starting' : 'no radio';
+  $('live-pill').hidden = !rs.length; // the radios pill beside it says "no radio"
+  renderElPill();
+  renderRadios();
+  const st = [], n = LIVE.next.find(x => x.state === 'record');
+  if (rec) st.push(`<span class="stat">recording <b>${esc(LIVE.live[0].pass.name)}</b></span>`);
+  else if (n) st.push(`<span class="stat">next <b>${esc(n.name)}</b> in <b>${dur(Date.parse(n.aos) - Date.now())}</b></span>`);
+  st.push(`<span class="stat"><b>${LIVE.stats.today}</b> pass${LIVE.stats.today === 1 ? '' : 'es'} today</span>`);
+  if (LIVE.decoding.pass) st.push(`<span class="stat">decoding${LIVE.decoding.queued ? ` · ${LIVE.decoding.queued} waiting` : ''}</span>`);
+  $('stats').innerHTML = st.join('');
+  $('tc-sky').innerHTML = rec ? ' <span class="sdot recording" role="img" aria-label="recording"></span>' : '';
+  $('tc-passes').textContent = LIVE.next.length ? ` ${LIVE.next.filter(x => Date.parse(x.aos) - Date.now() < 86400e3).length}` : '';
+  if (tab === 'sky') renderSky();
+}
+function renderElPill() {
+  const p = $('el-pill'), e = LIVE.elements;
+  const old = (LIVE.positions || []).length === 0 && e.sets === 0;
+  const stale = e.online && e.problem && (!e.fetched || Date.now() - Date.parse(e.fetched) > 7 * 86400e3);
+  p.hidden = !(old || stale);
+  if (!p.hidden) {
+    p.className = 'pill warn';
+    p.children[1].textContent = old ? 'no orbital elements' : 'elements not updated';
+    p.title = old ? 'No orbital elements: paste or upload them under Satellites.' : `Could not fetch new elements: ${e.problem}`;
+  }
+}
+
+// ---------------------------------------------------------------- the radios dropdown
+const radioPill = $('radio-pill'), radioPop = $('radio-pop');
+const STATE_TEXT = { standby: 'waiting for the next pass', recording: 'recording', waiting: 'not started' };
+function renderRadios() {
+  const rs = LIVE?.radios || [];
+  Diphy.radioPill(radioPill, rs.map(r => ({ name: r.name, on: r.state === 'standby' || r.state === 'recording', state: r.state })),
+    rs.some(r => r.state === 'recording') ? 'ready, recording' : 'ready');
+  if (radioPop.hidden) return;
+  $('radio-list').innerHTML = rs.length ? rs.map(r => {
+    const facts = [
+      ['State', STATE_TEXT[r.state] || r.state],
+      r.pass ? ['Recording', `${r.pass.name} ${r.pass.downlink.name}, until ${hhmm(r.pass.los)}`] : null,
+      r.next ? ['Next', `${r.next.name} ${r.next.downlink.name}, ${when(r.next.aos)}`] : null,
+      r.satellites ? ['Satellites', r.satellites] : null,
+      r.lat != null && r.located ? ['Location', `${r.lat.toFixed(3)}, ${r.lon.toFixed(3)}${r.located === 'setting' ? '' : r.located === 'simulator' ? ' (the simulator’s)' : ' (RECEIVER_LAT/LON)'}`] : null,
+      r.min_el != null && r.located ? ['Records from', `${r.min_el}° up`] : null,
+      r.rotator ? ['Rotator', r.rotator] : null,
+      r.rows ? ['Passes recorded', `${r.rows.toLocaleString()} since the tool started`] : null,
+    ].filter(Boolean);
+    return `<div class="dev" style="margin-bottom:6px"><div class="dev-top"><span class="sdot ${esc(r.state)}"></span><b title="${esc(r.name)}">${esc(Diphy.radioName(r.name))}</b>
+        ${r.kind ? `<span class="tag">${esc(r.kind)}</span>` : ''}</div>
+      <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      ${r.error ? `<div class="derr">${esc(r.error)}</div>` : ''}
+      ${r.command ? `<details><summary>Command</summary><code>${esc(r.command)}</code></details>` : ''}</div>`;
+  }).join('') : '<span class="hint">No radio assigned to Satellites.</span>';
+}
+function toggleRadios(open) {
+  open ??= radioPop.hidden;
+  radioPop.hidden = !open;
+  radioPill.setAttribute('aria-expanded', String(open));
+  if (open) renderRadios();
+}
+radioPill.addEventListener('click', e => { e.stopPropagation(); toggleRadios(); });
+document.addEventListener('click', e => { if (!radioPop.hidden && !radioPop.contains(e.target)) toggleRadios(false); });
+
+// ---------------------------------------------------------------- sky: now or next
+function renderSky() {
+  if (!LIVE) return;
+  const noRadio = !LIVE.radios.length;
+  $('sky-empty').hidden = !noRadio;
+  renderNow();
+  drawDome();
+  drawMap();
+  renderLatest();
+}
+function renderNow() {
+  const live = LIVE.live[0], nexts = LIVE.next.filter(x => x.state === 'record');
+  const body = $('now-body');
+  if (live) {
+    const p = live.pass, pos = (LIVE.positions || []).find(x => x.norad === p.norad);
+    $('now-title').textContent = 'On the air';
+    $('now-radio').textContent = Diphy.radioName(live.radio);
+    const t0 = Date.parse(p.aos), t1 = Date.parse(p.los), now = Date.now();
+    const snr = live.snr_db || 0;
+    if (body.dataset.mode !== 'live' + live.id) {
+      body.dataset.mode = 'live' + live.id;
+      body.innerHTML = `<div class="row" style="justify-content:space-between;align-items:flex-start"><div><div class="sat-name" id="n-name"></div>
+          <div class="sub" id="n-link"></div></div><span class="state rec"><span class="sdot recording" aria-hidden="true"></span>Recording</span></div>
+        <div class="row" style="margin-top:12px;align-items:flex-end;gap:18px"><div><div class="big" id="n-snr">–</div><div class="hint">above the noise</div></div>
+          <div style="flex:1;min-width:140px"><div class="hint">Signal, peak <span id="n-peak" class="num">–</span></div><div class="meter" title="0 to 30 dB above the noise"><i id="n-meter"></i></div></div></div>
+        <dl class="facts2"><div><dt>Elevation</dt><dd id="n-el">–</dd></div><div><dt>Direction</dt><dd id="n-az">–</dd></div><div><dt>Distance</dt><dd id="n-range">–</dd></div>
+          <div><dt>Doppler</dt><dd id="n-dop">–</dd></div><div><dt>Recorded</dt><dd id="n-bytes">–</dd></div><div><dt>Sets in</dt><dd id="n-left">–</dd></div></dl>
+        <div class="progress" title="The pass, from rise to set"><i id="n-prog"></i></div>
+        <div class="wf"><canvas id="wf-cv" height="150" role="img" aria-label="Waterfall of the recorded channel: frequency across, newest at the top"></canvas>
+          <div class="scale-l"><span id="wf-lo"></span><span>the channel, the Doppler shift taken out · newest at the top</span><span id="wf-hi"></span></div></div>`;
+    }
+    $('n-name').textContent = p.name;
+    $('n-link').textContent = `${p.downlink.name} on ${fmtMHz(p.downlink.freq)} · ${across(p)}`;
+    $('n-snr').innerHTML = `${snr.toFixed(1)}<small>dB</small>`;
+    $('n-peak').textContent = `${(live.peak_snr || 0).toFixed(1)} dB`;
+    $('n-meter').style.width = `${Math.max(0, Math.min(100, snr / 30 * 100))}%`;
+    $('n-el').textContent = pos ? `${pos.el.toFixed(1)}°` : '–';
+    $('n-az').textContent = pos ? `${pos.az.toFixed(0)}° ${compass(pos.az)}` : '–';
+    $('n-range').textContent = pos ? `${Math.round(pos.range_km).toLocaleString()} km` : '–';
+    $('n-dop').textContent = `${signed(live.doppler / 1000, 2)} kHz`;
+    $('n-bytes').textContent = live.bytes ? `${(live.bytes / 1e6).toFixed(live.bytes > 1e8 ? 0 : 1)} MB` : '–';
+    $('n-left').textContent = now < t1 ? dur(t1 - now) : 'now';
+    $('n-prog').style.width = `${Math.max(0, Math.min(100, (now - t0) / (t1 - t0) * 100))}%`;
+    $('wf-lo').textContent = live.span ? `${signed(-live.span / 2000, 0)} kHz` : '';
+    $('wf-hi').textContent = live.span ? `${signed(live.span / 2000, 0)} kHz` : '';
+    drawWaterfall();
+    return;
+  }
+  $('now-title').textContent = 'Next pass';
+  const n = nexts[0];
+  if (!n) {
+    body.dataset.mode = '';
+    $('now-radio').textContent = '';
+    const why = !LIVE.radios.length ? 'Give a radio to Satellites to plan passes.' :
+      LIVE.radios.every(r => r.state === 'waiting') ? 'The radio is not ready: open the radios menu (R) to see why.' :
+      (LIVE.positions || []).length === 0 ? 'No orbital elements yet: paste or upload them under Satellites.' : 'No pass to record in the next day and a half. Under Passes you can choose a lower one.';
+    body.innerHTML = `<p class="hint" style="margin:0">${esc(why)}</p>`;
+    return;
+  }
+  $('now-radio').textContent = Diphy.radioName(n.radio);
+  const key = 'next' + n.key;
+  if (body.dataset.mode !== key) {
+    body.dataset.mode = key;
+    const later = nexts.slice(1, 6);
+    body.innerHTML = `<div class="sat-name">${esc(n.name)}</div>
+      <div class="sub">${esc(n.downlink.name)} on ${esc(fmtMHz(n.downlink.freq))} · ${esc(n.downlink.mode)}</div>
+      <div style="margin-top:12px"><div class="big" id="n-count">–</div><div class="hint" id="n-at"></div></div>
+      <dl class="facts2"><div><dt>Highest</dt><dd>${Math.round(n.max_el)}° in the ${compass(n.tca_az)}</dd></div><div><dt>Rises</dt><dd>${hhmm(n.aos)} ${compass(n.aos_az)}</dd></div>
+        <div><dt>Sets</dt><dd>${hhmm(n.los)} ${compass(n.los_az)}</dd></div><div><dt>Length</dt><dd>${mins(Date.parse(n.los) - Date.parse(n.aos))}</dd></div>
+        <div><dt>Light</dt><dd>${n.daylight ? 'Day' : 'Night'}</dd></div><div><dt>Gives</dt><dd title="${esc(n.downlink.gives || '')}">${esc(n.downlink.decoder === 'audio' ? 'a recording' : 'pictures')}</dd></div></dl>
+      ${n.daylight || n.downlink.decoder === 'audio' ? '' : '<p class="note-line">At night only the infrared channels show anything.</p>'}
+      ${later.length ? `<ul class="later" aria-label="Later passes">${later.map(x => `<li><span class="t">${esc(hhmm(x.aos))}</span>
+        <span class="n">${esc(x.name)} <span class="muted">${esc(x.downlink.name)}${dayWord(x.aos) !== 'Today' ? ' · ' + esc(dayWord(x.aos)) : ''}</span></span><span class="e">${Math.round(x.max_el)}°</span></li>`).join('')}</ul>` : ''}`;
+  }
+  const left = Date.parse(n.aos) - Date.now();
+  $('n-count').innerHTML = left > 0 ? `${dur(left)}<small>to go</small>` : 'Rising now';
+  $('n-at').textContent = `${when(n.aos)}, ${across(n)}`;
+}
+
+// The live waterfall: rows of dB above the floor, newest at the top.
+let wfRows = [], wfSpan = 0; // a new pass starts them over (takeRows)
+function takeRows() {
+  const l = LIVE?.live[0];
+  if (!l) { liveId = 0; seq = 0; return; }
+  if (l.id !== liveId) { liveId = l.id; wfRows = []; }
+  for (const r of l.rows || []) wfRows.push(r);
+  if (wfRows.length > 240) wfRows = wfRows.slice(-240);
+  seq = l.seq; wfSpan = l.span;
+}
+function drawWaterfall() {
+  const cv = $('wf-cv');
+  if (!cv) return;
+  const W = 128, H = 240;
+  cv.width = W; cv.height = H;
+  const c = cv.getContext('2d'), im = c.createImageData(W, H), m = Diphy.colormap();
+  const bg = css('--cv-wf-bg');
+  c.fillStyle = bg; c.fillRect(0, 0, W, H);
+  wfRows.slice().reverse().forEach((row, y) => {
+    for (let x = 0; x < W && x < row.length; x++) {
+      const v = Math.max(0, Math.min(255, (row[x] + 2) / 26 * 255)), [r, g, b] = m[v | 0], o = (y * W + x) * 4;
+      im.data[o] = r; im.data[o + 1] = g; im.data[o + 2] = b; im.data[o + 3] = 255;
+    }
+  });
+  if (wfRows.length) c.putImageData(im, 0, 0, 0, 0, W, Math.min(H, wfRows.length));
+}
+
+// ---------------------------------------------------------------- the sky dome
+let domeHit = [], domeTrack = null, domeTrackKey = '';
+async function domeTrackFor(item) {
+  if (!item) { domeTrack = null; domeTrackKey = ''; return; }
+  if (domeTrackKey === item.key) return;
+  domeTrackKey = item.key;
+  try { domeTrack = await getJSON(`api/track?norad=${item.norad}&from=${encodeURIComponent(item.aos)}&to=${encodeURIComponent(item.los)}&step=15${item.radio ? '&radio=' + encodeURIComponent(item.radio) : ''}`); }
+  catch { domeTrack = null; }
+  drawDome();
+}
+function polar(size, az, el) {
+  const R = size / 2 - 22, r = R * (90 - Math.max(0, el)) / 90, a = (az - 90) * Math.PI / 180;
+  return [size / 2 + r * Math.cos(a), size / 2 + r * Math.sin(a)];
+}
+function drawPolarGrid(c, size, small) {
+  const R = size / 2 - 22, cx = size / 2;
+  if (R < 10) return; // not laid out yet
+  c.fillStyle = css('--cv-plot-bg'); c.beginPath(); c.arc(cx, cx, R, 0, 2 * Math.PI); c.fill();
+  c.strokeStyle = css('--cv-plot-grid'); c.lineWidth = 1;
+  for (const el of [0, 30, 60]) { c.beginPath(); c.arc(cx, cx, R * (90 - el) / 90, 0, 2 * Math.PI); c.stroke(); }
+  for (let az = 0; az < 360; az += 45) { const [x, y] = polar(size, az, 0); c.beginPath(); c.moveTo(cx, cx); c.lineTo(x, y); c.stroke(); }
+  c.strokeStyle = css('--cv-axis-line'); c.beginPath(); c.arc(cx, cx, R, 0, 2 * Math.PI); c.stroke();
+  c.fillStyle = css('--cv-axis-text'); c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `${small ? 10 : 11.5}px ${FONT}`;
+  for (const [az, l] of [[0, 'N'], [90, 'E'], [180, 'S'], [270, 'W']]) { const [x, y] = polar(size + 24, az, -8); c.fillText(l, x - 12, y - 12); }
+  if (!small) { c.font = `10px ${FONT}`; for (const el of [30, 60]) { const [x, y] = polar(size, 180, el); c.fillText(el + '°', x + 12, y); } }
+}
+function drawTrack(c, size, pts, color, dashed, width = 2) {
+  c.strokeStyle = color; c.lineWidth = width; c.setLineDash(dashed ? [5, 4] : []); c.lineJoin = 'round';
+  c.beginPath();
+  let on = false;
+  for (const p of pts) {
+    if (p.el < 0) { on = false; continue; }
+    const [x, y] = polar(size, p.az, p.el);
+    if (on) c.lineTo(x, y); else c.moveTo(x, y);
+    on = true;
+  }
+  c.stroke(); c.setLineDash([]);
+  const first = pts.find(p => p.el >= 0);
+  if (first) { const [x, y] = polar(size, first.az, first.el); c.fillStyle = color; c.beginPath(); c.arc(x, y, 3, 0, 2 * Math.PI); c.fill(); }
+}
+function drawDome() {
+  if (!LIVE) return;
+  const cv = $('dome-cv'), { c, w } = setup(cv), size = w;
+  if (size < 80) return; // hidden
+  drawPolarGrid(c, size);
+  const live = LIVE.live[0], next = LIVE.next.find(x => x.state === 'record');
+  const focus = live ? live.pass : next;
+  domeTrackFor(focus);
+  if (domeTrack && focus && domeTrackKey === focus.key) drawTrack(c, size, domeTrack.points, live ? css('--ok') : css('--secondary'), !live);
+  domeHit = [];
+  const up = (LIVE.positions || []).filter(p => p.el > 0);
+  for (const p of up) {
+    const [x, y] = polar(size, p.az, p.el);
+    const isFocus = focus && focus.norad === p.norad;
+    c.fillStyle = isFocus && live ? css('--ok') : isFocus ? css('--secondary') : css('--accent2');
+    c.beginPath(); c.arc(x, y, isFocus ? 6 : 4.5, 0, 2 * Math.PI); c.fill();
+    if (isFocus && live) { c.strokeStyle = css('--ok'); c.globalAlpha = .35; c.lineWidth = 6; c.beginPath(); c.arc(x, y, 9, 0, 2 * Math.PI); c.stroke(); c.globalAlpha = 1; }
+    c.fillStyle = css('--cv-caption-strong'); c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = `11px ${FONT}`;
+    c.fillText(p.name, x + 9, y);
+    domeHit.push({ x, y, p });
+  }
+  $('dome-note').textContent = up.length ? `${up.length} above the horizon` : 'none above the horizon';
+  $('dome-legend').innerHTML = [live ? ['Recording', css('--ok')] : null, next && !live ? ['Next pass', css('--secondary')] : null, ['Other satellites up', css('--accent2')]]
+    .filter(Boolean).map(([l, col]) => `<span><i style="background:${col}"></i>${esc(l)}</span>`).join('') + (focus ? `<span><i class="line" style="background:${live ? css('--ok') : css('--secondary')}"></i>${esc(focus.name)}’s path</span>` : '');
+}
+$('dome-cv').addEventListener('mousemove', e => {
+  const r = $('dome-cv').getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const h = domeHit.find(d => Math.hypot(d.x - mx, d.y - my) < 10);
+  tipAt($('dome'), h ? `<b>${esc(h.p.name)}</b><br>${h.p.el.toFixed(1)}° up, ${h.p.az.toFixed(0)}° ${compass(h.p.az)}<br>${Math.round(h.p.range_km).toLocaleString()} km away${h.p.sunlit ? '' : ' · in the Earth’s shadow'}` : '', mx, my);
+});
+$('dome-cv').addEventListener('mouseleave', () => tipAt($('dome'), ''));
+
+// ---------------------------------------------------------------- the map
+const map = L.map('map', { zoomControl: true, worldCopyJump: true, attributionControl: true, minZoom: 1 }).setView([52.31, 4.77], 2);
+// Base map: the one Labs keeps (the server's MAP_STYLE_URL, /map/style.json unless
+// set otherwise), drawn by MapLibre GL from PMTiles: a world map, and street detail
+// where a regional extract is installed. It needs no internet and stays bright in
+// Midnight. Without a style (the server's MAP_TILES_URL) a raster tile server is
+// used, darkened in Midnight when MAP_TILES_DARK says it is a light one. A browser
+// without WebGL gets no base map: there may be no internet to fetch tiles from.
+let tiles = null, TILES = null;
+if (window.pmtiles && window.maplibregl) maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
+function setTiles() {
+  if (tiles) tiles.remove();
+  tiles = null;
+  const webgl = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } })();
+  if (TILES.style && L.maplibreGL && webgl) {
+    tiles = L.maplibreGL({ style: new URL(TILES.style, location.href).href, maxZoom: 19 }).addTo(map); // attribution comes from the style
+  } else if (TILES.style) {
+    map.attributionControl.addAttribution('No base map in this browser (it has no WebGL)');
+  } else {
+    tiles = L.tileLayer(TILES.url, { maxZoom: 19, attribution: TILES.attribution, className: TILES.dark_filter ? 'tiles-filter' : '' }).addTo(map);
+  }
+}
+getJSON('api/config').then(c => { TILES = c.tiles?.style || c.tiles?.url ? c.tiles : { style: '/map/style.json' }; setTiles(); })
+  .catch(() => { TILES = { style: '/map/style.json' }; setTiles(); });
+const layers = { tracks: L.layerGroup().addTo(map), foot: L.layerGroup().addTo(map), sats: L.layerGroup().addTo(map), station: L.layerGroup().addTo(map) };
+let tracksAt = 0, TRACKS = null, centred = false, stationKey = '';
+// A satellite chosen on the map or under Satellites: its whole orbit is drawn (the next 100 minutes).
+let mapSat = 0;
+function showOrbit(norad) {
+  mapSat = norad;
+  showTab('sky');
+  const p = (LIVE?.positions || []).find(x => x.norad === norad);
+  setTimeout(() => { drawMap(); if (p) map.panTo([p.lat, p.lon]); $('map').scrollIntoView({ block: 'center' }); }, 50);
+}
+async function loadTracks() {
+  try { TRACKS = await getJSON('api/groundtracks?ahead=100'); tracksAt = Date.now(); } catch { TRACKS = null; }
+}
+// a track split where it crosses the date line, moved next to the point it starts from
+function trackLines(pts) {
+  const out = []; let cur = [], off = 0, prev = null;
+  for (const [la, lo] of pts) {
+    if (prev != null && Math.abs(lo - prev) > 180) { off += lo < prev ? 360 : -360; }
+    cur.push([la, lo + off]); prev = lo;
+  }
+  out.push(cur);
+  return out;
+}
+const SAT_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 5.5l8 8-3 3-8-8z" fill="currentColor" fill-opacity=".35"/><path d="M8 8l-4.5-4.5M16 16l4.5 4.5M5 13l6 6M3 15a6 6 0 0 0 6 6"/></svg>';
+function drawMap() {
+  if (!LIVE || tab !== 'sky') return;
+  if (Date.now() - tracksAt > 5 * 60e3) { tracksAt = Date.now(); loadTracks().then(drawMap); }
+  const live = LIVE.live[0], next = LIVE.next.find(x => x.state === 'record'), focus = live ? live.pass : next;
+  const st = LIVE.station;
+  if (st && stationKey !== `${st.lat},${st.lon}`) {
+    stationKey = `${st.lat},${st.lon}`;
+    layers.station.clearLayers();
+    L.circleMarker([st.lat, st.lon], { radius: 5, color: css('--cv-mark'), weight: 2, fillColor: css('--secondary'), fillOpacity: 1 }).bindTooltip('The antenna').addTo(layers.station);
+    if (!centred) { map.setView([st.lat, 0], 2); centred = true; } // the whole world: the satellites are anywhere on it
+  }
+  layers.tracks.clearLayers(); layers.foot.clearLayers(); layers.sats.clearLayers();
+  const ok = css('--ok'), second = css('--secondary'), cyan = css('--accent2');
+  for (const p of LIVE.positions || []) {
+    if (p.geo) continue;
+    const chosen = mapSat === p.norad, isFocus = (focus && focus.norad === p.norad) || chosen;
+    const col = focus && focus.norad === p.norad ? (live ? ok : second) : chosen ? css('--strong') : cyan;
+    const tr = TRACKS?.tracks?.[p.norad];
+    if (tr && isFocus) for (const ln of trackLines(tr)) L.polyline(ln, { color: col, weight: 2, opacity: .9, dashArray: live && !chosen ? null : '6 5' }).addTo(layers.tracks);
+    else if (tr) for (const ln of trackLines(tr.slice(0, 40))) L.polyline(ln, { color: col, weight: 1.2, opacity: .5 }).addTo(layers.tracks);
+    if (isFocus || p.el > 0) L.circle([p.lat, p.lon], { radius: p.footprint_km * 1000, color: col, weight: 1, opacity: .6, fillColor: col, fillOpacity: .06, interactive: false }).addTo(layers.foot);
+    const icon = L.divIcon({ className: 'sat-ico', html: `<div style="color:${col};position:relative;width:18px;height:18px">${SAT_SVG}<span>${esc(p.name)}</span></div>`, iconSize: [18, 18], iconAnchor: [9, 9] });
+    L.marker([p.lat, p.lon], { icon, keyboard: false }).bindTooltip(`${esc(p.name)}<br>${Math.round(p.alt_km)} km up${p.el > 0 ? `, ${p.el.toFixed(0)}° above your horizon` : ''}<br>${chosen ? 'Click to hide its orbit' : 'Click for its whole orbit'}`)
+      .on('click', () => { mapSat = chosen ? 0 : p.norad; drawMap(); }).addTo(layers.sats);
+  }
+}
+
+function renderLatest() {
+  const l = LIVE.latest || [];
+  $('latest-card').hidden = !l.length;
+  const key = l.map(p => p.id).join();
+  if ($('latest').dataset.key === key) return;
+  $('latest').dataset.key = key;
+  $('latest').innerHTML = l.map(shot).join('');
+}
+
+// ---------------------------------------------------------------- passes
+let planWhich = 'record', selKey = null;
+async function loadPlan() {
+  try { PLAN = await getJSON('api/plan'); } catch (err) { $('plan-rows').innerHTML = `<tr><td colspan="7" class="hint">${esc(err.message)}</td></tr>`; return; }
+  renderPlan();
+  setTimeout(renderPlan, 1500); // again once Labs has given the radios' names
+}
+function renderPlan() {
+  if (!PLAN) return;
+  const items = PLAN.items.filter(it => planWhich === 'all' || it.state === 'record' || it.state === 'recording' || it.chosen);
+  const empty = $('passes-empty');
+  if (!PLAN.radios?.length) {
+    empty.hidden = false;
+    empty.innerHTML = '<h2>No radio to plan for</h2><p>Give a radio to Satellites in <a href="/">Diphy Labs</a> (press R, set <b>Used by → Satellites</b>), with its antenna location: the passes over it appear here.</p>';
+  } else if (!PLAN.items.length) {
+    empty.hidden = false;
+    empty.innerHTML = '<h2>No passes found</h2><p>No satellite this station records rises in the next day and a half. Check the radios’ <b>Satellites</b> setting, and that the satellites have orbital elements (under <b>Satellites</b>).</p>';
+  } else empty.hidden = true;
+  const notes = Object.entries(PLAN.unreachable || {});
+  $('tl-note').textContent = notes.length ? `${notes.length} downlink${notes.length === 1 ? '' : 's'} no radio here can receive (see Satellites)` : '';
+  let day = '', html = '';
+  for (const it of items) {
+    const d = dayWord(it.aos);
+    if (d !== day) { day = d; html += `<tr class="day"><td colspan="7">${esc(d)}</td></tr>`; }
+    const [word, dot] = STATE[it.state] || [it.state, ''];
+    const dim = it.state !== 'record' && it.state !== 'recording';
+    const what = `<span class="what"><span class="sdot ${dot}" aria-hidden="true"></span>${esc(word)}</span><small>${esc(it.state === 'record' || it.state === 'recording' ? Diphy.radioName(it.radio) : it.why || '')}${it.chosen ? ' · by choice' : ''}</small>`;
+    const acts = it.state === 'recording' ? '' : it.chosen
+      ? `<button type="button" class="small" data-choose="" data-key="${esc(it.key)}" title="Leave it to the plan again">Undo</button>`
+      : it.state === 'record' ? `<button type="button" class="small" data-choose="skip" data-key="${esc(it.key)}">Skip</button>`
+      : `<button type="button" class="small" data-choose="record" data-key="${esc(it.key)}">Record</button>`;
+    html += `<tr class="${dim ? 'dim' : ''}${selKey === it.key ? ' sel' : ''}" data-row="${esc(it.key)}">
+      <td><b>${esc(hhmm(it.aos))}</b>–${esc(hhmm(it.los))}</td>
+      <td><button type="button" class="link" style="text-decoration:none;color:inherit" data-preview="${esc(it.key)}" title="Its path across the sky"><b>${esc(it.name)}</b></button><small>${esc(it.downlink.name)} · ${esc(fmtMHz(it.downlink.freq))}</small></td>
+      <td><span class="elbar" aria-hidden="true"><i style="width:${Math.round(it.max_el / 90 * 100)}%"></i></span>${Math.round(it.max_el)}°<small>${compass(it.aos_az)} → ${compass(it.los_az)}</small></td>
+      <td class="hide-s">${mins(Date.parse(it.los) - Date.parse(it.aos))}</td>
+      <td class="hide-s">${it.daylight ? 'Day' : 'Night'}</td>
+      <td>${what}</td><td><div class="acts">${acts}</div></td></tr>`;
+  }
+  $('plan-rows').innerHTML = html || `<tr><td colspan="7" class="hint">${planWhich === 'record' ? 'Nothing to record in this period. “All visible” lists every pass.' : 'No passes.'}</td></tr>`;
+  drawTimeline();
+}
+$('plan-which').addEventListener('click', e => {
+  const b = e.target.closest('button[data-w]'); if (!b) return;
+  planWhich = b.dataset.w;
+  for (const x of $('plan-which').children) x.setAttribute('aria-pressed', String(x === b));
+  renderPlan();
+});
+$('plan-rows').addEventListener('click', async e => {
+  const c = e.target.closest('[data-choose]');
+  if (c) {
+    c.disabled = true;
+    try { await send('POST', 'api/choices', { key: c.dataset.key, action: c.dataset.choose }); await new Promise(r => setTimeout(r, 300)); await loadPlan(); }
+    catch (err) { c.disabled = false; alert(`Could not change the pass: ${err.message}`); }
+    return;
+  }
+  const p = e.target.closest('[data-preview]');
+  if (p) preview(PLAN.items.find(x => x.key === p.dataset.preview));
+});
+let tlHit = [];
+function drawTimeline() {
+  if (!PLAN) return;
+  const radios = PLAN.radios || [], rows = Math.max(1, radios.length) + 1; // a row for what no radio records
+  const cv = $('tl-cv');
+  cv.style.height = `${34 + rows * 26}px`;
+  const { c, w, h } = setup(cv);
+  const t0 = Date.now(), t1 = t0 + PLAN.hours * 3600e3, padL = Math.min(130, Math.max(80, w * .16)), padR = 8, top = 6;
+  const x = t => padL + (t - t0) / (t1 - t0) * (w - padL - padR);
+  $('tl-hours').textContent = Math.round(PLAN.hours);
+  // nights shaded, hours marked
+  c.fillStyle = css('--cv-axis-text'); c.textBaseline = 'top'; c.textAlign = 'center';
+  c.strokeStyle = css('--cv-plot-grid'); c.lineWidth = 1;
+  const H = 3600e3, first = Math.ceil(t0 / H) * H;
+  for (let t = first; t < t1; t += H) {
+    const d = new Date(t), xx = Math.round(x(t)) + .5, major = d.getHours() % 6 === 0;
+    c.globalAlpha = major ? 1 : .45; c.beginPath(); c.moveTo(xx, top); c.lineTo(xx, h - 18); c.stroke(); c.globalAlpha = 1;
+    if (major) c.fillText(d.getHours() === 0 ? d.toLocaleDateString([], { weekday: 'short', day: 'numeric' }) : hhmm(t), xx, h - 15);
+  }
+  const rowY = i => top + i * 26;
+  const names = radios.map(r => r.name).concat(['not recorded']);
+  c.textAlign = 'right'; c.textBaseline = 'middle'; c.font = `11px ${FONT}`;
+  names.forEach((n, i) => { c.fillStyle = i < radios.length ? css('--text') : css('--muted'); c.fillText(i < radios.length ? Diphy.radioName(n) : n, padL - 8, rowY(i) + 11, padL - 12); });
+  tlHit = [];
+  for (const it of PLAN.items) {
+    const ri = it.radio ? radios.findIndex(r => r.name === it.radio) : radios.length;
+    const i = ri < 0 ? radios.length : ri, a = x(Date.parse(it.aos)), b = Math.max(a + 2, x(Date.parse(it.los)));
+    const y = rowY(i) + 3, hh = 16;
+    const col = it.state === 'recording' ? css('--ok') : it.state === 'record' ? css('--accent2') : css('--dot-off');
+    c.globalAlpha = it.state === 'record' || it.state === 'recording' ? .25 + .75 * Math.min(1, it.max_el / 60) : .35;
+    c.fillStyle = col; c.fillRect(a, y, b - a, hh); c.globalAlpha = 1;
+    if (selKey === it.key) { c.strokeStyle = css('--cv-frame'); c.lineWidth = 1.5; c.strokeRect(a - .5, y - .5, b - a + 1, hh + 1); }
+    if (b - a > 46 && (it.state === 'record' || it.state === 'recording')) {
+      c.fillStyle = css('--strong'); c.textAlign = 'left'; c.font = `10px ${FONT}`;
+      c.fillText(it.name.replace(/^METEOR-M/, 'M'), a + 3, y + hh / 2, b - a - 5);
+    }
+    tlHit.push({ a, b, y, hh, it });
+  }
+  c.font = `10.5px ${FONT}`;
+  $('tl-legend').innerHTML = [['Will record (brighter is higher)', css('--accent2')], ['Recording', css('--ok')], ['Too low, overlapped or skipped', css('--dot-off')]]
+    .map(([l, col]) => `<span><i style="background:${col};border-radius:2px"></i>${esc(l)}</span>`).join('');
+}
+$('tl-cv').addEventListener('mousemove', e => {
+  const r = $('tl-cv').getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const h = tlHit.find(t => mx >= t.a - 2 && mx <= t.b + 2 && my >= t.y && my <= t.y + t.hh);
+  tipAt($('timeline'), h ? `<b>${esc(h.it.name)}</b> ${esc(h.it.downlink.name)}<br>${esc(when(h.it.aos))}–${esc(hhmm(h.it.los))}, ${Math.round(h.it.max_el)}° up<br>${esc((STATE[h.it.state] || [h.it.state])[0])}${h.it.why ? ': ' + esc(h.it.why) : ''}` : '', mx, my);
+  $('tl-cv').style.cursor = h ? 'pointer' : '';
+});
+$('tl-cv').addEventListener('mouseleave', () => tipAt($('timeline'), ''));
+$('tl-cv').addEventListener('click', e => {
+  const r = $('tl-cv').getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const h = tlHit.find(t => mx >= t.a - 2 && mx <= t.b + 2 && my >= t.y && my <= t.y + t.hh);
+  if (!h) return;
+  selKey = h.it.key;
+  if (planWhich === 'record' && h.it.state !== 'record' && h.it.state !== 'recording' && !h.it.chosen) { planWhich = 'all'; for (const x of $('plan-which').children) x.setAttribute('aria-pressed', String(x.dataset.w === 'all')); }
+  renderPlan();
+  document.querySelector(`[data-row="${CSS.escape(selKey)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+});
+
+// A pass to come: its path across the sky and its Doppler shift.
+async function preview(it) {
+  if (!it) return;
+  const dlg = $('prev-dlg');
+  $('prev-title').textContent = `${it.name} · ${when(it.aos)}`;
+  $('prev-body').innerHTML = '<p class="hint">Loading…</p>';
+  dlg.showModal();
+  let tr;
+  try { tr = await getJSON(`api/track?norad=${it.norad}&from=${encodeURIComponent(it.aos)}&to=${encodeURIComponent(it.los)}&step=10&freq=${it.downlink.freq}${it.radio ? '&radio=' + encodeURIComponent(it.radio) : ''}`); }
+  catch (err) { $('prev-body').innerHTML = `<p class="hint">${esc(err.message)}</p>`; return; }
+  $('prev-body').innerHTML = `<div class="mini-dome"><canvas id="pv-dome" role="img" aria-label="The pass on the sky dome"></canvas></div>
+    <div style="display:grid;gap:10px;align-content:start"><p style="margin:0">${esc(it.downlink.name)} on ${esc(fmtMHz(it.downlink.freq))}: it ${esc(across(it))}.</p>
+    <dl class="kv"><dt>Rises</dt><dd>${esc(hhmmss(it.aos))}</dd><dt>Highest</dt><dd>${esc(hhmmss(it.tca))}, ${it.max_el.toFixed(1)}°</dd><dt>Sets</dt><dd>${esc(hhmmss(it.los))}</dd>
+      <dt>Closest</dt><dd>${Math.round(Math.min(...tr.points.map(p => p.range_km))).toLocaleString()} km</dd><dt>Light</dt><dd>${it.daylight ? 'the Sun is up here' : 'night here'}${it.sunlit ? '' : ', the satellite is in the Earth’s shadow'}</dd>
+      <dt>Plan</dt><dd>${esc((STATE[it.state] || [it.state])[0])}${it.radio ? ' on ' + esc(Diphy.radioName(it.radio)) : ''}${it.why ? ': ' + esc(it.why) : ''}</dd></dl>
+    <div class="hint">Doppler shift through the pass</div><div class="chart"><canvas id="pv-dop" role="img" aria-label="Doppler shift through the pass"></canvas></div></div>`;
+  const cv = $('pv-dome'), g = setup(cv); // the dialog is open: it has its size
+  drawPolarGrid(g.c, g.w, true); drawTrack(g.c, g.w, tr.points, css('--secondary'), false);
+  plotXY($('pv-dop'), tr.points.map(p => [Date.parse(p.t), p.doppler / 1000]), { color: css('--cv-avg'), yFmt: v => signed(v, 1) + ' kHz', zero: true });
+}
+
+// A small x/y chart: time across.
+function plotXY(cv, pts, o = {}) {
+  const { c, w, h } = setup(cv);
+  if (!pts.length) return;
+  const pad = { l: 56, r: 8, t: 8, b: 20 };
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]).filter(v => v != null);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs, x0 + 1);
+  let y0 = o.y0 ?? Math.min(...ys), y1 = o.y1 ?? Math.max(...ys);
+  if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1; }
+  const X = v => pad.l + (v - x0) / (x1 - x0) * (w - pad.l - pad.r), Y = v => pad.t + (1 - (v - y0) / (y1 - y0)) * (h - pad.t - pad.b);
+  c.strokeStyle = css('--cv-plot-grid'); c.fillStyle = css('--cv-axis-text'); c.lineWidth = 1; c.textAlign = 'right'; c.textBaseline = 'middle';
+  for (let i = 0; i <= 3; i++) { const v = y0 + (y1 - y0) * i / 3, yy = Math.round(Y(v)) + .5; c.beginPath(); c.moveTo(pad.l, yy); c.lineTo(w - pad.r, yy); c.stroke(); c.fillText(o.yFmt ? o.yFmt(v) : v.toFixed(1), pad.l - 6, yy); }
+  c.textAlign = 'center'; c.textBaseline = 'top';
+  for (let i = 0; i <= 3; i++) { const t = x0 + (x1 - x0) * i / 3; c.fillText(hhmm(t), X(t), h - pad.b + 5); }
+  if (o.zero && y0 < 0 && y1 > 0) { c.strokeStyle = css('--cv-axis-line'); c.beginPath(); c.moveTo(pad.l, Math.round(Y(0)) + .5); c.lineTo(w - pad.r, Math.round(Y(0)) + .5); c.stroke(); }
+  c.strokeStyle = o.color || css('--cv-avg'); c.lineWidth = 1.6; c.lineJoin = 'round'; c.beginPath();
+  let on = false;
+  for (const [a, b] of pts) { if (b == null) { on = false; continue; } if (on) c.lineTo(X(a), Y(b)); else c.moveTo(X(a), Y(b)); on = true; }
+  c.stroke();
+}
+
+// ---------------------------------------------------------------- pictures
+let gShow = 'pictures', gDays = 30, gSat = params.get('sat') || '', GALLERY = [];
+function shot(p) {
+  const prods = Array.isArray(p.products) ? p.products : [];
+  const main = prods.find(x => x.main) || prods.find(x => x.kind === 'picture');
+  const audio = prods.find(x => x.kind === 'audio');
+  const badge = p.status === 'done' ? '' : `<span class="badge ${p.status === 'recording' ? 'rec' : p.status === 'decoding' ? 'dec' : p.status === 'failed' || p.status === 'empty' ? 'err' : ''}">${esc(STATUS_WORD[p.status] || p.status)}</span>`;
+  const img = main?.thumb ? `<img src="api/files/${p.id}/${main.thumb.split('/').map(encodeURIComponent).join('/')}" alt="" loading="lazy">`
+    : audio ? `<div class="none">A recording to listen to<br>${esc(mins(Date.parse(p.los) - Date.parse(p.aos)))}</div>`
+    : `<div class="none">${p.status === 'decoding' ? 'Decoding…' : p.status === 'recording' ? 'Recording…' : esc(p.error || 'No picture: the signal was too weak to decode')}</div>`;
+  return `<button type="button" class="shot" data-pass="${p.id}" title="${esc(p.name)}, ${esc(when(p.aos))}">
+    <div class="img">${img}${badge}</div>
+    <div class="cap"><b>${esc(p.name)}</b><span>${esc(when(p.aos))} · ${Math.round(p.max_el)}°</span>
+      <span>${esc(p.downlink_name)}${p.peak_snr ? ` · ${p.peak_snr.toFixed(0)} dB` : ''}${p.lines ? ` · ${p.lines.toLocaleString()} lines` : ''}</span></div></button>`;
+}
+async function loadGallery() {
+  let j;
+  try { j = await getJSON(`api/passes?days=${gDays}&show=${gShow}${gSat ? '&norad=' + gSat : ''}`); }
+  catch (err) { $('gallery').innerHTML = `<p class="hint">${esc(err.message)}</p>`; return; }
+  GALLERY = j.passes;
+  const sel = $('g-sat'), opts = j.satellites.map(s => `<option value="${s.norad}">${esc(s.name)} (${s.n})</option>`).join('');
+  if (sel.dataset.opts !== opts) { sel.dataset.opts = opts; sel.innerHTML = '<option value="">Every satellite</option>' + opts; }
+  if (gSat && !j.satellites.some(s => String(s.norad) === gSat)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(gSat)}">NORAD ${esc(gSat)}</option>`);
+  sel.value = gSat;
+  $('tc-pictures').textContent = '';
+  $('gallery').innerHTML = GALLERY.length ? GALLERY.map(shot).join('') :
+    `<div class="hint" style="grid-column:1/-1">${gShow === 'pictures' ? 'No decoded passes in this period yet. “All” shows the passes that gave nothing too.' : 'No passes recorded in this period.'}
+     ${LIVE?.next?.[0] ? ` The next is ${esc(LIVE.next[0].name)} ${esc(when(LIVE.next[0].aos))}.` : ''}</div>`;
+  const want = location.hash.match(/pass=(\d+)/);
+  if (want && !$('pass-dlg').open) openPass(+want[1]);
+}
+$('g-sat').addEventListener('change', e => { gSat = e.target.value; loadGallery(); });
+$('g-show').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (!b) return; gShow = b.dataset.v; for (const x of $('g-show').children) x.setAttribute('aria-pressed', String(x === b)); loadGallery(); });
+$('g-days').addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (!b) return; gDays = +b.dataset.d; for (const x of $('g-days').children) x.setAttribute('aria-pressed', String(x === b)); loadGallery(); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-pass]'); if (b) openPass(+b.dataset.pass); });
+
+// ---------------------------------------------------------------- one pass
+let PASS = null, prodIdx = 0;
+const fileURL = (id, f, dl) => `api/files/${id}/${f.split('/').map(encodeURIComponent).join('/')}${dl ? '?download=1' : ''}`;
+async function openPass(id) {
+  let j;
+  try { j = await getJSON(`api/passes/${id}`); } catch (err) { alert(err.message); return; }
+  PASS = j;
+  const p = j.pass, prods = Array.isArray(p.products) ? p.products : [];
+  prodIdx = Math.max(0, prods.findIndex(x => x.main));
+  $('pass-title').textContent = `${p.name} · ${when(p.aos)}`;
+  const list = (tab === 'pictures' ? GALLERY : LIVE?.latest) || [], at = list.findIndex(x => x.id === p.id);
+  $('pass-pos').textContent = at >= 0 ? `${at + 1} of ${list.length}` : '';
+  $('pass-prev').disabled = !(at > 0); $('pass-next').disabled = !(at >= 0 && at < list.length - 1);
+  $('pass-prev').onclick = () => openPass(list[at - 1].id); $('pass-next').onclick = () => openPass(list[at + 1].id);
+  if (!$('pass-dlg').open) $('pass-dlg').showModal(); // first: its charts need their size
+  renderPass();
+  history.replaceState(null, '', location.pathname + location.search + '#' + tab + '&pass=' + p.id);
+}
+function renderPass() {
+  const p = PASS.pass, prods = Array.isArray(p.products) ? p.products : [];
+  const pics = prods.filter(x => x.kind === 'picture'), audio = prods.find(x => x.kind === 'audio'), data = prods.filter(x => x.kind === 'data');
+  const cur = pics[Math.min(prodIdx, pics.length - 1)];
+  const viewer = cur ? `<div class="stage" id="stage"><img src="${fileURL(p.id, cur.file)}" alt="${esc(cur.name)} from ${esc(p.name)}" id="stage-img"></div>
+      <div class="row" style="justify-content:space-between;margin-top:6px"><span class="hint">${esc(cur.name)} · ${cur.w}×${cur.h}</span>
+        <span class="row"><a href="${fileURL(p.id, cur.file)}" target="_blank" rel="noopener">Open full size</a><a href="${fileURL(p.id, cur.file, 1)}">Download</a></span></div>
+      ${pics.length > 1 ? `<div class="chips" role="group" aria-label="Pictures of this pass">${pics.map((x, i) => `<button type="button" data-prod="${i}" aria-pressed="${x === cur}">${esc(x.name)}</button>`).join('')}</div>` : ''}`
+    : audio ? `<div class="card" style="background:var(--card)"><h2>Recording</h2><audio controls preload="metadata" src="${fileURL(p.id, audio.file)}"></audio>
+        <div class="row" style="justify-content:space-between;margin-top:6px"><span class="hint">FM audio of ${esc(p.downlink_name)}, the Doppler shift taken out</span><a href="${fileURL(p.id, audio.file, 1)}">Download WAV</a></div></div>`
+    : `<div class="empty" style="grid-column:auto"><h2>${p.status === 'recording' ? 'Recording…' : p.status === 'decoding' ? 'Decoding…' : 'Nothing decoded'}</h2>
+        <p>${p.status === 'decoding' ? 'SatDump is working on it; the pictures appear here in a minute or two.' : p.status === 'recording' ? 'The satellite is still up.' :
+          esc(p.error || `The signal never stood far enough out of the noise to decode (strongest ${(p.peak_snr || 0).toFixed(0)} dB). Weather pictures need about 6 dB or more.`)}</p></div>`;
+  const facts = [['Downlink', `${p.downlink_name} on ${fmtMHz(p.freq_hz)}`], ['Radio', Diphy.radioName(p.radio)], ['Pass', `${hhmm(p.aos)}–${hhmm(p.los)}, ${mins(Date.parse(p.los) - Date.parse(p.aos))}`],
+    ['Highest', `${p.max_el.toFixed(0)}°, from the ${compass(p.aos_az)} to the ${compass(p.los_az)}`], ['Light', p.daylight ? 'Day' : 'Night'],
+    ['Signal', p.peak_snr ? `strongest ${p.peak_snr.toFixed(1)} dB, average ${p.mean_snr.toFixed(1)} dB` : '–'],
+    p.lines ? ['Decoded', `${p.lines.toLocaleString()} lines`] : null, ['Status', STATUS_WORD[p.status] || p.status],
+    p.bytes ? ['Recording', `${(p.bytes / 1e6).toFixed(0)} MB at ${(p.rate / 1e3).toFixed(0)} kS/s${p.kept ? ', kept' : ''}`] : null].filter(Boolean);
+  $('pass-body').innerHTML = `<div class="viewer">${viewer}</div>
+    <div class="side">
+      <dl class="kv">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      ${p.error && p.status !== 'empty' ? `<div class="warn-line">${esc(p.error)}</div>` : ''}
+      <div><div class="hint">Signal through the pass, dB above the noise</div><div class="chart"><canvas id="ps-snr" role="img" aria-label="Signal to noise through the pass"></canvas></div></div>
+      ${PASS.sky ? '<div><div class="hint">Its path across the sky</div><div class="mini-dome"><canvas id="ps-dome" role="img" aria-label="The pass on the sky dome"></canvas></div></div>' : ''}
+      ${data.length ? `<div><div class="hint">Data</div>${data.map(d => `<div><a href="${fileURL(p.id, d.file, 1)}">${esc(d.name)}</a> <span class="hint">${(d.bytes / 1e6).toFixed(1)} MB</span></div>`).join('')}</div>` : ''}
+      <div class="row">${p.kept && p.decoder === 'satdump' && p.status !== 'decoding' && p.status !== 'recording' ? '<button type="button" class="small" id="ps-redo">Decode again</button>' : ''}
+        ${p.status !== 'decoding' && p.status !== 'recording' ? '<button type="button" class="small" id="ps-del">Delete this pass</button>' : ''}</div>
+      ${PASS.log ? `<details class="log"><summary>SatDump’s log</summary><pre>${esc(PASS.log)}</pre></details>` : ''}
+    </div>`;
+  const snr = Array.isArray(p.snr) ? p.snr : [];
+  plotXY($('ps-snr'), snr.map(([t, v]) => [t * 1000, v]), { color: css('--cv-avg'), y0: 0, y1: Math.max(10, ...snr.map(x => x[1])) * 1.1, yFmt: v => v.toFixed(0) + ' dB' });
+  if (PASS.sky) { const cv = $('ps-dome'), g = setup(cv); drawPolarGrid(g.c, g.w, true); drawTrack(g.c, g.w, PASS.sky.map(([, az, el]) => ({ az, el })), css('--ok'), false); }
+  $('ps-redo')?.addEventListener('click', async () => { try { await send('POST', `api/passes/${p.id}/decode`); openPass(p.id); } catch (err) { alert(err.message); } });
+  $('ps-del')?.addEventListener('click', async () => {
+    if (!confirm(`Delete this pass of ${p.name} and its files, for everyone?`)) return;
+    try { await send('DELETE', `api/passes/${p.id}`); $('pass-dlg').close(); loadGallery(); } catch (err) { alert(err.message); }
+  });
+}
+$('pass-body').addEventListener('click', e => {
+  const b = e.target.closest('[data-prod]');
+  if (b) { prodIdx = +b.dataset.prod; renderPass(); return; }
+  if (e.target.id === 'stage-img') $('stage').classList.toggle('zoom');
+});
+$('pass-dlg').addEventListener('keydown', e => {
+  const pics = (PASS?.pass.products || []).filter(x => x.kind === 'picture');
+  if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && pics.length > 1 && !e.target.closest('input, select, textarea, audio')) {
+    e.preventDefault();
+    prodIdx = (prodIdx + (e.key === 'ArrowRight' ? 1 : pics.length - 1)) % pics.length;
+    renderPass();
+  }
+});
+$('pass-dlg').addEventListener('close', () => history.replaceState(null, '', location.pathname + location.search + '#' + tab));
+for (const d of document.querySelectorAll('dialog')) {
+  d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+}
+
+// ---------------------------------------------------------------- the catalogue
+// Every satellite's passes over the antenna, predicted whether a radio records them or not.
+const openPasses = new Set();
+function nextOver(s) {
+  if (s.age_days == null) return 'no passes without orbital elements';
+  if (!CAT.station) return 'set an antenna location on a radio to see its passes';
+  const p = s.passes.find(x => Date.parse(x.los) > Date.now());
+  if (!p) return `no pass above ${CAT.min_el}° in the next ${CAT.hours} hours`;
+  const up = Date.parse(p.aos) <= Date.now();
+  return `${up ? 'up now' : `next pass <b>${esc(when(p.aos))}</b>`}, ${Math.round(p.max_el)}° up in the ${compass(p.tca_az)}`;
+}
+function satPasses(s) {
+  const rows = s.passes.map(p => {
+    const [word, dot] = STATE[p.state] || (s.radios.length ? ['not planned', ''] : ['not recorded', '']);
+    const why = p.state === 'record' || p.state === 'recording' ? Diphy.radioName(p.radio) : p.why || (s.radios.length ? '' : 'no radio records it');
+    return `<tr class="${p.state === 'record' || p.state === 'recording' ? '' : 'dim'}">
+      <td><b>${esc(dayWord(p.aos))} ${esc(hhmm(p.aos))}</b>–${esc(hhmm(p.los))}</td>
+      <td><span class="elbar" aria-hidden="true"><i style="width:${Math.round(p.max_el / 90 * 100)}%"></i></span>${Math.round(p.max_el)}°<small>${compass(p.aos_az)} → ${compass(p.los_az)}</small></td>
+      <td class="hide-s">${mins(Date.parse(p.los) - Date.parse(p.aos))}</td>
+      <td class="hide-s">${p.daylight ? 'Day' : 'Night'}</td>
+      <td><span class="what"><span class="sdot ${dot}" aria-hidden="true"></span>${esc(word)}</span><small>${esc(why)}</small></td></tr>`;
+  }).join('');
+  const from = CAT.station.radio ? `the antenna of ${Diphy.radioName(CAT.station.radio)}` : 'the station';
+  return `<div class="sat-passes"><div class="scroll-x"><table class="list"><caption class="hint" style="text-align:left;caption-side:top;padding-bottom:4px">
+      Passes over ${esc(from)} in the next ${CAT.hours} hours, at least ${CAT.min_el}° up</caption>
+    <thead><tr><th scope="col">Time</th><th scope="col">Highest</th><th scope="col" class="hide-s">Length</th><th scope="col" class="hide-s">Sun</th><th scope="col">Recording</th></tr></thead>
+    <tbody>${rows}</tbody></table></div></div>`;
+}
+async function loadCatalog() {
+  try { CAT = await getJSON('api/satellites'); } catch (err) { $('cat-list').innerHTML = `<p class="hint">${esc(err.message)}</p>`; return; }
+  renderCatalog();
+}
+function renderElStatus() {
+  const e = CAT.elements;
+  const ages = CAT.satellites.filter(s => s.group !== 'simulator' && s.age_days != null).map(s => s.age_days);
+  const oldest = ages.length ? Math.max(...ages) : null, missing = CAT.satellites.filter(s => s.group !== 'simulator' && s.age_days == null).length;
+  $('el-status').innerHTML = `<dl class="kv" style="margin-bottom:10px"><dt>Held</dt><dd>${e.sets.toLocaleString()} element sets</dd>
+    <dt>Oldest in use</dt><dd class="${oldest != null && oldest > CAT.old_days ? 'age old' : ''}">${oldest == null ? '–' : `${oldest.toFixed(1)} days`}${missing ? ` · ${missing} satellite${missing === 1 ? '' : 's'} without any` : ''}</dd>
+    <dt>From the internet</dt><dd>${!e.online ? 'turned off (SATELLITES_TLE_URLS)' : e.fetched ? `last ${ago(e.fetched)}` : 'not yet'}${e.problem ? `<div class="warn-line" style="margin-top:2px">${esc(e.problem)}</div>` : ''}</dd></dl>`;
+  $('el-fetch').disabled = !e.online;
+}
+function renderCatalog() {
+  if (!CAT) return;
+  renderElStatus();
+  const by = {};
+  for (const s of CAT.satellites) (by[s.group] ||= []).push(s);
+  const sim = LIVE?.sim_only;
+  let html = '';
+  for (const g of CAT.groups) {
+    const list = by[g.id];
+    if (!list?.length || (g.id === 'simulator' && !sim && !list.some(s => s.radios.length))) continue;
+    html += `<h3 class="grp-h">${esc(g.name)}<small>${esc(g.needs)}</small></h3>`;
+    for (const s of list) {
+      const age = s.age_days == null ? '<span class="age old">no elements</span>' : `<span class="age${s.age_days > CAT.old_days ? ' old' : ''}" title="Elements of ${esc(new Date(s.epoch).toLocaleString())}, from ${esc(s.source)}">elements ${s.age_days < 1 ? 'from today' : Math.round(s.age_days) === 1 ? 'a day old' : Math.round(s.age_days) + ' days old'}</span>`;
+      const links = s.downlinks.map(d => {
+        const why = CAT.unreachable[`${s.norad}/${d.id}`];
+        return `<div class="${d.enabled ? '' : 'off'}"><span class="f">${esc(fmtMHz(d.freq))}</span><span><b>${esc(d.name)}</b> <span class="muted">${esc(d.mode)}${d.decoder === 'satdump' ? ' · SatDump ' + esc(d.pipeline) : ' · kept as audio'}</span>${d.enabled ? '' : ' <span class="muted">· off</span>'}</span>
+          ${d.gives ? `<span class="hint" style="flex-basis:100%;margin-left:100px">${esc(d.gives)}</span>` : ''}${why ? `<span class="warn-line" style="margin:0 0 0 100px;flex-basis:100%">${esc(why)}</span>` : ''}</div>`;
+      }).join('');
+      html += `<div class="sat-row"><div class="nm"><b>${esc(s.name)}</b><small>NORAD ${s.norad}${s.period_min ? ` · ${Math.round(s.period_min)} min orbit` : ''}${s.edited ? ' · edited' : s.builtin ? '' : ' · added'}</small>
+          <small>${age}</small></div>
+        <div class="links">${links}${s.note ? `<div class="hint">${esc(s.note)}</div>` : ''}</div>
+        <div class="when hint">${nextOver(s)}
+          ${s.radios.length ? `<br>recorded by ${esc(s.radios.map(Diphy.radioName).join(', '))}` : '<br>no radio records it'}${s.last ? `<br>last recorded ${esc(ago(s.last))}` : ''}
+          <br>${s.passes.length ? `<button type="button" class="link" data-sat-passes="${s.norad}" aria-expanded="${openPasses.has(s.norad)}">${openPasses.has(s.norad) ? 'Hide' : 'Show'} the next ${s.passes.length} passes</button> · ` : ''}${
+            s.period_min && s.period_min < 1000 ? `<button type="button" class="link" data-orbit="${s.norad}">Orbit on the map</button>` : ''}
+          ${s.last ? `<br><button type="button" class="link" data-show-sat="${s.norad}">Its recordings</button>` : ''}</div>
+        <div><button type="button" class="small" data-edit="${s.norad}">Edit</button></div>
+        ${openPasses.has(s.norad) ? satPasses(s) : ''}</div>`;
+    }
+  }
+  $('cat-list').innerHTML = html || '<p class="hint">The catalogue is empty.</p>';
+}
+$('cat-list').addEventListener('click', e => {
+  const ed = e.target.closest('[data-edit]');
+  if (ed) editSat(CAT.satellites.find(s => s.norad === +ed.dataset.edit));
+  const ps = e.target.closest('[data-sat-passes]');
+  if (ps) { const n = +ps.dataset.satPasses; openPasses.has(n) ? openPasses.delete(n) : openPasses.add(n); renderCatalog(); $('cat-list').querySelector(`[data-sat-passes="${n}"]`)?.focus(); }
+  const ob = e.target.closest('[data-orbit]');
+  if (ob) showOrbit(+ob.dataset.orbit);
+  const sh = e.target.closest('[data-show-sat]');
+  if (sh) { gSat = sh.dataset.showSat; gShow = ''; for (const x of $('g-show').children) x.setAttribute('aria-pressed', String(x.dataset.v === '')); showTab('pictures'); }
+});
+$('cat-add').addEventListener('click', () => editSat(null));
+function dlFields(d, i) {
+  return `<fieldset class="dl-edit" data-dl="${i}" style="margin:0"><legend class="hint">Downlink ${i + 1}</legend>
+    <label>Name<input name="name" value="${esc(d.name)}" required></label>
+    <label>Frequency, MHz<input name="freq" inputmode="decimal" value="${d.freq ? +(d.freq / 1e6).toFixed(6) : ''}" required></label>
+    <label>Width, kHz<input name="bw" inputmode="decimal" value="${d.bandwidth ? +(d.bandwidth / 1e3).toFixed(1) : ''}"></label>
+    <label>Record at, kS/s<input name="rate" inputmode="decimal" value="${d.rate ? +(d.rate / 1e3).toFixed(1) : ''}" required></label>
+    <label class="wide">Modulation<input name="mode" value="${esc(d.mode)}"></label>
+    <label>Decoder<select name="decoder"><option value="satdump"${d.decoder === 'satdump' ? ' selected' : ''}>SatDump</option><option value="audio"${d.decoder === 'audio' ? ' selected' : ''}>FM audio</option></select></label>
+    <label>SatDump pipeline<input name="pipeline" value="${esc(d.pipeline || '')}" placeholder="meteor_m2-x_lrpt_80k"></label>
+    <label class="wide">Gives<input name="gives" value="${esc(d.gives || '')}"></label>
+    <label style="display:flex;gap:6px;align-items:center;align-self:end"><input type="checkbox" name="enabled"${d.enabled ? ' checked' : ''}> recorded</label>
+    <input type="hidden" name="id" value="${esc(d.id)}"></fieldset>`;
+}
+function editSat(s) {
+  const isNew = !s;
+  s ||= { norad: '', name: '', group: 'weather', note: '', downlinks: [{ id: 'main', name: '', freq: 0, bandwidth: 0, rate: 0, mode: '', decoder: 'satdump', pipeline: '', enabled: true }] };
+  $('sat-title').textContent = isNew ? 'Add a satellite' : `Edit ${s.name}`;
+  const f = $('sat-form');
+  f.innerHTML = `<div class="form"><label for="sf-norad">NORAD number</label><input id="sf-norad" name="norad" inputmode="numeric" value="${esc(s.norad)}" ${isNew ? '' : 'readonly'} required>
+      <label for="sf-name">Name</label><input id="sf-name" name="name" value="${esc(s.name)}" required>
+      <label for="sf-group">Group</label><select id="sf-group" name="group">${CAT.groups.filter(g => g.id !== 'simulator' || s.group === 'simulator').map(g => `<option value="${g.id}"${g.id === s.group ? ' selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
+      <label for="sf-note">Note</label><input id="sf-note" name="note" value="${esc(s.note || '')}"></div>
+    <div id="sf-dls" style="display:grid;gap:10px">${s.downlinks.map(dlFields).join('')}</div>
+    <div class="row"><button type="button" class="small" id="sf-add-dl">Add a downlink</button></div>
+    <p class="hint" style="margin:0">A pipeline is one of SatDump's, e.g. <code>meteor_m2-x_lrpt_80k</code>, <code>meteor_hrpt</code>, <code>metop_ahrpt</code>, <code>noaa_apt</code>. Record at a rate about twice the signal's width.</p>
+    <div class="err-msg" id="sf-msg" role="alert"></div>
+    <div class="row" style="justify-content:space-between"><span>${isNew ? '' : s.builtin ? `<button type="button" class="small" id="sf-reset"${s.edited ? '' : ' disabled'}>Back to the built-in entry</button>` : '<button type="button" class="small" id="sf-reset">Remove this satellite</button>'}</span>
+      <span class="row"><button type="button" class="small" data-close>Cancel</button><button type="submit" class="primary">Save</button></span></div>`;
+  $('sf-add-dl').onclick = () => {
+    const n = f.querySelectorAll('[data-dl]').length;
+    $('sf-dls').insertAdjacentHTML('beforeend', dlFields({ id: 'd' + (n + 1), name: '', freq: 0, rate: 0, mode: '', decoder: 'satdump', enabled: true }, n));
+  };
+  $('sf-reset')?.addEventListener('click', async () => {
+    if (!confirm(s.builtin ? `Give ${s.name} its built-in frequencies back?` : `Remove ${s.name} from the catalogue?`)) return;
+    try { await send('DELETE', `api/satellites/${s.norad}`); $('sat-dlg').close(); loadCatalog(); } catch (err) { $('sf-msg').textContent = err.message; }
+  });
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const num = v => parseFloat(String(v).replace(',', '.'));
+    const out = { norad: parseInt(f.norad.value, 10), name: f.name.value.trim(), group: f.group.value, note: f.note.value.trim(), downlinks: [] };
+    for (const fs of f.querySelectorAll('[data-dl]')) {
+      const q = n => fs.querySelector(`[name="${n}"]`);
+      out.downlinks.push({ id: q('id').value, name: q('name').value.trim(), freq: num(q('freq').value) * 1e6, bandwidth: (num(q('bw').value) || 0) * 1e3,
+        rate: num(q('rate').value) * 1e3, mode: q('mode').value.trim(), decoder: q('decoder').value, pipeline: q('pipeline').value.trim(), gives: q('gives').value.trim(), enabled: q('enabled').checked });
+    }
+    try { await send('PUT', `api/satellites/${out.norad}`, out); $('sat-dlg').close(); loadCatalog(); }
+    catch (err) { $('sf-msg').textContent = err.message; }
+  };
+  $('sat-dlg').showModal();
+  (isNew ? $('sf-norad') : $('sf-name')).focus();
+}
+// elements: paste, upload, fetch
+async function addElements(body, raw) {
+  $('el-msg').textContent = 'Reading…';
+  try {
+    const j = await send('POST', 'api/elements', body, raw);
+    $('el-msg').textContent = `${j.read} element set${j.read === 1 ? '' : 's'} read, ${j.newer} newer than those held.${j.problems?.length ? ` ${j.problems.length} could not be read.` : ''}`;
+    $('el-paste').value = '';
+    loadCatalog();
+  } catch (err) { $('el-msg').textContent = err.message; }
+}
+$('el-add').addEventListener('click', () => { if ($('el-paste').value.trim()) addElements($('el-paste').value, true); });
+$('el-file').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; const fd = new FormData(); fd.append('file', f); addElements(fd, true); e.target.value = ''; });
+$('el-fetch').addEventListener('click', async () => {
+  $('el-fetch').disabled = true; $('el-msg').textContent = 'Fetching from CelesTrak…';
+  try { await send('POST', 'api/elements/fetch'); $('el-msg').textContent = 'Updated.'; } catch (err) { $('el-msg').textContent = `Could not fetch: ${err.message}`; }
+  loadCatalog();
+});
+
+// ---------------------------------------------------------------- keys, redraws, polling
+document.addEventListener('keydown', e => {
+  if (e.target.closest('.howto') || document.querySelector('dialog[open]')) return;
+  if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Escape') toggleRadios(false);
+  else if (e.key >= '1' && e.key <= '4') showTab(TABS[+e.key - 1]);
+});
+function redraw() {
+  if (!LIVE) return;
+  $('now-body').dataset.mode = '';
+  render();
+  if (tab === 'passes') drawTimeline();
+}
+let rsz = null;
+new ResizeObserver(() => { clearTimeout(rsz); rsz = setTimeout(redraw, 60); }).observe(document.querySelector('main'));
+Diphy.onTheme(() => { stationKey = ''; redraw(); });
+Diphy.onPalette(redraw);
+document.fonts?.ready.then(redraw);
+
+let pollTimer = null, slowTimer = null;
+function startPolling() {
+  if (pollTimer) return;
+  poll();
+  pollTimer = setInterval(poll, 2000);
+  slowTimer = setInterval(() => { if (tab === 'passes') loadPlan(); if (tab === 'pictures' && !$('pass-dlg').open) loadGallery(); if (tab === 'satellites') loadCatalog(); }, 60000);
+}
+function stopPolling() { clearInterval(pollTimer); clearInterval(slowTimer); pollTimer = slowTimer = null; }
+document.addEventListener('visibilitychange', () => document.hidden ? stopPolling() : startPolling());
+showTab(tab);
+startPolling();
+</script>
+</body>
+</html>

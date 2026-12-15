@@ -1,0 +1,814 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Science · Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<script src="/ui/howto.js"></script>
+<style>
+  /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.45 var(--font); }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--line);
+    background: var(--panel); flex-wrap: wrap; row-gap: 8px; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; letter-spacing: .2px; white-space: nowrap; }
+  .hgroup { display: flex; align-items: center; gap: 6px; }
+  .spacer { flex: 1; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+  input, select { border-color: var(--field-line); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--line-hi); }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+  .stat { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stat b { color: var(--strong); font-weight: 600; }
+  .pop a, main a { color: var(--primary); }
+  button.pill[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
+  .pop { width: min(400px, calc(100vw - 32px)); }
+
+  .tabs { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; overflow-x: auto; }
+  .tabs button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 9px 12px 8px;
+    font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid transparent; white-space: nowrap; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--primary); }
+  .tabs .tc { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); margin-left: 4px; }
+  .tabs .sdot { display: inline-block; margin-right: 6px; vertical-align: 1px; }
+
+  main { flex: 1; overflow-y: auto; min-height: 0; }
+  .pane[hidden] { display: none; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 14px 16px 28px; display: grid; gap: 14px; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
+  .full { grid-column: 1 / -1; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+  .card h2 { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--heading);
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card h2 .r { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; display: flex; gap: 8px; align-items: center; }
+  .hint { color: var(--muted); font-size: 11.5px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 4px 10px; background: transparent; color: var(--muted); font-size: 11.5px; }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--strong); }
+  a.dl { font-size: 11.5px; }
+
+  /* Headline numbers */
+  .big { font-family: var(--font-display); font-size: 40px; font-weight: 600; color: var(--strong); font-variant-numeric: tabular-nums; line-height: 1.1; letter-spacing: -.5px; }
+  .big small { font-size: 16px; font-weight: 500; color: var(--text-soft); margin-left: 6px; letter-spacing: 0; }
+  .sub { color: var(--text-soft); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  dl.facts2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; margin: 16px 0 0; }
+  dl.facts2 dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+  dl.facts2 dd { margin: 0; color: var(--strong); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+  .progress { height: 4px; border-radius: 2px; background: var(--cv-plot-grid); overflow: hidden; margin-top: 12px; }
+  .progress i { display: block; height: 100%; background: var(--accent2); width: 0; transition: width .5s; }
+
+  /* Charts */
+  .chart { position: relative; height: 240px; }
+  .chart.short { height: 150px; }
+  .chart.tall { height: 320px; }
+  .chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .tip { position: absolute; pointer-events: none; background: var(--tooltip-bg); border: 1px solid var(--line-hi); border-radius: 6px;
+    padding: 6px 9px; font-size: 11.5px; box-shadow: 0 8px 24px var(--shadow); white-space: nowrap; font-variant-numeric: tabular-nums; z-index: 2; }
+  .tip[hidden] { display: none; }
+  .tip b { color: var(--strong); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; color: var(--muted); font-size: 11.5px; }
+  .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 5px; }
+  .scale { height: 8px; border-radius: 4px; margin-top: 6px; }
+  .scale-l { display: flex; justify-content: space-between; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+
+  /* Echo pictures */
+  .echoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .echo { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--card); min-width: 0; }
+  .echo canvas { display: block; width: 100%; height: 72px; border-radius: 4px; background: var(--cv-wf-bg); image-rendering: pixelated; }
+  .echo .t { display: flex; justify-content: space-between; gap: 6px; margin-top: 5px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .echo .t b { color: var(--strong); font-weight: 600; }
+  .echo .m { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .echo.long { opacity: .6; }
+  .echo.long .m::after { content: " · likely interference"; }
+
+  /* Empty states and notes */
+  .empty { grid-column: 1 / -1; padding: 22px; border: 1px dashed var(--line-hi); border-radius: 10px; color: var(--text-soft); background: var(--panel); }
+  .empty h2 { margin: 0 0 6px; font-size: 15px; color: var(--strong); font-weight: 600; }
+  .empty p { margin: 0 0 8px; max-width: 80ch; }
+  .empty p:last-child { margin-bottom: 0; }
+  .how p { margin: 0 0 8px; max-width: 82ch; color: var(--text-soft); }
+  .how p:last-child { margin-bottom: 0; }
+  code { background: var(--kbd); padding: 0 4px; border-radius: 4px; }
+  .warn-line { color: var(--err-soft); font-size: 11.5px; margin-top: 8px; }
+  .carrier-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  .carrier-head .big { font-size: 32px; }
+  .heard { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line-hi);
+    background: var(--chip); font-size: 12px; font-weight: 600; }
+  .heard i { width: 8px; height: 8px; border-radius: 50%; background: var(--dot-off); }
+  .heard.on i { background: var(--ok); }
+
+  @media (max-width: 900px) { .wrap { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 640px) { .big { font-size: 32px; } .chart { height: 200px; } .chart.tall { height: 260px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Science</h1>
+  <div class="hgroup" id="stats"></div>
+  <span class="spacer"></span>
+  <div class="hgroup">
+    <div class="hgroup" role="status">
+      <span class="pill" id="live-pill" title="Updates every 3 seconds"><i></i><span>connecting…</span></span>
+      <div class="pop-wrap">
+        <button class="pill" id="radio-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="radio-pop" title="Radios"><i></i><span>radios</span> ▾</button>
+        <div id="radio-pop" class="pop" role="dialog" aria-label="Radios" hidden>
+          <section>
+            <h2>Radios measuring</h2>
+            <div id="radio-list"><span class="hint">Loading…</span></div>
+            <p class="hint">Radios are assigned in <a href="/">Diphy Labs</a> (Radios menu, R): set <b>Used by → Science</b>, then pick the
+              <b>Measurement</b> under <b>Settings for Science</b>. Each radio measures one thing; give Science several radios to measure several.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+    <span id="howto-mount"></span>
+    <div id="view-mount" hidden></div>
+  </div>
+</header>
+<script>
+Diphy.view({ mount: document.getElementById('view-mount'), sections: [],
+  note: 'The palette colours the hydrogen waterfall and the meteor echoes.' });
+Howto.button('science', document.getElementById('howto-mount'));
+</script>
+<nav class="tabs" role="tablist" aria-label="Measurements">
+  <button role="tab" id="tab-meteors" data-tab="meteors" aria-selected="true" aria-controls="pane-meteors">Meteors<span class="tc" id="tc-meteors"></span></button>
+  <button role="tab" id="tab-hydrogen" data-tab="hydrogen" aria-selected="false" aria-controls="pane-hydrogen">Hydrogen line<span class="tc" id="tc-hydrogen"></span></button>
+  <button role="tab" id="tab-doppler" data-tab="doppler" aria-selected="false" aria-controls="pane-doppler">Ionosphere<span class="tc" id="tc-doppler"></span></button>
+</nav>
+<main>
+  <!-- ------------------------------------------------------------ meteors -->
+  <section class="pane" id="pane-meteors" role="tabpanel" aria-labelledby="tab-meteors">
+    <div class="wrap">
+      <div class="empty" id="m-empty" hidden>
+        <h2>No radio is counting meteors</h2>
+        <p>Meteors burning up 80–110 km high leave trails of ionised gas that reflect radio for a moment. A transmitter far beyond the horizon,
+          which you cannot normally hear, then pings in for a fraction of a second, or for several seconds after a bright one.
+          Counting those echoes over the hours shows the daily rhythm of meteors and the great showers (Perseids in August, Geminids in December).</p>
+        <p>In Europe the transmitter is the <b>GRAVES</b> space radar in France on <b>143.050 MHz</b>, heard up to about 1500 km away.
+          A simple vertical or a small Yagi for 2 m pointed towards it works, on any radio.
+          In <a href="/">Diphy Labs</a>, press R, set a radio's <b>Used by → Science</b> and its <b>Measurement → Meteor echoes</b>.</p>
+      </div>
+      <section class="card" id="m-now-card" aria-labelledby="h-m-now">
+        <h2 id="h-m-now">This hour <span class="r hint" id="m-tx"></span></h2>
+        <div class="big" id="m-big">–<small>echoes</small></div>
+        <div class="sub" id="m-sub"></div>
+        <dl class="facts2">
+          <div><dt>Last hour</dt><dd id="m-last">–</dd></div>
+          <div><dt>Today</dt><dd id="m-today">–</dd></div>
+          <div><dt>Last echo</dt><dd id="m-ago">–</dd></div>
+          <div><dt>Noise</dt><dd id="m-noise">–</dd></div>
+        </dl>
+        <div class="warn-line" id="m-masked" hidden></div>
+      </section>
+      <section class="card" aria-labelledby="h-m-hours">
+        <h2 id="h-m-hours">Echoes per hour <span class="r"><span class="seg" role="group" aria-label="Period" id="m-period">
+          <button type="button" data-h="24" aria-pressed="true">24 h</button><button type="button" data-h="168">7 days</button><button type="button" data-h="720">30 days</button></span>
+          <a class="dl" id="m-csv" href="api/meteors.csv" download title="Echoes per hour (UTC) this month, as a spreadsheet">CSV</a></span></h2>
+        <div class="chart" id="m-chart"><canvas id="m-cv" role="img" aria-label="Meteor echoes per hour"></canvas><div class="tip" hidden></div></div>
+        <p class="hint" style="margin:6px 0 0" id="m-hint">Meteors come in most before dawn, when your side of the Earth faces the way it travels, and least in the evening.</p>
+      </section>
+      <section class="card full" aria-labelledby="h-m-recent">
+        <h2 id="h-m-recent">Latest echoes <span class="r hint">time across, frequency up · ±1.5 kHz around the carrier</span></h2>
+        <div class="echoes" id="m-echoes"></div>
+        <div class="legend"><span>0 dB</span><div class="scale" id="m-scale" style="flex:1;max-width:220px"></div><span>40 dB above the noise</span></div>
+      </section>
+      <section class="card full how" aria-labelledby="h-m-how">
+        <h2 id="h-m-how">How echoes are counted</h2>
+        <p>The radio listens to ±1.5 kHz around the transmitter's carrier in about 6 Hz steps, ten times a second, the way
+          <a href="https://sourceforge.net/projects/echoes/" rel="noopener" target="_blank">Echoes</a> does. An echo starts when the strongest point rises the
+          <b>threshold</b> (6 dB by default) above where the noise usually peaks, and ends once it has stayed under half that for a second.
+          A carrier that stays up (interference, a birdie of the radio) is masked out, and anything lasting a minute is kept but not counted.</p>
+        <p>Short echoes (a tenth of a second to a second) come from faint meteors whose trails fade fast. Long ones, seconds with a slow
+          fading and drift, are from bright meteors whose dense trails are blown by the upper-air winds. The frequency of an echo against the carrier
+          is its Doppler shift. Hourly counts download as CSV for networks that collect them, such as RMOB.</p>
+      </section>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------------ hydrogen -->
+  <section class="pane" id="pane-hydrogen" role="tabpanel" aria-labelledby="tab-hydrogen" hidden>
+    <div class="wrap">
+      <div class="empty" id="h-empty" hidden>
+        <h2>No radio is on the hydrogen line</h2>
+        <p>Cold hydrogen gas fills the Milky Way, and it glows faintly at exactly 1420.406 MHz. Its spectrum shows the clouds along the line of sight,
+          and their Doppler shifts show how the Galaxy's spiral arms turn. It is one of the few radio-astronomy measurements possible from a garden.</p>
+        <p>It needs a dish or horn antenna (60 cm to 1.5 m), a low-noise amplifier with a filter for 1420 MHz, and an RTL-SDR or a HackRF.
+          In <a href="/">Diphy Labs</a>, press R, set the radio's <b>Used by → Science</b> and <b>Measurement → Hydrogen line</b>, and give its
+          <b>Antenna location</b> and <b>Pointing</b> to see where in the Galaxy it looks.</p>
+      </div>
+      <section class="card" id="h-now-card" aria-labelledby="h-h-now">
+        <h2 id="h-h-now">Latest spectrum <span class="r hint" id="h-radio"></span></h2>
+        <div class="big" id="h-big">–</div>
+        <div class="sub" id="h-sub">Waiting for the first integration…</div>
+        <div class="progress" title="The current integration"><i id="h-prog"></i></div>
+        <dl class="facts2">
+          <div><dt>Galactic l, b</dt><dd id="h-lb">–</dd></div>
+          <div><dt>Pointing</dt><dd id="h-point">–</dd></div>
+          <div><dt>Line area</dt><dd id="h-area">–</dd></div>
+          <div><dt>Integration</dt><dd id="h-int">–</dd></div>
+        </dl>
+        <div class="warn-line" id="h-warn" hidden></div>
+      </section>
+      <section class="card" aria-labelledby="h-h-spec">
+        <h2 id="h-h-spec">Spectrum <span class="r"><span class="seg" role="group" aria-label="Which spectrum" id="h-which">
+          <button type="button" data-w="latest" aria-pressed="true">Latest</button><button type="button" data-w="avg">Average of the period</button></span></span></h2>
+        <div class="chart tall" id="h-chart"><canvas id="h-cv" role="img" aria-label="Hydrogen line spectrum against velocity"></canvas><div class="tip" hidden></div></div>
+        <div class="legend"><span><i style="background:var(--cv-avg)"></i>above the noise, % of the system noise</span><span id="h-frame"></span></div>
+      </section>
+      <section class="card full" aria-labelledby="h-h-wf">
+        <h2 id="h-h-wf">Over time <span class="r"><span class="seg" role="group" aria-label="Period" id="h-period">
+          <button type="button" data-h="6">6 h</button><button type="button" data-h="24" aria-pressed="true">24 h</button><button type="button" data-h="168">7 days</button></span></span></h2>
+        <div class="chart tall" id="h-wf"><canvas id="h-wfcv" role="img" aria-label="Hydrogen line spectra over time"></canvas><div class="tip" hidden></div></div>
+        <div class="scale-l" style="margin-top:6px"><span id="h-wf-lo">–</span><div class="scale" id="h-scale" style="flex:1;margin:4px 10px 0"></div><span id="h-wf-hi">–</span></div>
+        <p class="hint" style="margin:6px 0 0" id="h-wf-hint">A fixed antenna sweeps the sky as the Earth turns: the line moves and changes as different parts of the Galaxy pass through the beam.</p>
+      </section>
+      <section class="card full how" aria-labelledby="h-h-how">
+        <h2 id="h-h-how">How the spectrum is measured</h2>
+        <p>The line is a few percent above the receiver's own noise, so the radio switches between the line (<b>ON</b>) and a few MHz away (<b>OFF</b>)
+          several times a second. Both have the same ripple from the radio and its filters; ON divided by OFF leaves the line on a flat baseline, and a
+          straight line fitted outside ±180 km/s takes away what remains. This is frequency switching, as
+          <a href="https://github.com/0xCoto/Virgo" rel="noopener" target="_blank">Virgo</a> and PICTOR do it.</p>
+        <p>Velocities use the radio convention against the 1420.405752 MHz rest frequency: positive is moving away. With the antenna's location and pointing,
+          <a href="https://www.astropy.org" rel="noopener" target="_blank">astropy</a> works out where it looks (Galactic longitude <i>l</i> and latitude <i>b</i>)
+          and the Earth's and the Sun's motion, so velocities are against the local standard of rest, as in the astronomy books. Without them they are as seen from here.</p>
+      </section>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------------ doppler -->
+  <section class="pane" id="pane-doppler" role="tabpanel" aria-labelledby="tab-doppler" hidden>
+    <div class="wrap">
+      <div class="empty" id="d-empty" hidden>
+        <h2>No radio is following a carrier</h2>
+        <p>A time-signal station's carrier is as steady as an atomic clock. Heard thousands of kilometres away, it has bounced off the ionosphere, and its
+          frequency moves by a fraction of a hertz as that layer rises and falls: down at dawn, up at dusk, with waves when the upper atmosphere ripples. Its level shows when the band opens and closes.</p>
+        <p>WWV, WWVH and BPM are on 5, 10 and 15 MHz, CHU on 3.33, 7.85 and 14.67 MHz. An RTL-SDR with <b>Direct sampling</b> or with an upconverter, or a HackRF, and a wire antenna will do.
+          In <a href="/">Diphy Labs</a>, press R, set the radio's <b>Used by → Science</b> and <b>Measurement → Ionosphere</b>.</p>
+      </div>
+      <div class="full" id="d-cards" style="display:grid;gap:14px"></div>
+      <section class="card full" aria-labelledby="h-d-hist" id="d-hist-card">
+        <h2 id="h-d-hist">History <span class="r"><select id="d-freq" aria-label="Carrier"></select><span class="seg" role="group" aria-label="Period" id="d-period">
+          <button type="button" data-h="24" aria-pressed="true">24 h</button><button type="button" data-h="72">3 days</button><button type="button" data-h="168">7 days</button></span>
+          <a class="dl" id="d-csv" href="#" download title="This month's readings of the carrier, every 10 seconds, as a spreadsheet">CSV</a></span></h2>
+        <div class="chart" id="d-chart"><canvas id="d-cv" role="img" aria-label="Doppler shift over time"></canvas><div class="tip" hidden></div></div>
+        <div class="chart short" id="d-lchart"><canvas id="d-lcv" role="img" aria-label="Carrier level over time"></canvas></div>
+        <div class="legend"><span><i style="background:var(--cv-avg)"></i>Doppler shift, Hz</span><span><i style="background:var(--cv-peak)"></i>above the noise, dB</span></div>
+      </section>
+      <section class="card full how" aria-labelledby="h-d-how">
+        <h2 id="h-d-how">How the Doppler shift is measured</h2>
+        <p>Each carrier is narrowed to a 100 Hz channel. Once a second, the last ten seconds of it are looked at with a very fine spectrum, and the peak's
+          frequency is found to about a hundredth of a hertz. This is what HamSCI's <a href="https://hamsci.org/grape" rel="noopener" target="_blank">Grape</a>
+          receivers measure (with fldigi's frequency measurement mode) for the Personal Space Weather Station network. Ten-second medians are kept.</p>
+        <p>The radio's own crystal is off by a little and drifts with temperature, which moves every carrier by the same share. A Grape uses a GPS-locked clock.
+          Without one, give a <b>Reference carrier</b>: a local station heard by ground wave, which the ionosphere does not move. Its drift, scaled, is taken out of the others.
+          Without either, slow drifts are the radio's, but the changes over minutes are still the ionosphere's.</p>
+      </section>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+async function getJSON(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.json();
+}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C_KMS = 299792.458;
+const fmtMHz = f => f % 1e6 === 0 ? `${f / 1e6} MHz` : `${(f / 1e6).toFixed(3)} MHz`;
+const signed = (v, d = 2) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(d);
+function ago(t) {
+  const s = (Date.now() - Date.parse(t)) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+const hhmm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const hhmmss = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+let LIVE = null, failures = 0;
+const radiosFor = m => (LIVE?.radios || []).filter(r => r.measurement === m);
+
+// ---------------------------------------------------------------- tabs
+const TABS = ['meteors', 'hydrogen', 'doppler'];
+let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : null;
+function showTab(t, focus) {
+  tab = t;
+  for (const id of TABS) {
+    const b = $('tab-' + id);
+    b.setAttribute('aria-selected', String(id === t));
+    b.tabIndex = id === t ? 0 : -1;
+    $('pane-' + id).hidden = id !== t;
+  }
+  history.replaceState(null, '', '#' + t);
+  if (focus) $('tab-' + t).focus();
+  render();
+  loadHistory();
+}
+document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+document.querySelector('.tabs').addEventListener('keydown', e => {
+  const i = TABS.indexOf(tab);
+  if (e.key === 'ArrowRight') showTab(TABS[(i + 1) % TABS.length], true);
+  else if (e.key === 'ArrowLeft') showTab(TABS[(i + TABS.length - 1) % TABS.length], true);
+});
+
+// ---------------------------------------------------------------- live
+async function poll() {
+  try { LIVE = await getJSON('api/live'); failures = 0; }
+  catch {
+    if (++failures === 2) { $('live-pill').className = 'pill bad'; $('live-pill').children[1].textContent = 'not reachable'; $('live-pill').hidden = false; }
+    return;
+  }
+  if (!tab) { // open on what is being measured
+    tab = TABS.find(t => radiosFor(t).length) || 'meteors';
+    showTab(tab);
+    return;
+  }
+  render();
+}
+
+function render() {
+  if (!LIVE) return;
+  const on = LIVE.radios.filter(r => r.state === 'measuring').length;
+  $('live-pill').className = 'pill ' + (on ? 'ok' : LIVE.radios.length ? 'warn' : '');
+  $('live-pill').children[1].textContent = on ? 'live' : LIVE.radios.length ? 'starting' : 'no radio';
+  $('live-pill').hidden = !LIVE.radios.length; // the radios pill beside it says "no radio"
+  renderRadios();
+  const stats = [];
+  for (const m of LIVE.meteors) if (m.radios.length) stats.push(`<span class="stat"><b>${m.this_hour}</b> meteors this hour</span>`);
+  for (const h of LIVE.hydrogen) if (h.spectrum) stats.push(`<span class="stat">H I <b>${h.spectrum.snr >= 5 ? (h.spectrum.peak * 100).toFixed(1) + ' %' : 'not seen'}</b></span>`);
+  for (const c of LIVE.carriers) if (c.now) stats.push(`<span class="stat">${esc(fmtMHz(c.freq))} <b>${signed(c.now.doppler)} Hz</b></span>`);
+  $('stats').innerHTML = stats.join('');
+  for (const t of TABS) {
+    const rs = radiosFor(t), live = rs.some(r => r.state === 'measuring');
+    $('tc-' + t).innerHTML = rs.length ? ` <span class="sdot ${live ? 'measuring' : 'starting'}" aria-hidden="true"></span>` : '';
+  }
+  if (tab === 'meteors') renderMeteors();
+  else if (tab === 'hydrogen') renderHydrogen();
+  else renderDoppler();
+}
+
+// ---------------------------------------------------------------- charts
+function niceStep(range, n) {
+  const raw = range / Math.max(1, n), p = 10 ** Math.floor(Math.log10(raw)), f = raw / p;
+  return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p;
+}
+function setup(cv) {
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  cv.width = Math.max(1, w * dpr); cv.height = Math.max(1, h * dpr);
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  c.font = '10.5px "Red Hat Text", ui-sans-serif, system-ui, sans-serif';
+  return { c, w, h };
+}
+// Axes and grid for a plot; returns the mapping. xTicks: [{v, label}].
+function frame(cv, o) {
+  const { c, w, h } = setup(cv);
+  const pad = { l: o.padL ?? 48, r: 12, t: 10, b: o.noX ? 8 : 22 };
+  const x = v => pad.l + (v - o.x0) / (o.x1 - o.x0) * (w - pad.l - pad.r);
+  const y = v => pad.t + (1 - (v - o.y0) / (o.y1 - o.y0)) * (h - pad.t - pad.b);
+  c.strokeStyle = css('--cv-plot-grid'); c.fillStyle = css('--cv-axis-text'); c.lineWidth = 1;
+  c.textAlign = 'right'; c.textBaseline = 'middle';
+  const ys = niceStep(o.y1 - o.y0, Math.max(2, Math.floor((h - pad.t - pad.b) / 36)));
+  for (let v = Math.ceil(o.y0 / ys) * ys; v <= o.y1 + 1e-9; v += ys) {
+    const yy = Math.round(y(v)) + .5;
+    c.beginPath(); c.moveTo(pad.l, yy); c.lineTo(w - pad.r, yy); c.stroke();
+    c.fillText(o.yFmt ? o.yFmt(v) : +v.toFixed(6), pad.l - 6, yy);
+  }
+  if (!o.noX) {
+    c.textAlign = 'center'; c.textBaseline = 'top';
+    for (const t of o.xTicks || []) {
+      const xx = Math.round(x(t.v)) + .5;
+      if (xx < pad.l - 1 || xx > w - pad.r + 1) continue;
+      if (t.grid) { c.beginPath(); c.moveTo(xx, pad.t); c.lineTo(xx, h - pad.b); c.stroke(); }
+      c.fillText(t.label, xx, h - pad.b + 5);
+    }
+  }
+  return { c, w, h, pad, x, y };
+}
+function timeTicks(t0, t1) {
+  const span = t1 - t0, H = 3600e3;
+  const step = span <= 20 * 60e3 ? 2 * 60e3 : span <= 7 * H ? H : span <= 26 * H ? 4 * H : span <= 4 * 86400e3 ? 12 * H : span <= 8 * 86400e3 ? 86400e3 : 5 * 86400e3;
+  const out = [], off = new Date().getTimezoneOffset() * 60e3; // local midnights and hours
+  for (let t = Math.ceil((t0 - off) / step) * step + off; t <= t1; t += step) {
+    const d = new Date(t);
+    out.push({ v: t, grid: true, label: step >= 86400e3 ? d.toLocaleDateString([], { month: 'short', day: 'numeric' }) :
+      step >= 12 * H && d.getHours() === 0 ? d.toLocaleDateString([], { month: 'short', day: 'numeric' }) : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
+  }
+  return out;
+}
+// A line through points [x, y]; a gap wider than gap breaks it.
+function line(g, pts, color, width = 1.6, gap = Infinity) {
+  const { c, x, y } = g;
+  c.strokeStyle = color; c.lineWidth = width; c.lineJoin = 'round';
+  c.beginPath();
+  let prev = null;
+  for (const [a, b] of pts) {
+    if (b == null || !isFinite(b)) { prev = null; continue; }
+    if (prev == null || a - prev > gap) c.moveTo(x(a), y(b)); else c.lineTo(x(a), y(b));
+    prev = a;
+  }
+  c.stroke();
+}
+function tipAt(chartEl, html, px, py) {
+  const tip = chartEl.querySelector('.tip');
+  if (!html) { tip.hidden = true; return; }
+  tip.innerHTML = html; tip.hidden = false;
+  const w = chartEl.clientWidth;
+  tip.style.left = Math.min(px + 12, w - tip.offsetWidth - 4) + 'px';
+  tip.style.top = Math.max(4, py - tip.offsetHeight - 10) + 'px';
+}
+function rgb(i) { const m = Diphy.colormap(); return m[Math.max(0, Math.min(255, i | 0))]; }
+
+// ---------------------------------------------------------------- meteors
+let mHours = 24, mHist = null;
+function meteorsNow() { return LIVE.meteors.find(m => m.radios.length) || LIVE.meteors[0]; }
+function renderMeteors() {
+  const rs = radiosFor('meteors'), m = meteorsNow();
+  $('m-empty').hidden = !!(rs.length || m);
+  $('m-now-card').hidden = !m && !rs.length;
+  if (!m) {
+    $('m-big').innerHTML = '–<small>echoes</small>';
+    $('m-sub').textContent = rs.length ? 'Settling in: nothing is counted in the first 30 seconds.' : '';
+    $('m-echoes').innerHTML = '<p class="hint" style="margin:0">No echoes yet.</p>';
+    return;
+  }
+  $('m-tx').textContent = `${fmtMHz(m.freq)}${m.name ? ' · ' + m.name : ''}`;
+  $('m-big').innerHTML = `${m.this_hour}<small>echo${m.this_hour === 1 ? '' : 'es'}</small>`;
+  const mins = new Date().getMinutes() || 1;
+  $('m-sub').textContent = m.radios.length ? (mins >= 10 ? `About ${Math.round(m.this_hour * 60 / mins)} an hour at this pace` : 'The hour has just begun')
+    : 'Not watched right now: the radio was given to something else.';
+  $('m-last').textContent = m.last_hour;
+  $('m-today').textContent = m.today;
+  const last = m.recent[m.recent.length - 1];
+  $('m-ago').textContent = last ? ago(last.start) : '–';
+  $('m-noise').textContent = m.at ? `${m.noise_db.toFixed(1)} dB` : '–';
+  $('m-masked').hidden = !m.masked;
+  $('m-masked').textContent = m.masked ? `${m.masked} frequency step${m.masked === 1 ? '' : 's'} near the carrier masked: a steady signal is there (interference or the radio's own).` : '';
+  $('m-csv').href = `api/meteors.csv?freq=${m.freq}`;
+  renderEchoes(m);
+  if (mHours === 24) drawHours(m.hours.map(h => ({ hour: h.hour, n: h.n })));
+}
+function renderEchoes(m) {
+  const list = m.recent.slice().reverse().slice(0, 12);
+  const key = list.map(e => e.start).join();
+  const box = $('m-echoes');
+  if (box.dataset.key === key && box.dataset.pal === Diphy.palette()) { // only their times move on
+    box.querySelectorAll('[data-ago]').forEach(el => { el.textContent = ago(el.dataset.ago); });
+    return;
+  }
+  box.dataset.key = key; box.dataset.pal = Diphy.palette();
+  box.innerHTML = list.length ? list.map((e, i) => `<div class="echo${e.long ? ' long' : ''}" title="${esc(new Date(e.start).toLocaleString())}">
+      <canvas data-i="${i}" width="${Math.max(1, e.img_h)}" height="${Math.max(1, e.img_w)}" aria-label="Echo picture"></canvas>
+      <div class="t"><b>${e.duration < 1 ? (e.duration * 1000).toFixed(0) + ' ms' : e.duration.toFixed(1) + ' s'}</b><span>${e.peak_snr.toFixed(0)} dB</span></div>
+      <div class="m"><span data-ago="${esc(e.start)}">${ago(e.start)}</span> · ${signed(e.doppler, 0)} Hz</div></div>`).join('')
+    : '<p class="hint" style="margin:0">No echoes yet. Expect the first within minutes; fewer in the evening.</p>';
+  list.forEach((e, i) => {
+    const cv = box.querySelector(`canvas[data-i="${i}"]`);
+    if (!cv || !e.img) return;
+    const bytes = Uint8Array.from(atob(e.img), ch => ch.charCodeAt(0));
+    const W = e.img_h, H = e.img_w, c = cv.getContext('2d'), im = c.createImageData(W, H);
+    for (let t = 0; t < W; t++) for (let f = 0; f < H; f++) { // rows are time, columns frequency: draw time across, frequency up
+      const [r, g, b] = rgb(bytes[t * e.img_w + f]), k = ((H - 1 - f) * W + t) * 4;
+      im.data[k] = r; im.data[k + 1] = g; im.data[k + 2] = b; im.data[k + 3] = 255;
+    }
+    c.putImageData(im, 0, 0);
+  });
+  $('m-scale').style.background = Diphy.gradient();
+}
+async function loadMeteors() {
+  if (mHours === 24) { mHist = null; if (LIVE) renderMeteors(); return; }
+  const m = LIVE && meteorsNow();
+  try { mHist = await getJSON(`api/meteors?hours=${mHours}${m ? '&freq=' + m.freq : ''}`); } catch { return; }
+  drawHours(mHist.per_hour.map(h => ({ hour: h.hour, n: h.n })));
+}
+let mBars = [];
+function drawHours(bars) {
+  mBars = bars;
+  const cv = $('m-cv'), now = Date.now(), t0 = now - mHours * 3600e3;
+  const max = Math.max(5, ...bars.map(b => b.n));
+  const g = frame(cv, { x0: t0, x1: now, y0: 0, y1: max * 1.15, xTicks: timeTicks(t0, now), padL: 36 });
+  const bw = Math.max(1, (g.x(t0 + 3600e3) - g.x(t0)) * 0.78);
+  g.c.fillStyle = css('--cv-avg');
+  for (const b of bars) {
+    const t = Date.parse(b.hour);
+    if (t < t0 - 3600e3) continue;
+    const x0 = g.x(t) + (g.x(t + 3600e3) - g.x(t) - bw) / 2, y = g.y(b.n);
+    g.c.fillRect(x0, y, bw, g.y(0) - y);
+  }
+  $('m-hint').textContent = bars.some(b => b.n) ? 'Meteors come in most before dawn, when your side of the Earth faces the way it travels, and least in the evening. Hover for the count.'
+    : 'Nothing counted in this period yet.';
+}
+$('m-cv').addEventListener('mousemove', e => {
+  const cv = $('m-cv'), r = cv.getBoundingClientRect(), now = Date.now(), t0 = now - mHours * 3600e3;
+  const t = t0 + (e.clientX - r.left - 36) / (r.width - 48) * (now - t0);
+  const b = mBars.find(b => { const s = Date.parse(b.hour); return t >= s && t < s + 3600e3; });
+  tipAt($('m-chart'), b ? `${esc(new Date(b.hour).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}<br><b>${b.n}</b> echo${b.n === 1 ? '' : 'es'}` : '', e.clientX - r.left, e.clientY - r.top);
+});
+$('m-cv').addEventListener('mouseleave', () => tipAt($('m-chart'), ''));
+$('m-period').addEventListener('click', e => {
+  const b = e.target.closest('button[data-h]');
+  if (!b) return;
+  mHours = +b.dataset.h;
+  for (const x of $('m-period').children) x.setAttribute('aria-pressed', String(x === b));
+  loadMeteors();
+});
+
+// ---------------------------------------------------------------- hydrogen
+let hHours = 24, hHist = null, hWhich = 'latest';
+function hydrogenNow() { return LIVE.hydrogen.find(h => h.spectrum) || LIVE.hydrogen[0]; }
+const velocity = (s, hz) => C_KMS * (s.rest - hz) / s.rest + (s.coords ? s.coords.vlsr_corr : 0);
+function renderHydrogen() {
+  const rs = radiosFor('hydrogen'), h = hydrogenNow(), s = h?.spectrum, r = rs.find(x => x.name === h?.radio) || rs[0];
+  $('h-empty').hidden = !!(rs.length || s);
+  $('h-now-card').hidden = !rs.length && !s;
+  $('h-radio').textContent = h ? Diphy.radioName(h.radio) : '';
+  $('h-prog').style.width = `${((h?.progress || 0) * 100).toFixed(1)}%`;
+  if (s) {
+    const seen = s.snr >= 5;
+    $('h-big').innerHTML = seen ? `${(s.peak * 100).toFixed(1)}<small>% above the noise</small>` : 'Not seen';
+    $('h-sub').textContent = seen ? `Peak at ${signed(velocity(s, s.peak_hz), 0)} km/s ${s.coords ? 'against the local standard of rest' : 'as seen from here'} · S/N ${s.snr.toFixed(0)} · ${ago(s.end)}`
+      : `S/N ${s.snr.toFixed(1)}, ${ago(s.end)}. Check the antenna points at the sky, the amplifier is powered, and give it longer.`;
+    $('h-lb').textContent = s.coords ? `${s.coords.l.toFixed(1)}°, ${signed(s.coords.b, 1)}°` : 'set location and pointing';
+    $('h-area').textContent = seen ? `${(s.area * 100).toFixed(1)} %·km/s` : '–';
+    $('h-int').textContent = `${Math.round((Date.parse(s.end) - Date.parse(s.start)) / 1000)} s · ${s.switched ? 'switched' : 'no switching'}`;
+  } else {
+    $('h-big').textContent = '–';
+    $('h-sub').textContent = rs.length ? `Integrating the first spectrum (${r?.integrate || 60} s)…` : '';
+  }
+  $('h-point').textContent = r?.pointing ? r.pointing.replace(',', '° az, ') + '° el' : r ? 'not set' : '–';
+  const warn = r && r.state === 'measuring' && !r.switched ? 'Frequency switching is off: the baseline is the radio’s own ripple, flattened by a fitted line.' :
+    r && r.kind === 'diphysim' ? 'A simulated radio: the line is made up, three clouds drifting with sidereal time.' : '';
+  $('h-warn').hidden = !warn; $('h-warn').textContent = warn;
+  drawSpectrum();
+}
+async function loadHydrogen() {
+  try { hHist = await getJSON(`api/hydrogen?hours=${hHours}`); } catch { return; }
+  drawSpectrum(); drawWaterfall();
+}
+let hPlot = null;
+function drawSpectrum() {
+  const cv = $('h-cv');
+  let pts = [], label = '';
+  if (hWhich === 'avg' && hHist) {
+    const gr = hHist.grid;
+    pts = hHist.average.ratio.map((v, k) => [gr.v0 + k * gr.dv, v == null ? null : v * 100]);
+    label = `${hHist.average.count} spectra averaged · ${hHist.frame === 'lsr' ? 'against the local standard of rest' : 'velocities as seen from here'}`;
+  } else {
+    const s = LIVE && hydrogenNow()?.spectrum;
+    if (s) pts = s.ratio.map((v, i) => [velocity(s, s.f0 + i * s.df), v * 100]).sort((a, b) => a[0] - b[0]);
+    label = s ? (s.coords ? 'velocity against the local standard of rest' : 'velocity as seen from here (no pointing set)') : '';
+  }
+  $('h-frame').textContent = label;
+  const ys = pts.map(p => p[1]).filter(v => v != null && isFinite(v));
+  const lo = Math.min(-1, ...ys), hi = Math.max(2, ...ys);
+  const x0 = -250, x1 = 250;
+  const ticks = [];
+  for (let v = -200; v <= 200; v += 100) ticks.push({ v, grid: true, label: (v > 0 ? '+' : '') + v + ' km/s' });
+  const g = frame(cv, { x0, x1, y0: lo - (hi - lo) * .05, y1: hi + (hi - lo) * .1, xTicks: ticks, yFmt: v => +v.toFixed(2) + ' %' });
+  g.c.strokeStyle = css('--cv-axis-line'); g.c.beginPath(); g.c.moveTo(g.pad.l, Math.round(g.y(0)) + .5); g.c.lineTo(g.w - g.pad.r, Math.round(g.y(0)) + .5); g.c.stroke();
+  line(g, pts, css('--cv-avg'), 1.6, 20);
+  hPlot = { g, pts };
+  if (!pts.length) { g.c.fillStyle = css('--cv-axis-text'); g.c.textAlign = 'center'; g.c.fillText(hWhich === 'avg' ? 'Nothing stored in this period.' : 'No spectrum yet.', g.w / 2, g.h / 2); }
+}
+$('h-cv').addEventListener('mousemove', e => {
+  if (!hPlot?.pts.length) return;
+  const r = $('h-cv').getBoundingClientRect(), mx = e.clientX - r.left;
+  let best = null, bd = Infinity;
+  for (const p of hPlot.pts) { if (p[1] == null) continue; const d = Math.abs(hPlot.g.x(p[0]) - mx); if (d < bd) { bd = d; best = p; } }
+  tipAt($('h-chart'), best && bd < 20 ? `<b>${signed(best[0], 0)} km/s</b><br>${best[1].toFixed(2)} % above the noise` : '', mx, hPlot.g.y(best?.[1] || 0));
+});
+$('h-cv').addEventListener('mouseleave', () => tipAt($('h-chart'), ''));
+let hWF = null;
+function drawWaterfall() {
+  const cv = $('h-wfcv'), rows = hHist?.waterfall.rows || [], gr = hHist?.grid;
+  const ticks = [];
+  for (let v = -200; v <= 200; v += 100) ticks.push({ v, grid: false, label: (v > 0 ? '+' : '') + v + ' km/s' });
+  const g = frame(cv, { x0: -250, x1: 250, y0: 0, y1: 1, xTicks: ticks, yFmt: () => '' , padL: 54});
+  g.c.clearRect(0, 0, g.w, g.h);
+  // Time down the side (newest at the top), velocity across.
+  const top = g.pad.t, bottom = g.h - g.pad.b, left = g.pad.l, right = g.w - g.pad.r;
+  g.c.fillStyle = css('--cv-wf-bg'); g.c.fillRect(left, top, right - left, bottom - top);
+  g.c.fillStyle = css('--cv-axis-text'); g.c.textAlign = 'center'; g.c.textBaseline = 'top';
+  for (const t of ticks) g.c.fillText(t.label, g.x(t.v), bottom + 5);
+  hWF = null;
+  if (!rows.length) {
+    g.c.textBaseline = 'middle'; g.c.fillText('Nothing stored in this period yet: a spectrum is added each integration.', (left + right) / 2, (top + bottom) / 2);
+    return;
+  }
+  const vals = rows.flat().filter(v => v != null).sort((a, b) => a - b);
+  const lo = vals[Math.floor(vals.length * 0.02)] ?? 0, hi = Math.max(lo + 1e-4, vals[Math.floor(vals.length * 0.995)] ?? 0.01);
+  const im = g.c.createImageData(gr.n, rows.length);
+  rows.forEach((row, i) => {
+    const y = rows.length - 1 - i;
+    row.forEach((v, k) => {
+      const o = (y * gr.n + k) * 4;
+      if (v == null) { im.data[o + 3] = 0; return; }
+      const [r, gg, b] = rgb((v - lo) / (hi - lo) * 255);
+      im.data[o] = r; im.data[o + 1] = gg; im.data[o + 2] = b; im.data[o + 3] = 255;
+    });
+  });
+  const off = document.createElement('canvas');
+  off.width = gr.n; off.height = rows.length;
+  off.getContext('2d').putImageData(im, 0, 0);
+  g.c.imageSmoothingEnabled = rows.length < (bottom - top);
+  g.c.drawImage(off, g.x(gr.v0), top, g.x(gr.v0 + (gr.n - 1) * gr.dv) - g.x(gr.v0), bottom - top);
+  // Times down the left.
+  const times = hHist.waterfall.times.map(Date.parse), t0 = times[0], t1 = times[times.length - 1];
+  g.c.textAlign = 'right'; g.c.textBaseline = 'middle';
+  if (t1 > t0) for (const tk of timeTicks(t0, t1)) g.c.fillText(tk.label, left - 6, top + (1 - (tk.v - t0) / (t1 - t0)) * (bottom - top));
+  $('h-wf-lo').textContent = (lo * 100).toFixed(1) + ' %';
+  $('h-wf-hi').textContent = (hi * 100).toFixed(1) + ' %';
+  $('h-scale').style.background = Diphy.gradient();
+  hWF = { g, rows, gr, times, top, bottom };
+}
+$('h-wfcv').addEventListener('mousemove', e => {
+  if (!hWF) return;
+  const r = $('h-wfcv').getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const { g, rows, gr, times, top, bottom } = hWF;
+  if (my < top || my > bottom) return tipAt($('h-wf'), '');
+  const i = rows.length - 1 - Math.min(rows.length - 1, Math.floor((my - top) / (bottom - top) * rows.length));
+  const v = -250 + (mx - g.pad.l) / (g.w - g.pad.l - g.pad.r) * 500, k = Math.round((v - gr.v0) / gr.dv);
+  const val = rows[i]?.[k];
+  const sp = hHist.spectra.find(s => Date.parse(s.time) >= times[i]) || {};
+  tipAt($('h-wf'), val == null ? '' : `${esc(new Date(times[i]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}<br>
+    <b>${signed(v, 0)} km/s</b> · ${(val * 100).toFixed(2)} %${sp.l != null ? `<br>l ${sp.l.toFixed(1)}°, b ${signed(sp.b, 1)}°` : ''}`, mx, my);
+});
+$('h-wfcv').addEventListener('mouseleave', () => tipAt($('h-wf'), ''));
+$('h-period').addEventListener('click', e => {
+  const b = e.target.closest('button[data-h]');
+  if (!b) return;
+  hHours = +b.dataset.h;
+  for (const x of $('h-period').children) x.setAttribute('aria-pressed', String(x === b));
+  loadHydrogen();
+});
+$('h-which').addEventListener('click', e => {
+  const b = e.target.closest('button[data-w]');
+  if (!b) return;
+  hWhich = b.dataset.w;
+  for (const x of $('h-which').children) x.setAttribute('aria-pressed', String(x === b));
+  drawSpectrum();
+});
+
+// ---------------------------------------------------------------- doppler
+let dHours = 24, dHist = null, dFreq = null;
+function renderDoppler() {
+  const rs = radiosFor('doppler'), cs = LIVE.carriers;
+  $('d-empty').hidden = !!(rs.length || cs.length);
+  const box = $('d-cards');
+  const ids = cs.map(c => c.freq).join();
+  if (box.dataset.ids !== ids) {
+    box.dataset.ids = ids;
+    box.innerHTML = cs.map(c => `<section class="card" aria-label="${esc(fmtMHz(c.freq))}">
+      <h2>${esc(fmtMHz(c.freq))}${c.name ? ' · ' + esc(c.name) : ''} <span class="r hint" data-f="${c.freq}" data-k="ref"></span></h2>
+      <div class="carrier-head"><div class="big" data-f="${c.freq}" data-k="big">–</div><span class="heard" data-f="${c.freq}" data-k="heard"><i></i><span></span></span>
+        <span class="sub" data-f="${c.freq}" data-k="sub"></span></div>
+      <div class="chart short" style="margin-top:10px"><canvas data-f="${c.freq}" data-k="cv" role="img" aria-label="Doppler shift over the last 15 minutes"></canvas></div>
+      <p class="hint" style="margin:6px 0 0">The last 15 minutes, once a second.</p></section>`).join('');
+  }
+  for (const c of cs) {
+    const q = k => box.querySelector(`[data-f="${c.freq}"][data-k="${k}"]`), n = c.now;
+    q('big').innerHTML = n ? `${signed(n.doppler, 3)}<small>Hz</small>` : '–';
+    q('heard').className = 'heard' + (c.heard ? ' on' : '');
+    q('heard').children[1].textContent = c.heard ? `heard since ${hhmm(c.since)}` : `not heard${c.since ? ' since ' + hhmm(c.since) : ''}`;
+    q('sub').textContent = n ? `${n.snr_db.toFixed(0)} dB above the noise · level ${n.level_db.toFixed(1)} dB` : '';
+    q('ref').textContent = c.ref ? `clock from ${fmtMHz(c.ref)}` : 'no reference: the radio’s drift is included';
+    const pts = c.points.map(p => [Date.parse(p.t), p.snr_db >= 6 ? p.doppler : null]);
+    const now = Date.now(), t0 = now - 15 * 60e3, ys = pts.map(p => p[1]).filter(v => v != null);
+    const mid = ys.length ? (Math.min(...ys) + Math.max(...ys)) / 2 : 0, half = Math.max(0.25, ys.length ? (Math.max(...ys) - Math.min(...ys)) * 0.6 : 0);
+    const g = frame(q('cv'), { x0: t0, x1: now, y0: mid - half, y1: mid + half, xTicks: timeTicks(t0, now), yFmt: v => signed(v, half < 0.5 ? 2 : 1) });
+    line(g, pts, css('--cv-avg'), 1.4, 5e3);
+  }
+  const sel = $('d-freq'), opts = [...new Set([...cs.map(c => c.freq), ...(dHist?.carriers || [])])].sort((a, b) => a - b);
+  $('d-hist-card').hidden = !opts.length;
+  if (sel.dataset.opts !== opts.join()) {
+    sel.dataset.opts = opts.join();
+    sel.innerHTML = opts.map(f => `<option value="${f}">${esc(fmtMHz(f))}</option>`).join('');
+    if (dFreq == null || !opts.includes(dFreq)) { dFreq = opts[0] ?? null; loadDoppler(); }
+    if (dFreq != null) sel.value = dFreq;
+  }
+}
+async function loadDoppler() {
+  try { dHist = await getJSON(`api/doppler?hours=${dHours}${dFreq ? '&freq=' + dFreq : ''}`); } catch { return; }
+  if (dFreq == null && dHist.carriers.length) dFreq = dHist.carriers[0];
+  if (LIVE) renderDoppler();
+  drawDopplerHistory();
+}
+let dPlot = null;
+function drawDopplerHistory() {
+  const rows = (dHist?.readings || {})[String(dFreq)] || [];
+  const now = Date.now(), t0 = now - dHours * 3600e3, ticks = timeTicks(t0, now);
+  const pts = rows.map(r => [Date.parse(r.time), r.snr_db >= 6 ? r.doppler : null]);
+  const ys = pts.map(p => p[1]).filter(v => v != null).sort((a, b) => a - b);
+  const lo = ys.length ? ys[Math.floor(ys.length * 0.005)] : -0.5, hi = ys.length ? ys[Math.floor(ys.length * 0.995)] : 0.5;
+  const pad = Math.max(0.1, (hi - lo) * 0.15);
+  const g = frame($('d-cv'), { x0: t0, x1: now, y0: lo - pad, y1: hi + pad, xTicks: ticks, yFmt: v => signed(v, hi - lo < 1 ? 2 : 1) });
+  line(g, pts, css('--cv-avg'), 1.4, 60e3);
+  const lv = rows.map(r => [Date.parse(r.time), r.snr_db]);
+  const lg = frame($('d-lcv'), { x0: t0, x1: now, y0: 0, y1: Math.max(20, ...lv.map(p => p[1])) * 1.1, xTicks: ticks, yFmt: v => v.toFixed(0) + ' dB' });
+  line(lg, lv, css('--cv-peak'), 1.2, 60e3);
+  dPlot = { g, rows };
+  $('d-csv').href = dFreq ? `api/doppler.csv?freq=${dFreq}` : '#';
+  if (!rows.length) { g.c.fillStyle = css('--cv-axis-text'); g.c.textAlign = 'center'; g.c.fillText('Nothing stored in this period yet.', g.w / 2, g.h / 2); }
+}
+$('d-cv').addEventListener('mousemove', e => {
+  if (!dPlot?.rows.length) return;
+  const r = $('d-cv').getBoundingClientRect(), mx = e.clientX - r.left;
+  let best = null, bd = Infinity;
+  for (const row of dPlot.rows) { const d = Math.abs(dPlot.g.x(Date.parse(row.time)) - mx); if (d < bd) { bd = d; best = row; } }
+  tipAt($('d-chart'), best && bd < 20 ? `${esc(new Date(best.time).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }))}<br>
+    <b>${signed(best.doppler, 3)} Hz</b> · ${best.snr_db.toFixed(0)} dB above the noise` : '', mx, e.clientY - r.top);
+});
+$('d-cv').addEventListener('mouseleave', () => tipAt($('d-chart'), ''));
+$('d-freq').addEventListener('change', e => { dFreq = +e.target.value; loadDoppler(); });
+$('d-period').addEventListener('click', e => {
+  const b = e.target.closest('button[data-h]');
+  if (!b) return;
+  dHours = +b.dataset.h;
+  for (const x of $('d-period').children) x.setAttribute('aria-pressed', String(x === b));
+  loadDoppler();
+});
+
+// ---------------------------------------------------------------- history, per tab
+function loadHistory() {
+  if (tab === 'meteors') loadMeteors();
+  else if (tab === 'hydrogen') loadHydrogen();
+  else if (tab === 'doppler') loadDoppler();
+}
+
+// ---------------------------------------------------------------- radios dropdown
+const radioPill = $('radio-pill'), radioPop = $('radio-pop');
+const MEAS_WORD = { meteors: 'Meteor echoes', hydrogen: 'Hydrogen line', doppler: 'Ionosphere' };
+function renderRadios() {
+  const rs = LIVE?.radios || [];
+  Diphy.radioPill(radioPill, rs.map(r => ({ name: r.name, on: r.state === 'measuring', state: r.state })), 'measuring');
+  if (radioPop.hidden) return;
+  $('radio-list').innerHTML = rs.length ? rs.map(r => {
+    const facts = [
+      ['Measures', MEAS_WORD[r.measurement] || r.measurement || '–'],
+      ['State', r.state + (r.restarts ? ` · ${r.restarts} restart${r.restarts === 1 ? '' : 's'}` : '')],
+      r.freq ? ['Transmitter', fmtMHz(r.freq)] : null,
+      r.carriers?.length ? ['Carriers', r.carriers.map(fmtMHz).join(', ') + (r.ref ? ` · reference ${fmtMHz(r.ref)}` : '')] : null,
+      r.integrate ? ['Integration', `${r.integrate} s${r.switched ? ', switched' : ''}`] : null,
+      r.sample_rate ? ['Sample rate', `${(r.sample_rate / 1e6).toLocaleString(undefined, { maximumFractionDigits: 3 })} MS/s`] : null,
+      r.rows ? [r.unit ? r.unit[0].toUpperCase() + r.unit.slice(1) : 'Results', (r.rows || 0).toLocaleString()] : null,
+    ].filter(Boolean);
+    return `<div class="dev" style="margin-bottom:6px"><div class="dev-top"><span class="sdot ${esc(r.state)}"></span><b title="${esc(r.name)}">${esc(Diphy.radioName(r.name))}</b>
+        ${r.kind ? `<span class="tag">${esc(r.kind)}</span>` : ''}</div>
+      <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      ${r.error ? `<div class="derr">${esc(r.error)}</div>` : ''}
+      ${r.command ? `<details><summary>Command</summary><code>${esc(r.command)}</code></details>` : ''}</div>`;
+  }).join('') : '<span class="hint" style="padding:0">No radio assigned to Science.</span>';
+}
+function toggleRadios(open) {
+  open ??= radioPop.hidden;
+  radioPop.hidden = !open;
+  radioPill.setAttribute('aria-expanded', String(open));
+  if (open) renderRadios();
+}
+radioPill.addEventListener('click', e => { e.stopPropagation(); toggleRadios(); });
+document.addEventListener('click', e => { if (!radioPop.hidden && !radioPop.contains(e.target)) toggleRadios(false); });
+document.addEventListener('keydown', e => {
+  if (e.target.closest('.howto')) return; // the guide handles its own keys
+  if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === 'Escape') toggleRadios(false);
+  else if (e.key >= '1' && e.key <= '3' && !e.ctrlKey && !e.metaKey && !e.altKey) showTab(TABS[+e.key - 1]);
+});
+
+// Redraw on resize, theme and palette.
+function redraw() {
+  if (!LIVE) return;
+  $('m-echoes').dataset.key = '';
+  render();
+  if (tab === 'meteors' && mHist) drawHours(mHist.per_hour);
+  if (tab === 'hydrogen') drawWaterfall();
+  if (tab === 'doppler') drawDopplerHistory();
+}
+let rsz = null;
+new ResizeObserver(() => { clearTimeout(rsz); rsz = setTimeout(redraw, 60); }).observe(document.querySelector('main'));
+Diphy.onTheme(redraw);
+Diphy.onPalette(redraw);
+document.fonts?.ready.then(redraw);
+
+// Poll while the page is visible.
+let pollTimer = null, histTimer = null;
+function startPolling() {
+  if (pollTimer) return;
+  poll();
+  if (tab) showTab(tab);
+  pollTimer = setInterval(poll, 3000);
+  histTimer = setInterval(loadHistory, 60000);
+}
+function stopPolling() { clearInterval(pollTimer); clearInterval(histTimer); pollTimer = histTimer = null; }
+document.addEventListener('visibilitychange', () => document.hidden ? stopPolling() : startPolling());
+startPolling();
+</script>
+</body>
+</html>

@@ -1,0 +1,426 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Diphy Labs UI kit: theme tokens and the pieces every Labs page shares.
+   Themes: Midnight (default) and Daylight, chosen with data-theme on <html> by diphy.js.
+   Tools may use any token; the --cv-* ones are for canvas drawing. */
+
+/* The type, the same as the Diphy Labs site: Red Hat Display for titles and big readouts, Red Hat
+   Text for everything else (SIL OFL 1.1, fonts/OFL.txt). Served with the kit, not from a font CDN:
+   the station may have no internet. Only the Latin files load; the extended set only on a page
+   that shows such a character. Code and keys stay in the system monospace, as on the site. */
+@font-face { font-family: "Red Hat Display"; font-style: normal; font-weight: 600 700; font-display: swap; src: url("fonts/red-hat-display-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Red Hat Display"; font-style: normal; font-weight: 600 700; font-display: swap; src: url("fonts/red-hat-display-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Red Hat Text"; font-style: normal; font-weight: 400 600; font-display: swap; src: url("fonts/red-hat-text-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Red Hat Text"; font-style: normal; font-weight: 400 600; font-display: swap; src: url("fonts/red-hat-text-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+:root {
+  --font: "Red Hat Text", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Red Hat Display", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+code, kbd, pre, samp { font-family: var(--font-mono); }
+/* Checkboxes, radios and sliders in the primary colour, not the system accent. */
+input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--primary); }
+:root, :root[data-theme="midnight"] {
+  color-scheme: dark;
+  --bg: #0b0f17; --panel: #111827; --panel2: #172033; --line: #243049; --line-hi: #3b4a6b;
+  --field-line: #5d6d90; /* form-field edges: 3:1 on --panel and --bg (WCAG 1.4.11) */
+  --brand: #2f6feb; /* Diphy Blue: the logo, flat, the same in both themes */
+  --text: #d7deea; --text-soft: #c3cbe0; --strong: #ffffff; --muted: #8592a8; --heading: #aeb9cc;
+  --warn: #ff9a4d; --star: #ffc53d; --accent2: #4cc9f0; --ok: #06d6a0; --err: #ff6b6b; --err-soft: #ff8f8f;
+  --seg-on: #2a3a5c;
+  --ov-bg: #0d1320; --kbd: #1d2740; --overlay: rgba(11,15,23,.72); --overlay-strong: rgba(11,15,23,.8);
+  --tooltip-bg: rgba(9,13,21,.95); --shadow: rgba(0,0,0,.45); --card: #0e1524; --stat: #131c2f;
+  --sel-line: #5a6a8f; --sel-bg: #18223a; --row-hover: #18233a; --th: #162036; --row-line: #1b2538;
+  --chip: #172036; --dot-off: #5a6478; --dot-off2: #3a4560;
+  --cv-tile: #0d1320; --cv-wedge: #111a2c; --cv-nodata: #1b2436; --cv-grid: #22304a;
+  --cv-arc: rgba(255,255,255,.85); --cv-tick: rgba(255,255,255,.65); --cv-tick-major: #e8eefb; --cv-tick-minor: #9aa7bd;
+  --cv-caption: #6f7c95; --cv-caption-strong: #c9d2e3; --cv-idle: rgba(150,160,180,.55);
+  --cv-mark: #ffffff; --cv-mark-dim: rgba(255,255,255,.35); --cv-cursor: rgba(255,255,255,.6);
+  --cv-axis-text: #8592a8; --cv-axis-line: #2a3654; --cv-shade: rgba(5,8,14,.55); --cv-frame: #ffffff;
+  --cv-brush: rgba(255,255,255,.12); --cv-hover: rgba(255,255,255,.5); --cv-label-bg: rgba(9,13,21,.9); --cv-label-text: #ffffff;
+  --cv-plot-bg: #0a101b; --cv-plot-grid: #1a2438; --cv-plot-text: #6f7c95; --cv-wf-bg: #070a10;
+  --cv-live: rgba(255,255,255,.45); --cv-avg: #4cc9f0; --cv-peak: #ff9a4d; --cv-floor: #f72585;
+  --cv-passband: rgba(255,154,77,.16); --cv-band: rgba(76,201,240,.18);
+  --rec-bg: #c92a2a; --rec-text: #ffffff;
+}
+:root[data-theme="daylight"] {
+  color-scheme: light;
+  --bg: #eef1f6; --panel: #ffffff; --panel2: #f3f5f9; --line: #d3d9e4; --line-hi: #aab4c6;
+  --field-line: #7d8aa3;
+  --brand: #2f6feb;
+  --text: #1f2635; --text-soft: #2f3a50; --strong: #0b1120; --muted: #5b6579; --heading: #3c4660;
+  --warn: #b85400; --star: #b07800; --accent2: #0a78b5; --ok: #0b9468; --err: #c92a2a; --err-soft: #c92a2a;
+  --seg-on: #d6e2f5;
+  --ov-bg: #f7f9fc; --kbd: #eef1f6; --overlay: rgba(255,255,255,.85); --overlay-strong: rgba(255,255,255,.92);
+  --tooltip-bg: rgba(255,255,255,.97); --shadow: rgba(20,30,50,.18); --card: #f8fafc; --stat: #eef2f8;
+  --sel-line: #8aa2cc; --sel-bg: #e6edf9; --row-hover: #eef3fb; --th: #eef2f8; --row-line: #e4e8ef;
+  --chip: #eef2f8; --dot-off: #b8c0cf; --dot-off2: #c3cad6;
+  --cv-tile: #f2f4f8; --cv-wedge: #e6eaf1; --cv-nodata: #d9dfe8; --cv-grid: #c9d1de;
+  --cv-arc: rgba(25,35,55,.7); --cv-tick: rgba(25,35,55,.55); --cv-tick-major: #1f2635; --cv-tick-minor: #5b6579;
+  --cv-caption: #7a849a; --cv-caption-strong: #2f3a50; --cv-idle: rgba(90,100,120,.6);
+  --cv-mark: #111827; --cv-mark-dim: rgba(17,24,39,.35); --cv-cursor: rgba(25,35,55,.6);
+  --cv-axis-text: #5b6579; --cv-axis-line: #b9c2d1; --cv-shade: rgba(238,241,246,.7); --cv-frame: #1f2635;
+  --cv-brush: rgba(25,35,55,.1); --cv-hover: rgba(25,35,55,.45); --cv-label-bg: rgba(255,255,255,.94); --cv-label-text: #111827;
+  --cv-plot-bg: #ffffff; --cv-plot-grid: #e3e8f0; --cv-plot-text: #5b6579; --cv-wf-bg: #e9edf3;
+  --cv-live: rgba(30,40,60,.5); --cv-avg: #0a78b5; --cv-peak: #b85400; --cv-floor: #c2185b;
+  --cv-passband: rgba(184,84,0,.16); --cv-band: rgba(10,120,181,.14);
+  --rec-bg: #c92a2a; --rec-text: #ffffff;
+}
+/* Brand colours: Mint and Lavender. Primary: links, hovers, selection, primary buttons, tool icons, checkboxes.
+   Secondary: marks and markers (receivers on maps, the Receiver's tuning and squelch marks, Satellites' tracks).
+   Statuses keep their own colours whatever the brand: --ok, --warn, --err; favourite stars are gold (--star). */
+:root { --primary: #6ee7b7; --secondary: #b4a2ff; }
+:root[data-theme="daylight"] { --primary: #047857; --secondary: #6a3fd6; }
+/* The primary button family, mixed from --primary: a wash, a line, light (or, in Daylight, dark) text. */
+:root { --primary-bg: color-mix(in srgb, var(--primary) 16%, var(--panel2)); --primary-line: color-mix(in srgb, var(--primary) 60%, var(--line));
+  --primary-text: color-mix(in srgb, var(--primary) 45%, var(--strong)); }
+
+/* Shared pieces */
+/* hidden always hides, whatever display a page's own rules give the element (a .link, a .more button). */
+[hidden] { display: none !important; }
+/* The title, the same on every page: the logo and Diphy Labs (a link home), then “/ Tool” on a tool's page. */
+h1.crumbs { display: inline-flex; align-items: center; margin: 0; font-family: var(--font-display); font-size: 15px; font-weight: 600; letter-spacing: .2px; white-space: nowrap; color: var(--strong); }
+.crumbs a.brand { display: inline-flex; align-items: center; gap: 9px; color: var(--text); text-decoration: none; font-weight: 600; }
+.crumbs a.brand svg { color: var(--brand); flex: none; }
+.crumbs a.brand:hover, .crumbs a.brand:focus-visible { color: var(--strong); }
+.crumbs > span { margin: 0 8px; color: var(--line-hi); font-weight: 400; }
+.crumbs > a:not(.brand) { color: var(--text); text-decoration: none; }
+.crumbs > a:not(.brand):hover, .crumbs > a:not(.brand):focus-visible { color: var(--strong); }
+/* A tool not yet tested on real signals: a quiet dashed tag beside its name, on its card and its page. */
+.xp-tag { display: inline-flex; align-items: center; margin-left: 8px; padding: 0 7px; border: 1px dashed var(--line-hi); border-radius: 999px;
+  font: 500 11px/1.6 var(--font); letter-spacing: 0; color: var(--muted); white-space: nowrap; cursor: default; }
+/* The app's name is a quiet switcher: it looks like the title until hovered. Clicked, the apps menu drops
+   from it: every app as a small tile (icon, name under it) in the home page's sections, all in one card. */
+.app-switch { position: relative; display: inline-flex; align-items: center; }
+.app-btn { display: inline-flex; align-items: center; gap: 6px; font: inherit; color: var(--strong); background: transparent;
+  border: 0; border-radius: 6px; padding: 3px 7px; margin-left: -7px; cursor: pointer; min-height: 0; }
+.app-btn:hover, .app-switch.open .app-btn { background: var(--panel2); }
+.app-menu { position: absolute; left: -7px; top: calc(100% + 10px); z-index: 40; width: min(560px, calc(100vw - 16px)); padding: 6px 14px 4px;
+  background: var(--panel); border: 1px solid var(--line-hi); border-radius: 10px; box-shadow: 0 12px 32px var(--shadow);
+  max-height: calc(100vh - 70px); overflow-y: auto; font: 13px/1.4 var(--font); letter-spacing: 0; white-space: normal; }
+.app-menu[hidden] { display: none; }
+.app-menu section { padding: 8px 0 10px; }
+.app-menu section + section { border-top: 1px solid var(--line); }
+.app-menu h2 { margin: 2px 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+.app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
+.app-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px 8px; border-radius: 8px;
+  border: 1px solid transparent; background: var(--panel2); color: var(--text); text-decoration: none; text-align: center; min-width: 0; }
+.app-tile svg { color: var(--primary); flex: none; }
+.app-tile .n { font-size: 11.5px; line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.app-tile:hover, .app-tile:focus-visible { background: var(--row-hover); color: var(--strong); border-color: var(--line-hi); }
+.app-tile:focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+.app-tile.on::after { content: ''; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.app-tile.out { background: transparent; border: 1px dashed var(--line-hi); color: var(--muted); }
+.app-tile.out svg { color: var(--muted); }
+.app-tile.here { background: var(--seg-on); border-color: var(--sel-line); color: var(--strong); }
+@media (max-width: 640px) { .app-menu { position: fixed; left: 8px; right: 8px; top: 52px; width: auto; } }
+/* The state badge, as on the home page's tool cards. */
+.badge { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; font-weight: 400; }
+.badge.on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+
+/* Radio cards: a status dot, name, driver tag and state, then facts. Used for the
+   Observatory's scanners and the Labs radios, with a coverage map on the log axis. */
+.dev { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-variant-numeric: tabular-nums; }
+.dev-top { display: flex; align-items: center; gap: 7px; }
+.dev-top b { color: var(--strong); font-weight: 600; }
+.dev-top .tag { color: var(--muted); font-size: 10.5px; border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
+.dev-top .spacer { flex: 1; }
+.dev-top .m { color: var(--muted); font-size: 11px; }
+.dev-top button { padding: 1px 8px; font-size: 11.5px; }
+.dev .meta { color: var(--muted); font-size: 11px; margin-top: 3px; }
+.dev .derr { color: var(--err-soft); font-size: 11px; margin-top: 3px; word-break: break-word; }
+.sdot { width: 8px; height: 8px; border-radius: 50%; background: var(--dot-off); flex: none; }
+.sdot.scanning, .sdot.decoding, .sdot.measuring, .sdot.streaming, .sdot.recording { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.sdot.standby { background: var(--ok); } /* ready and waiting (a satellite radio between passes): green, not lit */
+.sdot.starting, .sdot.backoff { background: var(--warn); }
+.cov-row { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; margin: 5px 0; font-size: 11px; color: var(--text); }
+.cov-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cov-bar { position: relative; height: 12px; border-radius: 3px; background: var(--chip); overflow: hidden; }
+.cov-bar i { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: var(--dot-off); opacity: .55; }
+.cov-bar i.cur { opacity: 1; }
+.cov-bar.scanning i, .cov-bar.decoding i, .cov-bar.measuring i, .cov-bar.streaming i, .cov-bar.recording i { background: var(--ok); }
+.cov-bar.starting i, .cov-bar.backoff i, .cov-bar.capturing i { background: var(--warn); }
+.cov-axis { position: relative; height: 14px; margin-left: 78px; font-size: 9.5px; color: var(--muted); }
+.cov-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.cov-axis span:first-child { transform: none; }
+.cov-axis span:last-child { transform: translateX(-100%); }
+.dev .facts { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin-top: 5px; font-size: 11px; }
+.dev .facts dt { color: var(--muted); }
+.dev .facts dd { margin: 0; color: var(--text); }
+.dev details { margin-top: 4px; font-size: 11px; color: var(--muted); }
+.dev details summary { cursor: pointer; }
+.dev details code { display: block; margin-top: 3px; padding: 4px 6px; border-radius: 5px; background: var(--chip);
+  color: var(--text-soft); word-break: break-all; font-size: 10.5px; }
+.sdot.capturing { background: var(--warn); }
+.sdot.leased { background: var(--accent2); }
+.cov-bar.leased i { background: var(--accent2); }
+
+/* Header pill with a dropdown panel (Observatory: Scanners, View, Bands; Labs: Radios). */
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 10px; background: var(--chip);
+  color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--dot-off); }
+.pill.ok i { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.pill.bad i { background: var(--err); }
+.pill.warn i { background: var(--warn); }
+button.pill { border: 0; cursor: pointer; font: inherit; font-size: 11.5px; }
+button.pill:hover { color: var(--text); }
+.pop-wrap { position: relative; }
+.pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: 340px; padding: 6px 14px 12px;
+  background: var(--panel); border: 1px solid var(--line-hi); border-radius: 10px; box-shadow: 0 12px 32px var(--shadow);
+  max-height: calc(100vh - 70px); overflow-y: auto; max-width: calc(100vw - 16px); }
+.pop section { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.pop section:last-child { border-bottom: 0; }
+.pop h4, .pop h2 { margin: 2px 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+
+/* The alerts bell (Diphy.alerts): the last 24 hours of emergencies and Watchlist alerts, with a count of the new ones. */
+.alerts-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 3px 7px; }
+.alerts-btn svg { width: 16px; height: 16px; }
+.alerts-btn[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
+.alerts-n { position: absolute; top: -6px; right: -7px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
+  background: var(--warn); color: #0b0f17; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; font-variant-numeric: tabular-nums; }
+.alerts-n.urgent { background: var(--err); color: #fff; }
+.alerts-n[hidden] { display: none; }
+.alerts-pop { width: 380px; }
+.alerts-list { list-style: none; margin: 0; padding: 0; max-height: min(440px, 60vh); overflow-y: auto; font-size: 13px; }
+.alerts-list li { display: grid; grid-template-columns: 10px 1fr auto; gap: 2px 9px; padding: 7px 2px; border-top: 1px solid var(--row-line); }
+.alerts-list li:first-child { border-top: 0; }
+.alerts-list li.alerts-empty { display: block; color: var(--muted); }
+.alerts-list .k { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: var(--dot-off); }
+.alerts-list .k-emergency, .alerts-list .k-distress, .alerts-list .k-mortality, .alerts-list .k-high { background: var(--err); }
+.alerts-list .k-appeared { background: var(--ok); } .alerts-list .k-changed { background: var(--warn); }
+.alerts-list .k-identified { background: var(--accent2); } .alerts-list .k-quiet { background: var(--dot-off); }
+.alerts-list .k-still { background: var(--ok); }
+.alerts-list .s { color: var(--text-soft); overflow-wrap: anywhere; }
+.alerts-list li.new .s { color: var(--strong); }
+.alerts-list .s a { color: inherit; text-decoration: none; }
+.alerts-list .s a:hover { color: var(--primary); }
+.alerts-list .t, .alerts-list .f { color: var(--muted); font-size: 12px; }
+.alerts-list .t { white-space: nowrap; }
+.alerts-list .f { grid-column: 2 / 4; }
+.alerts-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.alerts-foot a, .alerts-foot button { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: none; cursor: pointer; }
+.alerts-foot a:hover, .alerts-foot button:hover { color: var(--primary); }
+.alerts-foot button[aria-pressed="true"] { color: var(--ok); }
+
+/* The guide and View buttons at the end of every header, spaced the same everywhere. */
+.hbtns { display: flex; align-items: center; gap: 6px; flex: none; }
+/* The View menu (Diphy.view): every page's display settings, theme and signal palette. */
+.view-btn { display: inline-flex; align-items: center; gap: 7px; }
+.view-btn[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
+.view-swatch { width: 34px; height: 10px; border-radius: 5px; display: inline-block; } /* the button is the palette itself */
+.view-pop { width: 360px; }
+.view-pop .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.view-pop .seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 4px 9px; }
+.view-pop .seg button:focus-visible { outline-offset: -2px; }
+.view-pop .seg.wide { display: flex; }
+.view-pop .seg.wide button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.view-pop .seg.wide button i { width: 12px; height: 12px; border-radius: 5px; border: 1px solid var(--line-hi); }
+.view-pop .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); }
+/* Palette choices: quiet rows, a name and a ramp that comes to full colour on hover and when chosen. */
+.swatches { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; }
+.swatches button { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 7px; text-align: left; font-size: 11.5px;
+  border-color: transparent; background: transparent; color: var(--muted); }
+.swatches button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swatches button i { flex: 0 0 34px; height: 10px; border-radius: 5px; opacity: .55; transition: opacity .15s; } /* the size of the View button's swatch */
+.swatches button:hover { background: var(--row-hover); color: var(--text); }
+.swatches button:hover i, .swatches button:focus-visible i { opacity: .9; }
+.swatches button[aria-pressed="true"] { border-color: transparent; background: var(--seg-on); color: var(--strong); }
+.swatches button[aria-pressed="true"] i { opacity: 1; }
+/* The keys in a grid of two columns, one per cell (the page separates them with <br>). */
+.view-keys p { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.9; }
+.view-keys p span { white-space: nowrap; }
+.view-keys kbd { background: var(--kbd); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; color: var(--text); font: inherit; }
+/* Who is signed in, and a quiet Sign out, at the foot of every View menu. */
+.view-account[hidden] { display: none; }
+.view-account { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); }
+.view-account b { color: var(--text); font-weight: 600; }
+.view-account button { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.view-account button:hover, .view-account button:focus-visible { color: var(--primary); }
+.prow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0; color: var(--text); }
+.prow small { display: block; color: var(--muted); font-size: 11px; }
+label.prow { cursor: pointer; }
+.wide-pop { width: 420px; }
+.h4-note { float: right; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--muted); }
+.hint { color: var(--muted); font-size: 11.5px; margin: 4px 0 0; }
+
+/* How-to guides (ui/howto.js): the Guide button in every header (it opens the Handbook) and the card the ? key opens. */
+/* The Guide button: a book, with a dot in the secondary colour until this app's guide was opened once. */
+.howto-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 30px; min-height: 26px; padding: 2px 7px; }
+.howto-btn svg { flex: none; width: 16px; height: 16px; }
+.howto-btn.new::after { content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--secondary); border: 2px solid var(--panel); }
+/* The guide opens as a card over the dimmed app: wide enough to read in two columns. */
+.howto { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: var(--overlay); padding: 16px; }
+.howto[hidden] { display: none; }
+.howto-sheet { width: min(760px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: var(--panel);
+  border: 1px solid var(--line-hi); border-radius: 10px; box-shadow: 0 12px 32px var(--shadow); }
+.howto-head { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+.howto-head h2 { margin: 0; flex: 1; font-size: 15px; color: var(--strong); }
+.howto-head a { color: var(--muted); font-size: 12px; }
+.howto-head a:hover { color: var(--primary); }
+.howto-body { overflow-y: auto; padding: 4px 18px 20px; font-size: 13px; line-height: 1.5; }
+.howto-for { color: var(--text-soft); margin: 12px 0 4px; max-width: 70ch; }
+.howto-body h3, .howto-guide h3 { margin: 18px 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+.howto-steps { margin: 0; padding-left: 20px; }
+.howto-steps li { margin: 4px 0; }
+.howto-dl { display: grid; grid-template-columns: 210px 1fr; gap: 6px 18px; margin: 0; } /* one label width, so every part lines up */
+.howto-dl dt { color: var(--text); font-weight: 600; }
+.howto-dl dd { margin: 0; color: var(--text-soft); }
+.howto-dl kbd, .howto-steps kbd { background: var(--kbd); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; font: inherit; font-size: 12px; color: var(--text); }
+.howto-body code, .howto-guide code { background: var(--chip); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
+/* Walking tour (ui/tour.js): the page dimmed but for the part explained, and a card beside it. */
+.tour { position: fixed; inset: 0; z-index: 70; }
+.tour-veil { position: fixed; inset: 0; }
+.tour:not(.lit) .tour-veil { background: var(--overlay); }
+.tour-hole { position: fixed; border-radius: 10px; border: 1px solid var(--line-hi); box-shadow: 0 0 0 200vmax var(--overlay); pointer-events: none;
+  transition: left .22s, top .22s, width .22s, height .22s; }
+.tour-hole[hidden] { display: none; }
+.tour-card { position: fixed; width: min(340px, calc(100vw - 32px)); padding: 14px 16px 12px; background: var(--panel);
+  border: 1px solid var(--line-hi); border-radius: 10px; box-shadow: 0 12px 32px var(--shadow); font: 13px/1.5 var(--font); color: var(--text); }
+.tour-card.tour-welcome { left: 50% !important; top: 50% !important; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 32px)); padding: 20px 22px 16px; }
+.tour-count { margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--heading); }
+.tour-card h2 { margin: 0 0 6px; font: 600 15px/1.3 var(--font-display); color: var(--strong); }
+.tour-welcome h2 { font-size: 18px; }
+.tour-body { color: var(--text-soft); }
+.tour-body p { margin: 0 0 6px; }
+.tour-body b { color: var(--text); font-weight: 600; }
+.tour-body kbd { background: var(--kbd); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; font: inherit; font-size: 12px; color: var(--text); }
+.tour-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.tour-actions button { font: inherit; min-height: 26px; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); cursor: pointer; }
+.tour-actions button:hover { border-color: var(--line-hi); }
+.tour-actions button.primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); font-weight: 600; }
+/* Skip and the step's own link, on the left: quiet text, primary on hover, as the cards' actions. */
+.tour-quiet { display: flex; align-items: center; gap: 12px; margin-right: auto; }
+.tour-quiet button, .tour-quiet a { padding: 3px 0; border: 0; background: none; color: var(--text-soft); font-size: 12px; text-decoration: none; }
+.tour-actions .tour-quiet button:hover, .tour-quiet a:hover { color: var(--primary); }
+.tour-actions button:focus-visible, .tour-quiet a:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }
+
+@media (max-width: 640px) {
+  .howto { padding: 0; }
+  .howto-sheet { max-height: 100vh; height: 100%; border-radius: 0; }
+  .howto-dl { grid-template-columns: 1fr; gap: 2px; }
+  .howto-dl dd { margin-bottom: 8px; }
+}
+
+/* Ask (ui/ask.js): C on any page opens one question field near the top. It is a pill while it is only
+   the field (the header pills' shape, grown), and the answer opens under it with the same round ends. */
+.ask-modal { position: fixed; inset: 0; z-index: 70; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; background: var(--overlay); }
+.ask-modal[hidden] { display: none; }
+.ask-sheet { width: min(620px, 100%); max-height: 76vh; display: flex; flex-direction: column; background: var(--panel);
+  border: 1px solid var(--line-hi); border-radius: 26px; box-shadow: 0 18px 50px var(--shadow); overflow: hidden; font: 13px/1.5 var(--font); color: var(--text); }
+.ask-field { display: flex; align-items: center; gap: 4px; padding: 0 8px 0 22px; }
+.ask-field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--strong); font: 15px/1.4 var(--font); padding: 15px 0; outline: none; caret-color: var(--accent2); }
+.ask-field input::placeholder { color: var(--muted); }
+.ask-set { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; color: var(--muted); flex: none; }
+.ask-set:hover { color: var(--primary); background: var(--panel2); }
+.ask-set:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
+.ask-out { border-top: 1px solid var(--line); padding: 14px 22px 18px; overflow-y: auto; }
+.ask-out[hidden] { display: none; }
+.ask-q { margin: 0 0 6px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.ask-a p { margin: 0 0 8px; max-width: 70ch; }
+.ask-a p:last-child, .ask-a ol:last-child, .ask-a ul:last-child { margin-bottom: 0; }
+.ask-a ol, .ask-a ul { margin: 0 0 8px; padding-left: 20px; }
+.ask-a li { margin: 3px 0; }
+.ask-a li::marker { color: var(--muted); }
+.ask-a b { color: var(--strong); font-weight: 600; }
+.ask-a .wait { color: var(--muted); }
+.ask-a .err { color: var(--err-soft); }
+.ask-note { margin: 10px 0 0; color: var(--muted); font-size: 11.5px; }
+/* An answer's parts (ui/ask.js, on the Assistant's page and in the C field): the instant answer muted while a
+   model writes its own, who wrote it, then the station's key figures as small stat tiles. */
+.prose.pending { color: var(--text-soft); opacity: .7; }
+.who { margin: 6px 0 0; color: var(--muted); font-size: 11.5px; }
+.who.writing { animation: ask-breathe 1.6s ease-in-out infinite; }
+@keyframes ask-breathe { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .who.writing { animation: none; } }
+.facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.facts div { background: var(--stat); border-radius: 8px; padding: 6px 10px; min-width: 76px; }
+.facts b { display: block; font: 600 16px/1.3 var(--font-display); color: var(--strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.facts span { display: block; color: var(--muted); font-size: 11.5px; }
+.ask-modal .cite { font-size: 11px; vertical-align: super; line-height: 0; color: var(--accent2); text-decoration: none; padding: 0 1px; }
+/* Sources: one quiet line each, the number the answer cites, where it comes from, what it opens. */
+.ask-modal .src { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 3px; }
+.ask-modal .src li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 6px; align-items: baseline; font-size: 12px; }
+.ask-modal .src .n { color: var(--accent2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ask-modal .src .s { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; min-width: 0; }
+.ask-modal .src a { text-decoration: none; }
+.ask-modal .src a.title { color: var(--muted); }
+.ask-modal .src a.go { color: var(--strong); font-weight: 600; }
+.ask-modal a.act { color: var(--text-soft); text-decoration: none; }
+.ask-modal a:hover, .ask-modal .cite:hover, .ask-modal .src a.title:hover, .ask-modal .src a.go:hover { color: var(--primary); }
+.ask-cmds { display: grid; gap: 2px; margin: -6px -10px; }
+.ask-cmds button { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 0 12px; text-align: left; background: none; border: 0;
+  border-radius: 10px; padding: 6px 10px; color: var(--text-soft); font: inherit; cursor: pointer; }
+.ask-cmds button:hover, .ask-cmds button:focus-visible { background: var(--row-hover); color: var(--text); }
+.ask-cmds b { color: var(--strong); font-weight: 600; font-family: var(--font-mono); font-size: 12px; }
+.ask-cmds code { grid-column: 2; color: var(--muted); font-size: 11.5px; }
+@media (max-width: 640px) { .ask-modal { padding: 8px; } .ask-sheet { max-height: calc(100vh - 16px); } }
+
+/* Radios (ui/radios.js): R on any page opens the radios menu over it. The home page's menu, as a sheet:
+   coverage, which tool uses each radio, the radio hosts and the server. Its controls are styled here,
+   so it looks the same on every page whatever the page's own buttons look like. */
+.radios-modal { position: fixed; inset: 0; z-index: 65; display: flex; justify-content: center; align-items: flex-start; padding: 8vh 16px 16px; background: var(--overlay); }
+.radios-modal[hidden] { display: none; }
+.radios-sheet { position: relative; width: min(560px, 100%); max-height: 84vh; overflow-y: auto; padding: 4px 18px 14px; background: var(--panel);
+  border: 1px solid var(--line-hi); border-radius: 12px; box-shadow: 0 18px 50px var(--shadow); font: 13px/1.45 var(--font); color: var(--text); text-align: left; }
+.radios-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; margin: 0 -18px; padding: 10px 10px 10px 18px;
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+.radios-head h2 { margin: 0; font: 600 14px/1.3 var(--font); color: var(--strong); }
+.radios-head .h4-note { float: none; margin-left: auto; }
+.radios-sheet .radios-x { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); }
+.radios-sheet .radios-x:hover { color: var(--primary); background: var(--panel2); }
+.radios-sheet section { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.radios-sheet section:last-child { border-bottom: 0; }
+.radios-sheet h4 { margin: 2px 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+.radios-sheet button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; cursor: pointer; }
+.radios-sheet button:hover { border-color: var(--line-hi); }
+.radios-sheet button:focus-visible, .radios-sheet summary:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+.radios-sheet button.primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); }
+.radios-sheet .rad-col { display: flex; flex-direction: column; gap: 6px; }
+.radios-sheet .dev .holder { color: var(--primary-text); }
+.radios-sheet .dev-top button { padding: 1px 7px; font-size: 11px; }
+.radios-sheet .dev select, .radios-sheet .rset input, .radios-sheet .host-add input { font: inherit; font-size: 11.5px; color: var(--text); background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; min-width: 0; }
+.radios-sheet .dev select { max-width: 100%; }
+.radios-sheet .dev details code { user-select: all; }
+.radios-sheet .cov-tip { position: absolute; z-index: 1; padding: 2px 7px; border-radius: 5px; background: var(--panel2); border: 1px solid var(--line-hi);
+  color: var(--text); font-size: 11px; white-space: nowrap; pointer-events: none; }
+/* Used by: which tool a radio works for, as pills; the current one is lit in the primary colour. */
+.radios-sheet .use { margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.radios-sheet .use .lbl { font-size: 11px; color: var(--muted); }
+.radios-sheet .use-seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.radios-sheet .use-seg button { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted);
+  padding: 2px 10px; font-size: 11.5px; line-height: 1.5; white-space: nowrap; }
+.radios-sheet .use-seg button:hover:not([aria-pressed="true"]) { color: var(--text); border-color: var(--line-hi); }
+.radios-sheet .use-seg button:focus-visible { outline-offset: 1px; }
+.radios-sheet .use-seg button[aria-pressed="true"] { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); font-weight: 600; }
+.radios-sheet .use-seg button.off:not([aria-pressed="true"]) { color: var(--dot-off); }
+.radios-sheet .use-seg button.free { border-style: dashed; }
+.radios-sheet .use-seg button.free[aria-pressed="true"] { border-style: solid; background: var(--chip); border-color: var(--line-hi); color: var(--text); }
+/* The tool asked for (a home card's Assign a radio, or the page R was pressed on): proposed on every radio. */
+.radios-sheet .use-seg button.want:not([aria-pressed="true"]) { border-style: dashed; border-color: var(--accent2); color: var(--text); }
+.radios-sheet .use-seg[aria-busy="true"] { opacity: .6; pointer-events: none; }
+.radios-sheet .want-note { margin: 0 0 2px; font-size: 12px; color: var(--text-soft); }
+.radios-sheet .want-note b { color: var(--strong); }
+.radios-sheet .rset { display: grid; gap: 5px; margin-top: 6px; }
+.radios-sheet .rset-field { display: grid; grid-template-columns: 9.5em 1fr; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+.radios-sheet .rset-bool { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text); }
+.radios-sheet .rset-field[hidden], .radios-sheet .rset-bool[hidden] { display: none; }
+.radios-sheet .rset-row { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.radios-sheet .rset-note { font-size: 10.5px; color: var(--muted); display: block; margin-top: 3px; }
+.radios-sheet .rset-row .rset-note { margin: 0; }
+.radios-sheet .host-add { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-top: 8px; }
+.radios-sheet .host-add button { font-size: 11.5px; padding: 2px 10px; }
+.radios-sheet button.linkish { align-self: flex-start; background: none; border: 0; padding: 2px 0; color: var(--muted); font-size: 11px; text-decoration: underline; }
+.radios-sheet button.linkish:hover { color: var(--text); }
+.radios-sheet .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.radios-sheet .stat { background: var(--stat); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.radios-sheet .stat b { display: block; font-size: 16px; color: var(--strong); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.radios-sheet .stat span { color: var(--muted); font-size: 11.5px; }
+.radios-sheet .status-line { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 12px; }
+.radios-sheet .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dot-off); flex-shrink: 0; }
+.radios-sheet .dot.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
+.radios-sheet .dot.err { background: var(--err); }
+@media (max-width: 640px) { .radios-modal { padding: 8px; } .radios-sheet { max-height: calc(100vh - 16px); } .radios-sheet .host-add { grid-template-columns: 1fr; } }

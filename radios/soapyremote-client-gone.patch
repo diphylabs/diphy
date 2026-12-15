@@ -1,0 +1,50 @@
+diff --git a/common/SoapyStreamEndpoint.cpp b/common/SoapyStreamEndpoint.cpp
+index b87f12c..fa0b8f7 100644
+--- a/common/SoapyStreamEndpoint.cpp
++++ b/common/SoapyStreamEndpoint.cpp
+@@ -139,7 +139,7 @@ void SoapyStreamEndpoint::sendACK(void)
+     _lastSendSequence = _lastRecvSequence;
+ }
+ 
+-void SoapyStreamEndpoint::recvACK(void)
++int SoapyStreamEndpoint::recvACK(void)
+ {
+     StreamDatagramHeader header;
+     int ret = _streamSock.recv(&header, sizeof(header));
+@@ -147,6 +147,7 @@ void SoapyStreamEndpoint::recvACK(void)
+     {
+         SoapySDR::logf(SOAPY_SDR_ERROR, "StreamEndpoint::recvACK(), FAILED %s", _streamSock.lastErrorMsg());
+     }
++    if (ret <= 0) return ret; //peer closed (TCP EOF) or error: no ACK to read
+     _receiveInitial = true;
+ 
+     //check the header
+@@ -158,6 +159,7 @@ void SoapyStreamEndpoint::recvACK(void)
+ 
+     _lastRecvSequence = ntohl(header.sequence);
+     _maxInFlightSeqs = ntohl(header.elems);
++    return ret;
+ }
+ 
+ /***********************************************************************
+@@ -278,7 +280,8 @@ bool SoapyStreamEndpoint::waitSend(const long timeoutUs)
+         if (not _streamSock.selectRecv(timeoutUs)) return false;
+ 
+         //exhaustive receive without timeout
+-        while (_streamSock.selectRecv(0)) this->recvACK();
++        //a socket at EOF stays readable: stop instead of spinning when the client is gone
++        while (_streamSock.selectRecv(0)) if (this->recvACK() <= 0) return false;
+     }
+ 
+     return true;
+diff --git a/common/SoapyStreamEndpoint.hpp b/common/SoapyStreamEndpoint.hpp
+index ceac48a..846e158 100644
+--- a/common/SoapyStreamEndpoint.hpp
++++ b/common/SoapyStreamEndpoint.hpp
+@@ -157,5 +157,5 @@ private:
+ 
+     //flow control helpers
+     void sendACK(void);
+-    void recvACK(void);
++    int recvACK(void);
+ };

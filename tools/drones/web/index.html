@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Drones · Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<script src="/ui/howto.js"></script>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+<script src="vendor/leaflet/leaflet.js"></script>
+<link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css" />
+<script src="vendor/maplibre/maplibre-gl.js"></script>
+<script src="vendor/maplibre/leaflet-maplibre-gl.js"></script>
+<script src="vendor/pmtiles/pmtiles.js"></script>
+<style>
+  /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 var(--font); }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--line);
+    background: var(--panel); flex-wrap: wrap; row-gap: 8px; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; letter-spacing: .2px; white-space: nowrap; }
+  .hgroup { display: flex; align-items: center; gap: 6px; }
+  .spacer { flex: 1; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+  input, select { border-color: var(--field-line); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--line-hi); }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+  #radio-pop a { color: var(--primary); }
+  #radio-pill[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
+  .stat { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stat b { color: var(--strong); font-weight: 600; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  /* isolation: Leaflet's panes and controls (z-index 400–1000) stay inside the map, under the header's dropdowns. */
+  #map-wrap { flex: 1; position: relative; min-width: 0; isolation: isolate; }
+  #map { position: absolute; inset: 0; background: var(--cv-tile); }
+  #empty { position: absolute; z-index: 500; left: 50%; top: 18px; transform: translateX(-50%); max-width: min(540px, calc(100% - 32px));
+    background: var(--panel); border: 1px solid var(--line-hi); border-radius: 10px; padding: 10px 14px; box-shadow: 0 8px 24px var(--shadow); font-size: 12.5px; }
+  #empty[hidden] { display: none; }
+  #empty a { color: var(--primary); }
+
+  aside { width: 440px; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .side-tabs { display: flex; border-bottom: 1px solid var(--line); flex: none; }
+  .side-tabs button { flex: 1; border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 9px 6px;
+    font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid transparent; }
+  .side-tabs button:hover { color: var(--text); }
+  .side-tabs button[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--primary); }
+  .tcount { font-weight: 500; letter-spacing: 0; color: var(--muted); }
+  .pane { flex: 1; overflow-y: auto; min-height: 0; }
+  .pane[hidden] { display: none; }
+  .tools-row { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 2; }
+  .tools-row input { flex: 1; min-width: 0; }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12px; }
+  th { position: sticky; top: 45px; background: var(--th); color: var(--muted); font-weight: 600; font-size: 11px; text-align: left;
+    padding: 5px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; user-select: none; z-index: 1; }
+  th.num, td.num { text-align: right; }
+  th[aria-sort] { color: var(--strong); }
+  td { padding: 4px 6px; border-bottom: 1px solid var(--row-line); white-space: nowrap; }
+  td.nm { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+  tr.ac { cursor: pointer; }
+  tr.ac:hover td { background: var(--row-hover); }
+  tr.ac.sel td { background: var(--sel-bg); }
+  tr.ac.nopos td { color: var(--muted); }
+  td .cs { color: var(--strong); font-weight: 600; }
+  td .sub { color: var(--muted); font-size: 11.5px; }
+  .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+  .emerg td { color: var(--err) !important; }
+
+  #detail { border-bottom: 1px solid var(--line); padding: 10px 12px 12px; background: var(--card); }
+  #detail[hidden] { display: none; }
+  .d-top { display: flex; align-items: baseline; gap: 8px; }
+  .d-top h2 { margin: 0; font-size: 17px; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d-top .sub { color: var(--muted); white-space: nowrap; }
+  .d-top button { margin-left: auto; padding: 1px 8px; }
+  .d-desc { color: var(--text-soft); margin: 2px 0 8px; }
+  .d-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 10px; margin: 0; }
+  .d-grid div { min-width: 0; }
+  .d-grid dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+  .d-grid dd { margin: 0; color: var(--strong); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d-note { color: var(--muted); font-size: 11.5px; margin-top: 8px; }
+  .d-flights { margin-top: 8px; font-size: 11.5px; }
+  .d-flights summary { cursor: pointer; color: var(--muted); }
+  .d-flights li { list-style: none; padding: 2px 0; cursor: pointer; }
+  .d-flights li:hover { color: var(--strong); }
+  .d-flights ul { margin: 4px 0 0; padding: 0; }
+  .emergency-badge { color: #fff; background: var(--err); border-radius: 5px; padding: 0 6px; font-size: 11px; font-weight: 600; }
+
+  .hint { padding: 12px; color: var(--muted); }
+  .legend { position: absolute; z-index: 500; left: 10px; bottom: 22px; background: var(--overlay-strong); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 10px; font-size: 11px; color: var(--muted); display: grid; grid-template-columns: repeat(2, auto); gap: 2px 12px; }
+  .legend span { display: flex; align-items: center; white-space: nowrap; }
+
+  /* Map pieces */
+  .leaflet-container { font: inherit; background: var(--cv-tile); }
+  :root:not([data-theme="daylight"]) .tiles-filter { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.9) saturate(.5); }
+  .leaflet-control-attribution { background: var(--overlay) !important; color: var(--muted) !important; font-size: 11px; }
+  .leaflet-control-attribution a { color: var(--muted) !important; }
+  .leaflet-bar a { background: var(--panel) !important; color: var(--text) !important; border-color: var(--line) !important; }
+  .drone-icon svg { display: block; filter: drop-shadow(0 0 1.5px rgba(0,0,0,.8)); overflow: visible; }
+  .drone-label { background: var(--cv-label-bg) !important; color: var(--cv-label-text) !important; border: 0 !important; box-shadow: none !important;
+    padding: 0 4px !important; font-size: 11px; font-weight: 600; border-radius: 3px; }
+  .drone-label::before { display: none; }
+  .rcv-icon { width: 12px; height: 12px; border-radius: 50%; background: var(--secondary); border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--secondary); }
+  .ring-label { background: transparent !important; border: 0 !important; box-shadow: none !important; color: var(--muted) !important; font-size: 11px; padding: 0 !important; }
+  .ring-label::before { display: none; }
+
+  @media (max-width: 900px) {
+    main { flex-direction: column; }
+    #map-wrap { flex: none; height: 52vh; }
+    aside { width: auto; border-left: 0; border-top: 1px solid var(--line); flex: 1; }
+    .d-grid { grid-template-columns: repeat(2, 1fr); }
+    .legend { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span><a href="/tools/aircraft/" title="Aircraft and drones on one map">Aircraft</a><span aria-hidden="true">/</span>Drones</h1>
+  <div class="hgroup">
+    <span class="stat"><b id="s-drones">0</b> drones</span>
+    <span class="stat"><b id="s-air">0</b> airborne</span>
+    <span class="stat"><b id="s-pilot">0</b> with pilot</span>
+    <span class="stat"><b id="s-rate">0</b> msg/min</span>
+    <span class="stat"><b id="s-today">0</b> flights today</span>
+  </div>
+  <span class="spacer"></span>
+  <div class="hgroup">
+    <div class="hgroup" role="status">
+      <span class="pill" id="live-pill" title="Updates every 2 seconds"><i></i><span>connecting…</span></span>
+      <div class="pop-wrap">
+        <button class="pill" id="radio-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="radio-pop" title="Radios"><i></i><span>radios</span> ▾</button>
+        <div id="radio-pop" class="pop" role="dialog" aria-label="Radios" hidden>
+          <section>
+            <h2>Radios on 2.4 GHz (Bluetooth)</h2>
+            <div id="radio-list"><span class="hint">Loading…</span></div>
+            <p class="hint" style="padding:0">Radios are assigned in <a href="/">Diphy Labs</a> (Radios menu, R): set <b>Used by → Drones</b> on a HackRF
+              (an RTL-SDR does not reach 2.4 GHz). The antenna location, channels, gain and sample rate are there too, under <b>Settings for Drones</b>.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+    <span id="howto-mount"></span>
+    <div id="view-mount" hidden>
+      <section id="view-map">
+        <h2>Map</h2>
+        <label class="prow"><span>Labels <small>the ID beside each drone (L)</small></span><input type="checkbox" id="opt-labels" checked /></label>
+        <label class="prow"><span>Trails <small>where each drone flew in the last 10 minutes</small></span><input type="checkbox" id="opt-trails" checked /></label>
+        <label class="prow"><span>Pilots <small>where each pilot is, joined to their drone (P)</small></span><input type="checkbox" id="opt-pilots" checked /></label>
+        <div class="prow"><span>Fit <small>zoom the map to show every drone (F)</small></span><button type="button" id="fit">Fit all</button></div>
+      </section>
+    </div>
+  </div>
+</header>
+<script>
+// View: the map's labels, trails and pilots, then the theme and signal palette every Labs page shares.
+Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.getElementById('view-map')],
+  note: 'Colours signal levels in the Observatory, the Receiver and the Logbook. Drones are coloured by what they report: airborne, on the ground, emergency.' });
+Howto.button('drones', document.getElementById('howto-mount'));
+</script>
+<main>
+  <div id="map-wrap">
+    <div id="map" role="application" aria-label="Map of drones and their pilots"></div>
+    <div id="empty" hidden></div>
+    <div class="legend" id="legend" aria-hidden="true"></div>
+  </div>
+  <aside>
+    <div class="side-tabs" role="tablist">
+      <button role="tab" id="tab-live" aria-selected="true" aria-controls="pane-live">Live <span class="tcount" id="t-live"></span></button>
+      <button role="tab" id="tab-hist" aria-selected="false" aria-controls="pane-hist">History <span class="tcount" id="t-hist"></span></button>
+    </div>
+    <div id="detail" hidden></div>
+    <div class="pane" id="pane-live" role="tabpanel" aria-labelledby="tab-live">
+      <div class="tools-row"><input type="search" id="q-live" placeholder="Filter: ID, operator, type, description" aria-label="Filter drones" /></div>
+      <table>
+        <thead><tr>
+          <th data-sort="name">Drone</th><th data-sort="type">Type</th><th class="num" data-sort="height" title="Height above takeoff or ground">m up</th>
+          <th class="num" data-sort="speed">m/s</th><th class="num" data-sort="pilot" title="Distance from its pilot">pilot km</th>
+          <th class="num" data-sort="range" aria-sort="ascending" title="Distance from the receiver">km</th>
+        </tr></thead>
+        <tbody id="live-rows"></tbody>
+      </table>
+      <p class="hint" id="live-hint" hidden></p>
+    </div>
+    <div class="pane" id="pane-hist" role="tabpanel" aria-labelledby="tab-hist" hidden>
+      <div class="tools-row">
+        <input type="search" id="q-hist" placeholder="Search flights: ID, operator, description" aria-label="Search flights" />
+        <select id="h-hours" aria-label="Period">
+          <option value="6">6 h</option><option value="24" selected>24 h</option><option value="168">7 days</option><option value="720">30 days</option>
+        </select>
+      </div>
+      <table>
+        <thead><tr><th>Drone</th><th>When</th><th class="num" title="Highest above takeoff or ground">max m</th><th class="num" title="Farthest from its pilot">pilot km</th></tr></thead>
+        <tbody id="hist-rows"></tbody>
+      </table>
+      <p class="hint" id="hist-hint" hidden></p>
+    </div>
+  </aside>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+async function getJSON(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.json();
+}
+const fmtInt = v => v == null ? '–' : Math.round(v).toLocaleString();
+const fmtTime = t => {
+  const d = new Date(t), today = new Date().toDateString() === d.toDateString();
+  return (today ? '' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ') + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+const dur = (a, b) => { const m = Math.round((new Date(b) - new Date(a)) / 60000); return m < 1 ? '< 1 min' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+const km = v => v == null ? '–' : v < 10 ? v.toFixed(2) : v.toFixed(1);
+// A drone's name: its ID, or its Bluetooth address until the ID comes (as the server names it in the Logbook).
+const nameOf = d => d.uas_id || `Drone ${d.address || ''}`.trim();
+const airborne = d => d.status === 'Airborne' || d.status === 'Emergency';
+
+// ---------------------------------------------------------------- colours
+function colorOf(d) {
+  const day = document.documentElement.dataset.theme === 'daylight';
+  if (d.emergency) return 'var(--err)';
+  if (airborne(d)) return day ? 'hsl(190 80% 35%)' : 'hsl(190 85% 60%)';
+  return day ? 'hsl(0 0% 45%)' : 'hsl(0 0% 64%)';
+}
+const PILOT = () => document.documentElement.dataset.theme === 'daylight' ? 'hsl(35 90% 40%)' : 'hsl(42 100% 55%)';
+function legend() {
+  $('legend').innerHTML = [['Airborne', colorOf({ status: 'Airborne' })], ['On the ground', colorOf({})], ['Emergency', 'var(--err)'], ['Pilot', PILOT()]]
+    .map(([l, c]) => `<span><i class="swatch" style="background:${c}"></i>${esc(l)}</span>`).join('');
+}
+
+// ---------------------------------------------------------------- map
+const map = L.map('map', { zoomControl: true, worldCopyJump: true, attributionControl: true }).setView([52.31, 4.77], 13);
+// Base map: the one Labs keeps (the server's MAP_STYLE_URL, /map/style.json unless
+// set otherwise), drawn by MapLibre GL from PMTiles: a world map, and street detail
+// where a regional extract is installed. It needs no internet and stays bright in
+// Midnight. Without a style (the server's MAP_TILES_URL) a raster tile server is
+// used, darkened in Midnight when MAP_TILES_DARK says it is a light one. A browser
+// without WebGL gets no base map: there may be no internet to fetch tiles from.
+let tiles = null, TILES = null;
+if (window.pmtiles && window.maplibregl) maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
+function setTiles() {
+  if (tiles) tiles.remove();
+  tiles = null;
+  const webgl = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } })();
+  if (TILES.style && L.maplibreGL && webgl) {
+    tiles = L.maplibreGL({ style: new URL(TILES.style, location.href).href, maxZoom: 19 }).addTo(map); // attribution comes from the style
+  } else if (TILES.style) {
+    map.attributionControl.addAttribution('No base map in this browser (it has no WebGL)');
+  } else {
+    tiles = L.tileLayer(TILES.url, { maxZoom: 19, attribution: TILES.attribution, className: TILES.dark_filter ? 'tiles-filter' : '' }).addTo(map);
+  }
+}
+getJSON('api/config').then(c => { TILES = c.tiles?.style || c.tiles?.url ? c.tiles : { style: '/map/style.json' }; setTiles(); })
+  .catch(() => { TILES = { style: '/map/style.json' }; setTiles(); });
+legend();
+Diphy.onTheme(() => { legend(); rcvKey = ''; for (const m of markers.values()) m._k = ''; render(); });
+
+// A quadcopter seen from above, its nose (the direction it moves) up before
+// rotation; a plain circle for a drone that is not moving. The pilot is a
+// small person-like pin.
+const QUAD = '<path d="M9.5 9.5h5v5h-5z"/><path d="M9.5 9.5 6 6M14.5 9.5 18 6M9.5 14.5 6 18M14.5 14.5 18 18" stroke-width="1.8" fill="none"/>' +
+  '<circle cx="5.5" cy="5.5" r="3"/><circle cx="18.5" cy="5.5" r="3"/><circle cx="5.5" cy="18.5" r="3"/><circle cx="18.5" cy="18.5" r="3"/><path d="M12 3.5 14 7h-4z"/>';
+const PILOT_SVG = '<circle cx="12" cy="7" r="3.2"/><path d="M6.5 20c0-4 2.4-7 5.5-7s5.5 3 5.5 7z"/>';
+function droneIcon(d, sel) {
+  const size = sel ? 30 : 26, col = colorOf(d);
+  const rot = d.course != null && d.speed >= 0.5 ? d.course : 0;
+  return L.divIcon({
+    className: 'drone-icon' + (sel ? ' sel' : ''), iconSize: [size, size], iconAnchor: [size / 2, size / 2],
+    html: `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="transform:rotate(${rot}deg);fill:${col};stroke:${sel ? 'var(--primary)' : col};stroke-width:${sel ? 1.2 : .6}">${QUAD}</svg>`,
+  });
+}
+function pilotIcon() {
+  return L.divIcon({ className: 'drone-icon', iconSize: [18, 18], iconAnchor: [9, 16],
+    html: `<svg width="18" height="18" viewBox="0 0 24 24" style="fill:${PILOT()};stroke:rgba(0,0,0,.6);stroke-width:.8">${PILOT_SVG}</svg>` });
+}
+
+const markers = new Map();   // key -> marker
+const pilots = new Map();    // key -> {marker, line}
+const trails = new Map();    // key -> {pts: [[lat, lon, t]], line}
+const TRAIL_MS = 10 * 60 * 1000;
+let receivers = L.layerGroup().addTo(map);
+let selTrack = null, selPilot = null;
+let selected = null;         // key
+let fitted = false;
+const token = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function drawReceivers(rcv) {
+  receivers.clearLayers();
+  const ring = token('--muted') || '#8592a8';
+  for (const r of rcv) {
+    if (r.lat == null) continue;
+    L.marker([r.lat, r.lon], { icon: L.divIcon({ className: '', html: '<div class="rcv-icon"></div>', iconSize: [12, 12], iconAnchor: [6, 6] }), keyboard: false })
+      .bindTooltip(`Receiver: ${esc(Diphy.radioName(r.radio))}`).addTo(receivers);
+    for (const k of [0.5, 1, 2, 3]) { // Bluetooth Remote ID carries a few hundred metres to a few kilometres
+      L.circle([r.lat, r.lon], { radius: k * 1000, color: ring, weight: 1, opacity: .55, fill: false, dashArray: '4 6', interactive: false }).addTo(receivers);
+      L.tooltip({ permanent: true, direction: 'center', className: 'ring-label', interactive: false }).setLatLng(L.latLng(r.lat + k / 111.32, r.lon)).setContent(`${k} km`).addTo(receivers);
+    }
+  }
+}
+let rcvKey = '';
+
+// ---------------------------------------------------------------- live data
+let LIVE = { drones: [], receivers: [], stats: {} };
+let sortKey = 'range', sortDir = 1, failures = 0;
+async function poll() {
+  try { LIVE = await getJSON('api/live'); failures = 0; }
+  catch {
+    if (++failures === 3) { $('live-pill').className = 'pill bad'; $('live-pill').children[1].textContent = 'not reachable'; $('live-pill').hidden = false; }
+    return;
+  }
+  const now = Date.now();
+  for (const d of LIVE.drones) {
+    if (d.lat == null) continue;
+    let t = trails.get(d.key);
+    if (!t) trails.set(d.key, t = { pts: [], line: null });
+    const last = t.pts[t.pts.length - 1];
+    if (!last || last[0] !== d.lat || last[1] !== d.lon) t.pts.push([d.lat, d.lon, now]);
+  }
+  for (const [k, t] of trails) {
+    while (t.pts.length && now - t.pts[0][2] > TRAIL_MS) t.pts.shift();
+    if (!t.pts.length) { t.line?.remove(); trails.delete(k); }
+  }
+  const key = JSON.stringify(LIVE.receivers);
+  if (key !== rcvKey) { rcvKey = key; drawReceivers(LIVE.receivers); }
+  render();
+  if (!fitted && (LIVE.drones.some(d => d.lat != null) || LIVE.receivers.some(r => r.lat != null))) { fitted = true; fitAll(); }
+}
+
+function sortVal(d, k) {
+  switch (k) {
+    case 'name': return nameOf(d).toUpperCase();
+    case 'type': return d.ua_type || '~';
+    case 'height': return -(d.height ?? -1e9);
+    case 'speed': return -(d.speed ?? -1);
+    case 'pilot': return -(d.pilot_km ?? -1);
+    case 'range': return d.range_km ?? 1e9;
+  }
+}
+const matches = (d, q) => !q || [d.uas_id, d.registration, d.operator_id, d.ua_type, d.description, d.address, d.class_eu].some(x => x && String(x).toUpperCase().includes(q));
+
+function render() {
+  const st = LIVE.stats || {};
+  $('live-pill').className = 'pill ' + (LIVE.receivers.length ? 'ok' : 'warn');
+  $('live-pill').children[1].textContent = LIVE.receivers.length ? 'live' : 'no radio';
+  $('live-pill').hidden = !LIVE.receivers.length; // the radios pill beside it says "no radio"
+  $('s-drones').textContent = st.drones ?? 0;
+  $('s-air').textContent = st.airborne ?? 0;
+  $('s-pilot').textContent = st.with_pilot ?? 0;
+  $('s-rate').textContent = (st.msg_rate ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+  $('s-today').textContent = st.flights_today ?? 0;
+  const list = LIVE.drones;
+  $('t-live').textContent = list.length ? `· ${list.length}` : '';
+
+  const labels = $('opt-labels').checked, showTrails = $('opt-trails').checked, showPilots = $('opt-pilots').checked;
+  const seen = new Set();
+  for (const d of list) {
+    if (d.lat == null) continue;
+    seen.add(d.key);
+    const sel = d.key === selected;
+    let m = markers.get(d.key);
+    if (!m) {
+      m = L.marker([d.lat, d.lon], { keyboard: false, riseOnHover: true }).addTo(map);
+      m.on('click', e => { L.DomEvent.stopPropagation(e); select(d.key); });
+      markers.set(d.key, m);
+    }
+    m.setLatLng([d.lat, d.lon]);
+    const iconKey = `${Math.round(d.course ?? 0)}|${colorOf(d)}|${sel}|${d.speed >= 0.5}`;
+    if (m._k !== iconKey) { m.setIcon(droneIcon(d, sel)); m._k = iconKey; }
+    m.setZIndexOffset(sel ? 1000 : d.emergency ? 900 : 0);
+    const label = `${nameOf(d)}${d.height != null ? ` · ${Math.round(d.height)} m` : ''}`;
+    if (labels || sel || d.emergency) {
+      if (!m.getTooltip()) m.bindTooltip(label, { permanent: true, direction: 'right', offset: [14, 0], className: 'drone-label' });
+      else m.setTooltipContent(label);
+    } else if (m.getTooltip()) m.unbindTooltip();
+    // The pilot, joined to the drone by a dashed line.
+    let p = pilots.get(d.key);
+    if (showPilots && d.pilot_lat != null) {
+      if (!p) {
+        p = { marker: L.marker([d.pilot_lat, d.pilot_lon], { icon: pilotIcon(), keyboard: false }).addTo(map), line: null };
+        p.marker.on('click', e => { L.DomEvent.stopPropagation(e); select(d.key); });
+        pilots.set(d.key, p);
+      }
+      p.marker.setLatLng([d.pilot_lat, d.pilot_lon]);
+      p.marker.bindTooltip(`Pilot of ${esc(nameOf(d))}${d.pilot_type ? ` (${esc(d.pilot_type)})` : ''}${d.pilot_km != null ? ` · ${km(d.pilot_km)} km from it` : ''}`);
+      const ll = [[d.pilot_lat, d.pilot_lon], [d.lat, d.lon]];
+      if (!p.line) p.line = L.polyline(ll, { weight: 1.5, dashArray: '4 5', opacity: .8, interactive: false }).addTo(map); else p.line.setLatLngs(ll);
+      p.line.setStyle({ color: PILOT() });
+    } else if (p) { p.marker.remove(); p.line?.remove(); pilots.delete(d.key); }
+    const t = trails.get(d.key);
+    if (t) {
+      if (showTrails && t.pts.length > 1 && !sel) {
+        const ll = t.pts.map(q => [q[0], q[1]]);
+        if (!t.line) t.line = L.polyline(ll, { weight: 2, opacity: .7, interactive: false }).addTo(map); else t.line.setLatLngs(ll);
+        t.line.setStyle({ color: colorOf(d) });
+      } else if (t.line) { t.line.remove(); t.line = null; }
+    }
+  }
+  for (const [k, m] of markers) if (!seen.has(k)) {
+    m.remove(); markers.delete(k);
+    const p = pilots.get(k); if (p) { p.marker.remove(); p.line?.remove(); pilots.delete(k); }
+    const t = trails.get(k); if (t?.line) { t.line.remove(); t.line = null; }
+  }
+  renderList(list);
+  renderEmpty();
+  if (selected) renderDetail();
+}
+
+function renderList(list) {
+  const q = $('q-live').value.trim().toUpperCase();
+  const rows = list.filter(d => matches(d, q)).sort((a, b) => { const x = sortVal(a, sortKey), y = sortVal(b, sortKey); return (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
+  $('live-rows').innerHTML = rows.map(d => `<tr class="ac${d.key === selected ? ' sel' : ''}${d.lat == null ? ' nopos' : ''}${d.emergency ? ' emerg' : ''}" data-key="${esc(d.key)}" tabindex="0">
+      <td class="nm"><span class="swatch" style="background:${colorOf(d)}"></span><span class="cs">${esc(nameOf(d))}</span>
+        ${d.description ? `<span class="sub">${esc(d.description)}</span>` : ''}</td>
+      <td>${esc(d.ua_type || '')}</td>
+      <td class="num">${d.height != null ? Math.round(d.height) : '–'}</td>
+      <td class="num">${d.speed != null ? d.speed.toFixed(1) : '–'}</td>
+      <td class="num">${km(d.pilot_km)}</td>
+      <td class="num">${km(d.range_km)}</td></tr>`).join('');
+  const hint = $('live-hint');
+  hint.hidden = rows.length > 0;
+  hint.textContent = list.length ? 'No drones match the filter.' : LIVE.receivers.length ? 'Listening… no drone heard in the last 2 minutes.' : '';
+  for (const th of document.querySelectorAll('#pane-live th')) {
+    if (th.dataset.sort === sortKey) th.setAttribute('aria-sort', sortDir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
+  }
+}
+
+let RADIOS = [];
+function renderEmpty() {
+  const box = $('empty');
+  if (LIVE.receivers.length) {
+    const noLoc = LIVE.receivers.every(r => r.lat == null);
+    box.hidden = !noLoc;
+    box.innerHTML = noLoc ? 'Set the antenna location (Labs → Radios → <b>Settings for Drones</b>) to see ranges and the receiver on the map.' : '';
+    return;
+  }
+  box.hidden = false;
+  const waiting = RADIOS.find(r => r.state === 'waiting' || r.state === 'backoff' || r.state === 'starting');
+  box.innerHTML = waiting
+    ? `Radio <b>${esc(Diphy.radioName(waiting.name))}</b>: ${esc(waiting.state === 'starting' ? 'starting the Bluetooth receiver…' : waiting.error || waiting.state)}`
+    : 'No radio is listening for Remote ID. Press <b>R</b> to open the radios and set <b>Used by → Drones</b> on a HackRF with an antenna for 2.4 GHz.';
+}
+
+// ---------------------------------------------------------------- selection and detail
+let DETAIL = null, detailFlight = null, detailTimer = null;
+async function select(key, flightID) {
+  selected = key;
+  detailFlight = flightID || null;
+  clearInterval(detailTimer);
+  await loadDetail(true);
+  if (!flightID) detailTimer = setInterval(() => loadDetail(false), 10000);
+  render();
+}
+function unselect() {
+  selected = null; DETAIL = null; detailFlight = null;
+  clearInterval(detailTimer);
+  selTrack?.remove(); selTrack = null; selPilot?.remove(); selPilot = null;
+  $('detail').hidden = true;
+  render();
+}
+async function loadDetail(zoom) {
+  if (!selected) return;
+  try { DETAIL = detailFlight ? await getJSON(`api/flights/${detailFlight}`) : await getJSON(`api/drone?key=${encodeURIComponent(selected)}`); }
+  catch (e) { DETAIL = { error: e.message }; }
+  drawTrack(zoom);
+  renderDetail();
+}
+function drawTrack(zoom) {
+  selTrack?.remove(); selTrack = null; selPilot?.remove(); selPilot = null;
+  const pts = (DETAIL?.track || []).map(p => [p.lat, p.lon]);
+  const live = LIVE.drones.find(d => d.key === selected);
+  if (!detailFlight && live?.lat != null) pts.push([live.lat, live.lon]);
+  if (pts.length > 1) {
+    selTrack = L.polyline(pts, { color: token('--primary') || '#2196f3', weight: 3, opacity: .9 }).addTo(map);
+    if (zoom && detailFlight) map.fitBounds(selTrack.getBounds(), { padding: [40, 40], maxZoom: 17 });
+  }
+  const f = DETAIL?.flight; // a stored flight: where its pilot stood
+  if (detailFlight && f?.pilot_lat != null) selPilot = L.marker([f.pilot_lat, f.pilot_lon], { icon: pilotIcon(), keyboard: false }).bindTooltip('Pilot').addTo(map);
+  if (zoom && !detailFlight && live?.lat != null && !map.getBounds().contains([live.lat, live.lon])) map.panTo([live.lat, live.lon]);
+}
+const m1 = v => v == null ? '–' : `${Math.round(v)} m`;
+function renderDetail() {
+  const box = $('detail');
+  if (!selected) { box.hidden = true; return; }
+  box.hidden = false;
+  if (DETAIL?.error) { box.innerHTML = `<div class="d-top"><h2>${esc(selected)}</h2><button id="d-close" aria-label="Close">✕</button></div><p class="d-note">${esc(DETAIL.error)}</p>`; return; }
+  const live = detailFlight ? null : LIVE.drones.find(d => d.key === selected);
+  const stored = DETAIL?.drone || {};
+  const f = detailFlight ? DETAIL?.flight : null;
+  const d = { ...stored, ua_type: stored.ua_type_name, id_type: stored.id_type_name, ...(live || {}) };
+  const name = f ? (f.uas_id || nameOf(d)) : nameOf(d);
+  const desc = [d.ua_type, d.class_eu ? `EU ${d.class_eu}` : '', d.description ? `“${d.description}”` : ''].filter(Boolean).join(' · ');
+  const cells = f ? [
+    ['Started', fmtTime(f.start)], ['Lasted', dur(f.start, f.end)], ['Operator', f.operator_id || '–'],
+    ['Max height', m1(f.max_height)], ['Top speed', f.max_speed ? `${f.max_speed.toFixed(1)} m/s` : '–'], ['From pilot', f.max_pilot_km ? `${km(f.max_pilot_km)} km` : '–'],
+    ['Max range', f.max_range_km ? `${km(f.max_range_km)} km` : '–'], ['Messages', fmtInt(f.messages)], ['Radios', f.radios || '–'],
+  ] : [
+    ['Status', d.status || '–'], ['Height', d.height != null ? `${Math.round(d.height)} m${d.height_ref ? ' over ' + d.height_ref : ''}` : '–'],
+    ['Altitude', d.alt_geo != null ? `${Math.round(d.alt_geo)} m (GPS)` : '–'],
+    ['Speed', d.speed != null ? `${d.speed.toFixed(1)} m/s` : '–'], ['Course', d.course != null && d.speed >= 0.5 ? `${Math.round(d.course)}°` : '–'],
+    ['Climb', d.vspeed != null ? `${d.vspeed > 0 ? '+' : ''}${d.vspeed.toFixed(1)} m/s` : '–'],
+    ['Position', d.lat != null ? `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}` : 'none'],
+    ['Pilot', d.pilot_lat != null ? `${d.pilot_lat.toFixed(5)}, ${d.pilot_lon.toFixed(5)}` : 'not sent'],
+    ['From pilot', d.pilot_km != null ? `${km(d.pilot_km)} km${d.pilot_type ? ' (' + d.pilot_type + ')' : ''}` : '–'],
+    [d.id_type || 'ID', d.uas_id || '–'], ['Registration', d.registration || '–'], ['Operator', d.operator_id || '–'],
+    ['Range', d.range_km != null ? `${km(d.range_km)} km` : '–'], ['Signal', d.snr ? `${d.snr.toFixed(0)} dB` : '–'], ['Bluetooth', d.address || '–'],
+  ];
+  const flights = DETAIL?.flights || [];
+  box.innerHTML = `<div class="d-top"><h2 title="${esc(name)}">${esc(name)}</h2>
+      ${d.emergency ? '<span class="emergency-badge">emergency</span>' : ''}
+      <button id="d-close" aria-label="Close" title="Close (Esc)">✕</button></div>
+    <div class="d-desc">${esc(desc || (f ? 'Stored flight' : ''))}</div>
+    <dl class="d-grid">${cells.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd title="${esc(v)}">${esc(v)}</dd></div>`).join('')}</dl>
+    <div class="d-note">${f ? `Track: ${(DETAIL.track || []).length} stored positions.` :
+      `${live ? `Heard by ${esc((live.radios || []).map(Diphy.radioName).join(', '))} · since ${esc(fmtTime(live.first_seen))}` : 'Not heard in the last 2 minutes.'}` +
+      (stored.flights ? ` · ${stored.flights} flight${stored.flights === 1 ? '' : 's'} since ${esc(fmtTime(stored.first_seen))}` : '')}</div>
+    ${flights.length > 1 ? `<details class="d-flights"><summary>Earlier flights (${flights.length - 1})</summary><ul>${flights.slice(1).map(x =>
+      `<li data-flight="${x.id}">${esc(fmtTime(x.start))} · ${dur(x.start, x.end)}${x.max_height ? ` · ${Math.round(x.max_height)} m up` : ''}${x.description ? ` · ${esc(x.description)}` : ''}</li>`).join('')}</ul></details>` : ''}`;
+}
+$('detail').addEventListener('click', e => {
+  if (e.target.closest('#d-close')) return unselect();
+  const li = e.target.closest('li[data-flight]');
+  if (li) select(selected, Number(li.dataset.flight));
+});
+
+// ---------------------------------------------------------------- history
+let histTimer = null;
+async function loadHistory() {
+  const q = $('q-hist').value.trim(), hours = $('h-hours').value;
+  let j;
+  try { j = await getJSON(`api/flights?hours=${hours}&q=${encodeURIComponent(q)}`); }
+  catch (e) { $('hist-hint').hidden = false; $('hist-hint').textContent = 'Could not load flights: ' + e.message; return; }
+  $('t-hist').textContent = j.flights.length ? `· ${j.flights.length}` : '';
+  $('hist-rows').innerHTML = j.flights.map(f => `<tr class="ac${f.id === detailFlight ? ' sel' : ''}${f.emergency ? ' emerg' : ''}" data-key="${esc(f.drone_key)}" data-flight="${f.id}" tabindex="0">
+      <td class="nm"><span class="cs">${esc(f.uas_id || f.drone_key)}</span>${f.open ? ' <span class="sub">· live</span>' : ''}
+        <br><span class="sub">${esc([f.ua_type_name, f.description].filter(Boolean).join(' · '))}</span></td>
+      <td>${esc(fmtTime(f.start))} <span class="sub">${dur(f.start, f.end)}</span></td>
+      <td class="num">${f.max_height ? Math.round(f.max_height) : '–'}</td>
+      <td class="num">${f.max_pilot_km ? km(f.max_pilot_km) : '–'}</td></tr>`).join('');
+  $('hist-hint').hidden = j.flights.length > 0;
+  $('hist-hint').textContent = q ? 'No flights match.' : 'No flights in this period yet.';
+}
+function showTab(which) {
+  const live = which === 'live';
+  $('tab-live').setAttribute('aria-selected', String(live));
+  $('tab-hist').setAttribute('aria-selected', String(!live));
+  $('pane-live').hidden = !live;
+  $('pane-hist').hidden = live;
+  clearInterval(histTimer);
+  if (!live) { loadHistory(); histTimer = setInterval(loadHistory, 30000); }
+}
+$('tab-live').onclick = () => showTab('live');
+$('tab-hist').onclick = () => showTab('hist');
+let qTimer;
+$('q-hist').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(loadHistory, 250); });
+$('h-hours').addEventListener('change', loadHistory);
+$('q-live').addEventListener('input', () => renderList(LIVE.drones));
+function rowAction(e) {
+  const tr = e.target.closest('tr[data-key]');
+  if (!tr) return;
+  const key = tr.dataset.key;
+  if (tr.dataset.flight) select(key, Number(tr.dataset.flight)).then(loadHistory);
+  else if (key === selected && !detailFlight) unselect();
+  else select(key);
+}
+for (const id of ['live-rows', 'hist-rows']) {
+  $(id).addEventListener('click', rowAction);
+  $(id).addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); rowAction(e); } });
+}
+for (const th of document.querySelectorAll('#pane-live th[data-sort]')) {
+  th.addEventListener('click', () => {
+    if (sortKey === th.dataset.sort) sortDir = -sortDir; else { sortKey = th.dataset.sort; sortDir = 1; }
+    renderList(LIVE.drones);
+  });
+}
+
+// ---------------------------------------------------------------- radios dropdown
+const radioPill = $('radio-pill'), radioPop = $('radio-pop');
+async function loadRadios() {
+  try { RADIOS = (await getJSON('api/radios')).radios; } catch { return; }
+  Diphy.radioPill(radioPill, RADIOS.map(r => ({ name: r.name, on: r.state === 'decoding', state: r.state })), 'decoding');
+  $('radio-list').innerHTML = RADIOS.length ? RADIOS.map(r => {
+    const facts = [
+      ['State', r.state + (r.restarts ? ` · ${r.restarts} restart${r.restarts === 1 ? '' : 's'}` : '')],
+      r.channels ? ['Channels', r.channels.join(', ') + (r.channel && r.channels.length > 1 ? ` · on ${r.channel} now` : '')] : null,
+      ['Bluetooth heard', `${(r.packets || 0).toLocaleString()} packets, ${(r.rid || 0).toLocaleString()} Remote ID`],
+      r.sample_rate ? ['Sample rate', `${(r.sample_rate / 1e6).toLocaleString()} MS/s`] : null,
+      ['Location', r.location || 'not set'],
+    ].filter(Boolean);
+    return `<div class="dev" style="margin-bottom:6px"><div class="dev-top"><span class="sdot ${esc(r.state)}"></span><b title="${esc(r.name)}">${esc(Diphy.radioName(r.name))}</b>
+        ${r.kind ? `<span class="tag">${esc(r.kind)}</span>` : ''}</div>
+      <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      ${r.error ? `<div class="derr">${esc(r.error)}</div>` : ''}
+      ${r.command ? `<details><summary>Command</summary><code>${esc(r.command)}</code></details>` : ''}</div>`;
+  }).join('') : '<span class="hint" style="padding:0">No radio assigned to Drones.</span>';
+  renderEmpty();
+}
+function toggleRadios(open) {
+  open ??= radioPop.hidden;
+  radioPop.hidden = !open;
+  radioPill.setAttribute('aria-expanded', String(open));
+  if (open) loadRadios();
+}
+radioPill.addEventListener('click', e => { e.stopPropagation(); toggleRadios(); });
+document.addEventListener('click', e => { if (!radioPop.hidden && !radioPop.contains(e.target)) toggleRadios(false); });
+
+// ---------------------------------------------------------------- controls
+function fitAll() {
+  const pts = LIVE.drones.filter(d => d.lat != null).flatMap(d => [[d.lat, d.lon], ...(d.pilot_lat != null && $('opt-pilots').checked ? [[d.pilot_lat, d.pilot_lon]] : [])])
+    .concat(LIVE.receivers.filter(r => r.lat != null).map(r => [r.lat, r.lon]));
+  if (pts.length === 1) map.setView(pts[0], 14);
+  else if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 16 });
+}
+$('fit').onclick = fitAll;
+$('opt-labels').onchange = render;
+$('opt-trails').onchange = render;
+$('opt-pilots').onchange = render;
+document.addEventListener('keydown', e => {
+  if (e.target.closest('.howto')) return; // the guide handles its own keys
+  if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === 'Escape') { if (!radioPop.hidden) toggleRadios(false); else if (selected) unselect(); }
+  else if (e.key === 'f' || e.key === 'F') fitAll();
+  else if (e.key === 'l' || e.key === 'L') { $('opt-labels').checked = !$('opt-labels').checked; render(); }
+  else if (e.key === 'p' || e.key === 'P') { $('opt-pilots').checked = !$('opt-pilots').checked; render(); }
+  else if (e.key === '/') { e.preventDefault(); showTab('live'); $('q-live').focus(); }
+});
+map.on('click', () => { if (selected) unselect(); });
+
+// Poll while the page is visible.
+let pollTimer = null, radioTimer = null;
+function startPolling() {
+  if (pollTimer) return;
+  poll(); loadRadios();
+  pollTimer = setInterval(poll, 2000);
+  radioTimer = setInterval(loadRadios, 5000);
+}
+function stopPolling() { clearInterval(pollTimer); clearInterval(radioTimer); pollTimer = radioTimer = null; }
+document.addEventListener('visibilitychange', () => document.hidden ? stopPolling() : startPolling());
+startPolling();
+const linked = new URL(location.href).searchParams.get('key'); // from the Logbook
+if (linked) select(linked.replace(/^rid\//, ''));
+</script>
+</body>
+</html>

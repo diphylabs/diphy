@@ -1,0 +1,32 @@
+# Trivy exceptions: vulnerabilities, misconfigurations and secrets accepted for go.mod, the
+# Dockerfile and every image. Read by CI through TRIVY_IGNOREFILE. See .security/README.md.
+#
+# Every entry needs:
+#   id          the CVE / GHSA / check id as Trivy prints it
+#   statement   why it is a false positive or an accepted risk, and who accepted it
+#   expired_at  when it is looked at again (at most a year away). After that date Trivy stops
+#               ignoring it and the build fails until it is fixed or renewed.
+# Narrow an entry with `paths:` (files in the image or repo) or `purls:` (one package) so it
+# does not silence the same id elsewhere.
+#
+# Example:
+#   vulnerabilities:
+#     - id: CVE-2025-12345
+#       purls:
+#         - pkg:deb/debian/libfoo@1.2.3-1?distro=debian-13
+#       statement: "Not reachable: libfoo's TLS client is never used by our tools. Accepted by @alice"
+#       expired_at: 2027-06-30
+
+vulnerabilities: []
+
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - Dockerfile
+    statement: >-
+      Images run as root: radios needs the USB devices, and the tools write to root-owned
+      volumes. PROVISIONAL, added with the CI setup: confirm the accepted risk or add USER
+      to the targets that do not need root.
+    expired_at: 2027-03-15
+
+secrets: []

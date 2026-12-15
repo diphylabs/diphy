@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<script src="/ui/howto.js"></script>
+<script src="/ui/tour.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.45 var(--font); }
+  a { color: inherit; }
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px;
+    padding: 4px 9px; cursor: pointer; } /* as in the tools: the header buttons line up on every page */
+  button:hover { border-color: var(--line-hi); }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+
+  /* Header */
+  .bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 8px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--line); }
+  .bar-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dot-off); flex-shrink: 0; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
+  .dot.busy { background: var(--warn); }
+  .dot.err { background: var(--err); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 4px 9px; }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); }
+
+  /* Layout */
+  main { padding: 18px 16px 32px; max-width: 1120px; margin: 0 auto; }
+  h2 { margin: 0 0 10px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .7px; color: var(--heading); }
+  h2 .note { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); margin-left: 6px; }
+
+  /* Home: the running tools with what they see, then what is coming */
+  .maincol { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .tool .live { font-size: 12.5px; color: var(--text-soft); font-variant-numeric: tabular-nums; min-height: 1.45em; }
+  .tool .live b { font-size: 16px; color: var(--strong); margin-right: 2px; }
+  .next { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .next .c { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px dashed var(--line-hi); border-radius: 999px; }
+  .next .c svg { width: 14px; height: 14px; }
+  /* A tool's description, shown while its chip is hovered or focused */
+  .next .c { position: relative; cursor: default; }
+  .next .c:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .next .tip { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 2; width: max-content; max-width: min(280px, 80vw);
+    padding: 8px 10px; border: 1px solid var(--line-hi); border-radius: 6px; background: var(--tooltip-bg); box-shadow: 0 8px 24px var(--shadow);
+    color: var(--text); font-size: 12px; line-height: 1.45; white-space: normal; pointer-events: none; display: none; opacity: 1; transition: opacity .12s; }
+  /* Out of the layout until shown, so a chip near the edge never widens the page on a phone */
+  .next .c:hover .tip, .next .c:focus-visible .tip { display: block; }
+  @starting-style { .next .c:hover .tip, .next .c:focus-visible .tip { opacity: 0; } }
+  .next .tip b { display: block; margin-bottom: 2px; color: var(--strong); font-weight: 600; }
+  .next .tip .m { display: block; margin-top: 4px; color: var(--muted); }
+
+  /* Launcher */
+  .intro { margin: 0; color: var(--muted); max-width: 70ch; }
+  .intro b { color: var(--text); font-weight: 600; }
+  .group { margin-bottom: 18px; }
+  .sections { display: flex; flex-direction: column; gap: 18px; }
+  .tiles { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  /* A chosen number of cards per row: that many while each stays at least 160px wide, fewer on a narrow screen. */
+  .tiles[data-cols] { grid-template-columns: repeat(auto-fill, minmax(max(160px, calc((100% - (var(--cols) - 1) * 10px) / var(--cols) - .1px)), 1fr)); }
+  .tool { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 13px 14px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--panel); text-decoration: none; min-height: 128px; }
+  a.tool:hover { border-color: color-mix(in srgb, var(--primary) 50%, var(--line)); background: var(--panel2); }
+  .tool .ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+    background: var(--primary-bg); color: var(--primary-text); border: 1px solid var(--primary-line); }
+  .tool.planned { background: transparent; border-style: dashed; }
+  .tool.planned .ic { background: var(--panel2); color: var(--muted); border-color: var(--line); }
+  .tool.planned .name, .tool.planned .sum { color: var(--muted); }
+  .tool .top { display: flex; align-items: center; gap: 10px; }
+  .tool .name { font-weight: 600; font-size: 14px; color: var(--strong); }
+  .tool .badge { margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line);
+    color: var(--muted); }
+  .tool .badge.on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+  .tool .badge.off { color: var(--err-soft); border-color: color-mix(in srgb, var(--err) 45%, transparent); }
+  .tool .badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+  .tool .live.why { font-size: 12px; color: var(--text-soft); }
+  /* Out of function (not running, or no working radio): the same card in quiet grey, after the working ones. */
+  .tool.down { background: transparent; }
+  .tool.down .ic { filter: grayscale(1); opacity: .6; background: var(--panel2); border-color: var(--line); color: var(--muted); }
+  .tool.down .name, .tool.down .open, .tool.down .live b { color: var(--muted); }
+  .tool.down .sum, .tool.down .meta, .tool.down .live { color: var(--muted); }
+  .tool.down .badge, .tool.down .badge.warn, .tool.down .badge.off { color: var(--muted); border-color: var(--line); }
+  .tool.down .live.why { color: var(--text-soft); }
+  .tool .sum { color: var(--text-soft); }
+  .tool .meta { margin-top: auto; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; color: var(--muted); }
+  .tool .open { margin-left: auto; color: var(--primary); font-weight: 600; font-size: 12px; }
+  /* A card whose radio can be put right from here: the name is the link (stretched over the card), the fix sits above it. */
+  .tool.fixable:hover { border-color: color-mix(in srgb, var(--primary) 50%, var(--line)); background: var(--panel2); }
+  .tool .name a { color: inherit; text-decoration: none; }
+  .tool .name a::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+  .tool .name a:focus-visible { outline: none; }
+  .tool .name a:focus-visible::after { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  /* Worded like Open →, at its place: text, no fill; the padding keeps a 24px target without moving the row. */
+  .tool .fix { position: relative; z-index: 1; margin: -4px 0 -4px auto; padding: 4px 0; border: 0; background: none;
+    color: var(--text-soft); font-size: 12px; font-weight: 600; }
+  .tool .fix:hover { color: var(--primary); }
+
+  /* Arranging the cards: drag them, or move the focused one with the arrow keys. */
+  .sec-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .sec-row h2 { margin: 0; }
+  .sec-row .arr-tools { display: flex; align-items: center; gap: 8px; flex: 1; }
+  .sec-row .arr-tools .hint { font-size: 11.5px; color: var(--muted); }
+  /* Entering it: a quiet grip beside the heading; while arranging it becomes a small Done pill. */
+  .arr-btn { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px;
+    background: transparent; color: var(--dot-off); }
+  .arr-btn svg { width: 14px; height: 14px; }
+  .arr-btn:hover, .arr-btn:focus-visible { color: var(--text); background: var(--panel2); }
+  .arr-btn.on { width: auto; height: auto; padding: 1px 10px; border: 1px solid var(--primary-line); border-radius: 999px;
+    background: var(--primary-bg); color: var(--primary-text); font-size: 11.5px; font-weight: 600; }
+  .arr-reset { margin-left: auto; padding: 0; border: 0; background: none; color: var(--muted); font-size: 11.5px; text-decoration: underline; }
+  .arr-reset:hover { color: var(--text); }
+  .per-row { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+  .per-row[hidden] { display: none; }
+  .per-row .seg button { padding: 1px 8px; font-size: 11.5px; }
+  .tiles.arranging .tool { cursor: grab; touch-action: none; user-select: none; border-style: dashed; border-color: var(--line-hi); }
+  .tiles.arranging .tool:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  /* The dragged card is lifted out of the grid and follows the pointer; its slot stays open where it would land. */
+  .tiles.arranging .tool.lifted { position: fixed; z-index: 30; margin: 0; pointer-events: none; cursor: grabbing;
+    border-style: solid; border-color: var(--primary); background: var(--panel2); box-shadow: 0 16px 36px var(--shadow); }
+  .tiles .slot { border: 1px dashed var(--primary); border-radius: 10px; background: color-mix(in srgb, var(--primary) 7%, transparent); }
+  body.dragging-card, body.dragging-card * { cursor: grabbing !important; user-select: none; }
+  .tool .grip { display: none; margin-left: auto; color: var(--muted); }
+  /* Connectors: one line of small cards, wrapping only when the line is full. */
+  .tiles.compact { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tiles.compact .tool { flex: 0 1 220px; min-width: 0; min-height: 0; gap: 3px; padding: 8px 10px; border-radius: 8px; }
+  .tiles.compact .tool .top { gap: 8px; }
+  .tiles.compact .tool .ic { width: 22px; height: 22px; border-radius: 6px; }
+  .tiles.compact .tool .ic svg { width: 13px; height: 13px; }
+  .tiles.compact .tool .name { font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tiles.compact .tool .badge { font-size: 10.5px; padding: 0 6px; white-space: nowrap; }
+  .tiles.compact .tool .live { font-size: 12px; min-height: 1.45em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tiles.compact .tool .live b { font-size: 12px; margin-right: 0; }
+  .tiles.compact .slot { border-radius: 8px; }
+  .tool .grip svg { width: 14px; height: 14px; display: block; }
+  .tiles.arranging .tool .grip { display: block; }
+  .tiles.arranging .tool .badge, .tiles.arranging .tool .open { display: none; }
+
+  .empty { color: var(--muted); padding: 6px 0; }
+
+  @media (max-width: 640px) {
+    .bar { flex-wrap: wrap; gap: 8px 10px; }
+  }
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1 class="crumbs"><a href="/" title="Diphy Labs">Diphy Labs</a></h1>
+  <div class="bar-right">
+    <button class="pill" id="radio-pill" aria-haspopup="dialog"
+      title="Radios and who is using them (R)"><i></i><span>radios</span> ▾</button>
+    <span id="howto-mount"></span>
+    <span id="view-mount"></span>
+  </div>
+</header>
+
+<main>
+  <div class="maincol">
+    <div id="sections" class="sections"></div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const getJSON = async url => { const r = await fetch(url); if (!r.ok) throw new Error(r.status + ' ' + url); return r.json(); };
+
+const ICONS = Diphy.ICONS; // the tools' icons, shared with the apps menu (ui/diphy.js)
+const icon = n => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ICONS.wave}</svg>`;
+
+function fmtF(hz) {
+  if (!hz) return '';
+  if (hz >= 1e9) return +(hz / 1e9).toFixed(4) + ' GHz';
+  if (hz >= 1e6) return +(hz / 1e6).toFixed(3) + ' MHz';
+  if (hz >= 1e3) return +(hz / 1e3).toFixed(1) + ' kHz';
+  return Math.round(hz) + ' Hz';
+}
+
+// ---------------------------------------------------------------- view (theme and signal palette, shared by every page)
+Diphy.view({ mount: $('view-mount'), keys: '<kbd>R</kbd> Radios<br><kbd>' + Diphy.askKey + '</kbd> Ask the Assistant<br><kbd>?</kbd> The guide<br><kbd>Esc</kbd> Close a menu' });
+Howto.button('labs', $('howto-mount'));
+
+// ---------------------------------------------------------------- launcher
+// The home page's sections: Labs itself (System: the Logbook, the Watchlist and the radios), then the tools, then the connectors (the Relay among them)
+// (what links the station to something outside it). Each keeps its own order and cards per row.
+const SECTIONS = [
+  { id: 'system', name: 'System', key: 'system', has: t => t.group === 'System', empty: 'Nothing here yet.' },
+  { id: 'tools', name: 'Tools', key: 'tool', has: t => t.group !== 'System' && t.group !== 'Connectors' && !t.under, empty: 'No tools yet.' }, // Drones shows in Aircraft
+  // Connectors are many and small: one line of compact cards, not the tools' grid.
+  { id: 'connectors', name: 'Connectors', key: 'connector', has: t => t.group === 'Connectors', empty: 'No connectors yet.', compact: true },
+];
+const PER_ROW = [0, 2, 3, 4, 5, 6]; // 0: as many as fit
+const GRIP = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><circle cx="5" cy="4" r="1.3"/><circle cx="11" cy="4" r="1.3"/>' +
+  '<circle cx="5" cy="8" r="1.3"/><circle cx="11" cy="8" r="1.3"/><circle cx="5" cy="12" r="1.3"/><circle cx="11" cy="12" r="1.3"/></svg>';
+$('sections').innerHTML = SECTIONS.map(s => `<section aria-labelledby="${s.id}-h" data-sec="${s.id}" hidden>
+  <div class="sec-row">
+    <h2 id="${s.id}-h" class="sec-h">${s.name}<span class="note"></span></h2>
+    <div class="arr-tools">
+      <button type="button" class="arr-btn" aria-pressed="false" aria-label="Arrange the ${s.name} cards" title="Arrange the cards (kept in this browser)">${GRIP}</button>
+      <span class="hint" hidden>Drag the cards, or focus one and use ← →</span>
+      <span class="per-row" role="group" aria-label="Cards per row" hidden><span>Per row</span><span class="seg">${PER_ROW.map(n =>
+        `<button type="button" data-cols="${n}" aria-pressed="false">${n || 'Auto'}</button>`).join('')}</span></span>
+      <button type="button" class="arr-reset" hidden title="Back to the automatic order: working ones first">Reset order</button>
+    </div>
+  </div>
+  <div id="tiles-${s.id}" class="tiles"><p class="empty">Loading…</p></div>
+  <div id="next-${s.id}" class="next"></div>
+</section>`).join('');
+const secEl = id => document.querySelector(`section[data-sec="${id}"]`);
+const secOf = el => SECTIONS.find(s => s.id === el.closest('section[data-sec]')?.dataset.sec);
+
+let TOOLS = [], INSTALLABLE = [];
+// A tool that is not installed shows in its section's row, Drones too (installed, it shows in Aircraft).
+const offers = (s, t) => s.has({ ...t, under: '' });
+async function loadTools() {
+  try {
+    const { groups, tools, installable = [] } = await getJSON('/api/labs/tools');
+    INSTALLABLE = installable;
+    // The installed tools, with what they see right now; those not installed as one quiet row.
+    TOOLS = [...groups.flatMap(g => tools.filter(t => t.group === g)), RADIOS_CARD];
+    renderTiles();
+    for (const s of SECTIONS) {
+      const next = installable.filter(t => offers(s, t));
+      $('next-' + s.id).innerHTML = next.length ? '<span>Available to install</span>' + next.map(t => {
+        const meta = [t.range, ...(t.uses || [])].filter(Boolean).join(' · ');
+        return `<span class="c" tabindex="0" aria-describedby="tip-${esc(t.id)}">${icon(t.icon)}${esc(t.name)}<span class="tip" id="tip-${esc(t.id)}" role="tooltip">` +
+          `<b>${esc(t.name)}</b>${esc(t.summary)}${meta ? `<span class="m">${esc(meta)}</span>` : ''}` +
+          `<span class="m">Not installed here. To add it, run ./setup.sh again and tick it.</span></span></span>`;
+      }).join('') : '';
+    }
+    loadLive();
+  } catch (err) {
+    $('tiles-tools').innerHTML = `<p class="empty">Could not load the tools: ${esc(err.message)}</p>`;
+    secEl('tools').hidden = false;
+  }
+}
+// A tool's state on its card (shared with the apps menu): ui/diphy.js. The radios card has its own.
+const toolState = t => t.id === RADIOS_CARD.id ? radiosState() : Diphy.toolState(t, RADIOS);
+// The cards also depend on the radios (loadDevices), so either one redraws them.
+// Working tools first, then those out of function (each group in catalogue order),
+// unless this browser keeps its own order for the section (Arrange): then that order,
+// with tools it does not know yet at the end. Cards per row are kept the same way.
+const kept = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+function keep(k, v) {
+  try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* not remembered */ }
+}
+const ORDER = Object.fromEntries(SECTIONS.map(s => [s.id, kept(`diphy.labs.${s.key}Order`)]));
+const COLS = Object.fromEntries(SECTIONS.map(s => [s.id, +kept(`diphy.labs.${s.key}Cols`) || 0]));
+let arranging = null, dragging = null; // arranging: the id of the section being arranged
+function saveOrder(s, ids) { ORDER[s.id] = ids; keep(`diphy.labs.${s.key}Order`, ids); }
+function saveCols(s, n) { COLS[s.id] = n; keep(`diphy.labs.${s.key}Cols`, n || null); }
+function orderedTools(s) {
+  const built = TOOLS.filter(t => s.has(t) && t.status !== 'planned'), ok = t => toolState(t)[0] === 'on', order = ORDER[s.id];
+  if (!order) return [...built.filter(ok), ...built.filter(t => !ok(t))];
+  const rank = id => { const i = order.indexOf(id); return i < 0 ? Infinity : i; };
+  return built.map((t, i) => [t, i]).sort((a, b) => rank(a[0].id) - rank(b[0].id) || a[1] - b[1]).map(x => x[0]);
+}
+function renderTiles() {
+  if (!TOOLS.length || dragging) return; // never pull a card from under the pointer
+  const focused = document.activeElement?.closest?.('.tiles .tool')?.dataset.id;
+  for (const s of SECTIONS) {
+    const el = $('tiles-' + s.id), sec = secEl(s.id), on = arranging === s.id, n = COLS[s.id];
+    sec.hidden = !TOOLS.some(s.has) && !INSTALLABLE.some(t => offers(s, t));
+    el.innerHTML = orderedTools(s).map(t => tile(t, on, s.compact)).join('') || `<p class="empty">${esc(s.empty)}</p>`;
+    el.classList.toggle('compact', !!s.compact);
+    sec.querySelector('.sec-h .note').textContent = stateCount(s);
+    el.classList.toggle('arranging', on);
+    if (n && !s.compact) { el.dataset.cols = n; el.style.setProperty('--cols', n); } else { delete el.dataset.cols; el.style.removeProperty('--cols'); }
+    for (const b of sec.querySelectorAll('.per-row button')) b.setAttribute('aria-pressed', String(+b.dataset.cols === n));
+    sec.querySelector('.arr-reset').hidden = !on || !ORDER[s.id];
+  }
+  if (focused) document.querySelector(`.tiles .tool[data-id="${CSS.escape(focused)}"]`)?.focus();
+}
+// Beside a section's heading, only when something is out of function: how many work, and what the others lack.
+function stateCount(s) {
+  if (!devicesLoaded) return '';
+  const n = { on: 0, radio: 0, link: 0, idle: 0, off: 0 };
+  for (const t of TOOLS.filter(t => s.has(t) && t.status !== 'planned')) {
+    const cls = toolState(t)[0];
+    n[cls === 'on' ? 'on' : cls === 'off' ? 'off' : cls === 'idle' ? 'idle' : t.links ? 'link' : 'radio']++;
+  }
+  if (n.on === Object.values(n).reduce((a, b) => a + b, 0)) return '';
+  return [`${n.on} working`, n.radio && `${n.radio} need${n.radio === 1 ? 's' : ''} a radio`, n.link && `${n.link} not working`,
+    n.idle && `${n.idle} not set up`, n.off && `${n.off} not running`].filter(Boolean).join(', ');
+}
+function tile(t, arranged, compact) {
+  const on = t.status === 'available', built = t.status !== 'planned';
+  const meta = [t.range, ...(t.meta ? t.meta() : t.uses || [])].filter(Boolean).map(m => `<span>${esc(m)}</span>`).join('');
+  const [cls, label, why] = toolState(t), badge = [cls, label];
+  // A tool short of a working radio offers the fix on its card: the radios menu, opened on it.
+  const fix = built && !arranged && cls === 'warn' && !t.radioless;
+  const name = (fix ? `<a href="${esc(t.path)}">${esc(t.name)}</a>` : esc(t.name)) + (t.experimental ? Diphy.xpTag() : '');
+  // A compact card: icon, name, state and what it sends now; the summary shows on hover.
+  const body = compact ? `<div class="top"><span class="ic">${icon(t.icon)}</span><span class="name">${name}</span>
+      <span class="badge ${badge[0]}">${badge[1]}</span>${built ? `<span class="grip" aria-hidden="true">${GRIP}</span>` : ''}</div>
+    <div class="live${why ? ' why' : ''}" id="live-${esc(t.id)}">${why ? esc(why) : on ? (t.live ? t.live() : LIVE[t.id]) || '' : ''}</div>`
+    : `<div class="top"><span class="ic">${icon(t.icon)}</span><span class="name">${name}</span>
+      <span class="badge ${badge[0]}">${badge[1]}</span>${built ? `<span class="grip" aria-hidden="true">${GRIP}</span>` : ''}</div>
+    <div class="live${why ? ' why' : ''}" id="live-${esc(t.id)}">${why ? esc(why) : on ? (t.live ? t.live() : LIVE[t.id]) || '' : ''}</div>
+    <div class="sum">${esc(t.summary)}</div>
+    <div class="meta">${meta}${fix ? `<button type="button" class="fix" data-fix="${esc(t.id)}">${label === 'no radio' ? 'Assign a radio' : 'Check its radios'} →</button>`
+      : built ? '<span class="open" aria-hidden="true">Open →</span>' : ''}</div>`;
+  if (compact && built && !arranged) return `<a class="tool${cls === 'on' ? '' : ' down'}" data-id="${esc(t.id)}" href="${esc(t.path)}" title="${esc(t.summary)}">${body}</a>`;
+  if (!built) return `<div class="tool planned">${body}</div>`;
+  if (fix) return `<div class="tool down fixable" data-id="${esc(t.id)}">${body}</div>`;
+  // While arranging, a card is something to move, not a link.
+  return arranged ? `<div class="tool${cls === 'on' ? '' : ' down'}" data-id="${esc(t.id)}" tabindex="0" role="listitem"
+      aria-label="${esc(t.name)}: arrow keys move it">${body}</div>`
+    : `<a class="tool${cls === 'on' ? '' : ' down'}" data-id="${esc(t.id)}" href="${esc(t.path)}">${body}</a>`;
+}
+
+// ---------------------------------------------------------------- arranging the cards
+// One section at a time: its cards move within it, and it takes a number of cards per row.
+function setArranging(id) {
+  arranging = id;
+  for (const s of SECTIONS) {
+    const on = s.id === id, sec = secEl(s.id), b = sec.querySelector('.arr-btn');
+    b.setAttribute('aria-pressed', String(on));
+    b.innerHTML = on ? 'Done' : GRIP;
+    b.setAttribute('aria-label', on ? 'Done arranging' : `Arrange the ${s.name} cards`);
+    b.classList.toggle('on', on);
+    sec.querySelector('.hint').hidden = !on;
+    sec.querySelector('.per-row').hidden = !on || !!s.compact;
+    $('tiles-' + s.id).setAttribute('role', on ? 'list' : '');
+  }
+  renderTiles();
+  if (id) $('tiles-' + id).querySelector('.tool[data-id]')?.focus();
+}
+const shownIds = s => [...$('tiles-' + s.id).querySelectorAll('.tool[data-id]')].map(el => el.dataset.id);
+function moveTool(s, id, by) {
+  const ids = shownIds(s), i = ids.indexOf(id), j = Math.max(0, Math.min(ids.length - 1, i + by));
+  if (i < 0 || j === i) return;
+  ids.splice(j, 0, ids.splice(i, 1)[0]);
+  saveOrder(s, ids);
+  slide($('tiles-' + s.id), renderTiles);
+  $('tiles-' + s.id).querySelector(`.tool[data-id="${CSS.escape(id)}"]`)?.focus();
+}
+// Cards glide from where they were to where a change puts them (by their id, so a redraw
+// that makes new elements still animates). Their place in the grid is already the new one.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const GLIDE = { duration: 220, easing: 'cubic-bezier(.2, .7, .2, 1)' };
+function slide(grid, change) {
+  if (still.matches) { change(); return; }
+  const was = new Map([...grid.querySelectorAll('.tool[data-id]:not(.lifted)')].map(el => [el.dataset.id, el.getBoundingClientRect()]));
+  change();
+  for (const el of grid.querySelectorAll('.tool[data-id]:not(.lifted)')) {
+    const a = was.get(el.dataset.id), b = el.getBoundingClientRect();
+    if (!a || (a.left === b.left && a.top === b.top)) continue;
+    el.getAnimations().forEach(x => x.cancel());
+    el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: 'none' }], GLIDE);
+  }
+}
+// The card being arranged under an event, with its section (null when not arranging it).
+function arrangedCard(e) {
+  const card = e.target.closest('.tiles .tool[data-id]'), s = card && secOf(card);
+  return s && arranging === s.id ? [card, s] : [];
+}
+const sections = $('sections');
+sections.addEventListener('click', e => {
+  const s = secOf(e.target);
+  if (!s) return;
+  if (e.target.closest('.arr-btn')) setArranging(arranging === s.id ? null : s.id);
+  else if (e.target.closest('.arr-reset')) { saveOrder(s, null); renderTiles(); secEl(s.id).querySelector('.arr-btn').focus(); }
+  else if (e.target.closest('button[data-cols]')) { saveCols(s, +e.target.closest('button').dataset.cols); renderTiles(); }
+  else if (e.target.closest(`a.tool[data-id="${RADIOS_CARD.id}"]`)) { e.preventDefault(); Diphy.radios({}); }
+  else if (e.target.closest('button[data-fix]')) radiosFor(e.target.closest('button').dataset.fix);
+});
+sections.addEventListener('keydown', e => {
+  const [card, s] = arrangedCard(e);
+  if (!card) return;
+  const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+  if (by) { e.preventDefault(); moveTool(s, card.dataset.id, by); }
+  else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); moveTool(s, card.dataset.id, (e.key === 'Home' ? -1 : 1) * shownIds(s).length); }
+  else if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); setArranging(null); secEl(s.id).querySelector('.arr-btn').focus(); }
+});
+// Dragging, with a mouse or a finger: the card lifts and follows the pointer, an open slot
+// shows where it will land, and the other cards slide aside. Escape puts it back.
+let drag = null;   // { card, grid, slot, left, top, dx, dy, x, y }: the card, where it was lifted, the pointer
+sections.addEventListener('pointerdown', e => {
+  const [card] = arrangedCard(e);
+  if (!card || e.button !== 0 || drag || dragging) return;
+  card.focus({ preventScroll: true });
+  card.parentNode.setPointerCapture(e.pointerId);   // the card itself stops taking the pointer once lifted
+  const start = { x: e.clientX, y: e.clientY };
+  const move = ev => { if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 4) { quit(); lift(card, start); dragTo(ev); } };
+  const quit = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', quit); removeEventListener('pointercancel', quit); };
+  addEventListener('pointermove', move); addEventListener('pointerup', quit); addEventListener('pointercancel', quit);
+});
+function lift(card, at) {
+  const r = card.getBoundingClientRect(), grid = card.parentNode;
+  const slot = Object.assign(document.createElement('div'), { className: 'slot' });
+  slot.style.height = r.height + 'px';
+  slot.style.width = r.width + 'px';   // a compact row is not a grid: the slot keeps the card's width
+  card.getAnimations().forEach(x => x.cancel());
+  grid.insertBefore(slot, card);
+  Object.assign(card.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  card.classList.add('lifted');
+  document.body.classList.add('dragging-card');
+  dragging = card;   // keeps renderTiles from redrawing under the pointer
+  drag = { card, grid, slot, left: r.left, top: r.top, dx: at.x - r.left, dy: at.y - r.top, x: at.x, y: at.y };
+  addEventListener('pointermove', dragTo);
+  addEventListener('pointerup', drop);
+  addEventListener('pointercancel', cancelDrag);
+  addEventListener('keydown', dragKey, true);
+  requestAnimationFrame(edgeScroll);
+}
+const tilt = (x, y) => `translate(${x}px, ${y}px)` + (still.matches ? '' : ' scale(1.03) rotate(.8deg)');
+function dragTo(e) {
+  if (!drag) return;
+  drag.x = e.clientX; drag.y = e.clientY;
+  const { card, grid, slot } = drag;
+  card.style.transform = tilt(drag.x - drag.dx - drag.left, drag.y - drag.dy - drag.top);
+  // The card under the pointer, by its place in the grid (offsets ignore the slide animations,
+  // so a card that is moving aside cannot flicker the slot back and forth).
+  const g = grid.getBoundingClientRect(), px = drag.x - g.left, py = drag.y - g.top;
+  const over = [...grid.querySelectorAll('.tool[data-id]:not(.lifted)')].find(el =>
+    px >= el.offsetLeft && px <= el.offsetLeft + el.offsetWidth && py >= el.offsetTop && py <= el.offsetTop + el.offsetHeight);
+  if (!over) return;
+  const kids = [...grid.children], before = kids.indexOf(slot) > kids.indexOf(over);
+  slide(grid, () => grid.insertBefore(slot, before ? over : over.nextSibling));
+}
+// Near the top or bottom of the window, the page scrolls so a card can travel far.
+function edgeScroll() {
+  if (!drag) return;
+  const edge = 56, y = drag.y, h = innerHeight;
+  const by = y < edge ? -(edge - y) / 3 : y > h - edge ? (y - (h - edge)) / 3 : 0;
+  if (by) { scrollBy(0, by); dragTo({ clientX: drag.x, clientY: drag.y }); }
+  requestAnimationFrame(edgeScroll);
+}
+function dragKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelDrag(); } }
+function cancelDrag() {
+  if (!drag) return;
+  const { card, grid, slot } = drag;
+  slide(grid, () => grid.insertBefore(slot, card));   // the lifted card never left its place in the grid
+  drop();
+}
+// The card settles into its slot, then the order is kept.
+function drop() {
+  if (!drag) return;
+  const { card, grid, slot } = drag, from = { left: drag.x - drag.dx, top: drag.y - drag.dy };
+  drag = null;
+  removeEventListener('pointermove', dragTo);
+  removeEventListener('pointerup', drop);
+  removeEventListener('pointercancel', cancelDrag);
+  removeEventListener('keydown', dragKey, true);
+  document.body.classList.remove('dragging-card');
+  grid.replaceChild(card, slot);
+  card.classList.remove('lifted');
+  card.removeAttribute('style');
+  const to = card.getBoundingClientRect(), id = card.dataset.id, s = secOf(card);
+  const done = () => {
+    dragging = null;
+    saveOrder(s, shownIds(s));
+    renderTiles();
+    $('tiles-' + s.id).querySelector(`.tool[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  };
+  if (still.matches) { done(); return; }
+  card.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(1.03) rotate(.8deg)` }, { transform: 'none' }],
+    { duration: 200, easing: 'cubic-bezier(.2, .7, .2, 1)' }).finished.then(done, done);
+}
+
+// What each running tool sees right now, from its own API (one line on its card).
+const LIVE = {};
+const LIVE_FETCH = {
+  observatory: async p => { // the spectrum swept, its segments merged
+    const segs = (await getJSON(p + 'api/coverage') || []).filter(s => s.hi > s.lo).sort((a, b) => a.lo - b.lo), spans = [];
+    for (const s of segs) {
+      const last = spans[spans.length - 1];
+      if (last && s.lo <= last[1]) last[1] = Math.max(last[1], s.hi); else spans.push([s.lo, s.hi]);
+    }
+    if (!spans.length) return 'Not sweeping right now';
+    return spans.map(([lo, hi]) => `<b>${fmtF(lo)} – ${fmtF(hi)}</b>`).join(', ') + ' swept';
+  },
+  aircraft: async p => {
+    const [{ aircraft = [] }, { drones = [] }] = await Promise.all([getJSON(p + 'api/live'),
+      running('drones') ? getJSON('/tools/drones/api/live').catch(() => ({})) : {}]);
+    const dr = drones.length ? ` · <b>${drones.length}</b> drone${drones.length === 1 ? '' : 's'}` : '';
+    if (!aircraft.length) return drones.length ? `No aircraft right now${dr}` : 'No aircraft heard right now';
+    const near = Math.min(...aircraft.map(a => a.range_km ?? Infinity));
+    return `<b>${aircraft.length}</b> aircraft${near < Infinity ? ` · nearest <b>${near.toFixed(0)}</b> km` : ''}${dr}`;
+  },
+  vessels: async p => {
+    const { vessels = [], stats = {} } = await getJSON(p + 'api/live');
+    if (!stats.ships) return vessels.length ? `<b>${vessels.length}</b> stations, no ships right now` : 'No ships heard right now';
+    const near = Math.min(...vessels.filter(v => v.class !== 'base' && v.class !== 'aton').map(v => v.range_km ?? Infinity));
+    return `<b>${stats.ships}</b> ship${stats.ships === 1 ? '' : 's'}${near < Infinity ? ` · nearest <b>${near.toFixed(0)}</b> km` : ''}`;
+  },
+  sensors: async p => {
+    const { stats = {} } = await getJSON(p + 'api/live');
+    if (!stats.sensors) return 'No sensors heard right now';
+    const by = stats.by_category || {}, w = by.weather || 0;
+    return `<b>${stats.sensors}</b> sensor${stats.sensors === 1 ? '' : 's'}${w && w < stats.sensors ? ` · <b>${w}</b> weather` : ''}`;
+  },
+  exposure: async p => {
+    const v = await getJSON(p + 'api/live');
+    const st = v.standards.find(s => s.id === v.settings.standard) || v.standards[0];
+    if (!v.total) return v.status.ok ? 'Waiting for a sweep of the cellular bands' : 'No Observatory sweep of 700–2000 MHz';
+    const e = v.total.e < 0.1 ? `${(v.total.e * 1000).toPrecision(2)} mV/m` : `${v.total.e.toFixed(v.total.e < 1 ? 2 : 1)} V/m`;
+    const pct = st.field_pct < 0.1 ? '< 0.1' : st.field_pct.toFixed(st.field_pct < 10 ? 1 : 0);
+    return `<b>${e}</b> · ${pct} % of ${st.name}`;
+  },
+  science: async p => { // one line per measurement running: the meteors of the hour, the line, the carriers
+    const v = await getJSON(p + 'api/live'), parts = [];
+    for (const m of v.meteors || []) if (m.radios.length) parts.push(`<b>${m.this_hour}</b> meteor${m.this_hour === 1 ? '' : 's'} this hour`);
+    for (const h of v.hydrogen || []) if (h.spectrum) parts.push(h.spectrum.snr >= 5 ? `hydrogen line <b>${(h.spectrum.peak * 100).toFixed(1)} %</b>` : 'hydrogen line not seen');
+    for (const c of v.carriers || []) if (c.now) parts.push(`${fmtF(c.freq)} ${c.heard ? `<b>${c.now.doppler >= 0 ? '+' : '−'}${Math.abs(c.now.doppler).toFixed(2)} Hz</b>` : 'not heard'}`);
+    if (parts.length) return parts.join(' · ');
+    return (v.radios || []).length ? 'Measuring…' : 'No radio measuring';
+  },
+  wildlife: async p => { // the tags and collars heard now
+    const { stats = {}, live = [] } = await getJSON(p + 'api/live');
+    if (!live.length) return stats.detections_today ? `<b>${stats.detections_today}</b> detection${stats.detections_today === 1 ? '' : 's'} today, none now` : 'No tag heard right now';
+    const mort = live.filter(t => t.mortality).length;
+    return [stats.tags && `<b>${stats.tags}</b> tag${stats.tags === 1 ? '' : 's'}`, stats.beacons && `<b>${stats.beacons}</b> beacon${stats.beacons === 1 ? '' : 's'}`,
+      mort && `<b>${mort}</b> in mortality mode`].filter(Boolean).join(' · ');
+  },
+  satellites: async p => { // the pass on the air, or the next one to be recorded
+    const v = await getJSON(p + 'api/live');
+    const on = (v.live || [])[0];
+    if (on) return `Recording <b>${esc(on.pass.name)}</b> · ${on.snr_db.toFixed(0)} dB`;
+    const n = (v.next || [])[0];
+    if (n) return `Next <b>${esc(n.name)}</b> at ${new Date(n.aos).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${Math.round(n.max_el)}° up`;
+    return (v.radios || []).length ? 'No pass planned' : 'No radio recording';
+  },
+  logbook: async () => { const j = await getJSON('/api/labs/summary'); return `<b>${(j.entities || 0).toLocaleString()}</b> things on record`; },
+  watch: async () => {
+    const { watches = [] } = await getJSON('/api/labs/watches');
+    if (!watches.length) return 'Nothing watched yet';
+    const n = watches.reduce((a, w) => a + w.alerts_24h, 0);
+    return `<b>${watches.length}</b> ${watches.length === 1 ? 'watch' : 'watches'} · ${n.toLocaleString()} ${n === 1 ? 'alert' : 'alerts'} today`;
+  },
+  receiver: async p => {
+    const { radios = [] } = await getJSON(p + 'api/radios');
+    const r = radios.find(x => x.status?.state === 'streaming');
+    if (!r) return 'No radio on the air';
+    const lo = r.status.lo, hi = r.status.hi, n = r.status.rows || 0;
+    return `${lo && hi ? `<b>${fmtF((lo + hi) / 2)}</b> ±${fmtF((hi - lo) / 2)}` : 'On the air'} · ${n} listening`;
+  },
+  'flight-feeds': async p => { // what each network gets now
+    const { fr24 = {} } = await getJSON(p + 'api/status'), f = fr24.feed;
+    if (fr24.state === 'off') return 'Flightradar24 off';
+    if (fr24.state === 'backoff') return 'Flightradar24 stopped, starting again';
+    if (f?.status === 'connected') return `Flightradar24 · <b>${f.tracked}</b> aircraft sent`;
+    return fr24.state === 'running' && f ? 'Flightradar24 not connected' : 'Flightradar24 starting';
+  },
+  'ship-feeds': async p => { // which trackers get the ships now
+    const { settings = {}, networks = [], feeds = {}, stream = {} } = await getJSON(p + 'api/status');
+    const on = networks.filter(n => settings.networks?.[n.id]?.enabled);
+    if (!on.length) return 'Every tracker off';
+    const failing = on.filter(n => feeds[n.id]?.error);
+    if (failing.length) return `${esc(failing[0].name)} not sending`;
+    if (!stream.radio) return 'Waiting for ships from Vessels';
+    const sending = on.filter(n => feeds[n.id]?.sent);
+    if (!sending.length) return 'No ship heard yet';
+    return sending.length === 1 ? `Sending to <b>${esc(sending[0].name)}</b>` : `Sending to <b>${sending.length}</b> trackers`;
+  },
+  relay: async p => { // how many displays it is sending to
+    const { bluetooth = {}, links = [], nearby = [] } = await getJSON(p + 'api/state');
+    if (bluetooth.state && bluetooth.state !== 'ready') return 'Bluetooth not ready';
+    if (!links.length) return nearby.length ? `${nearby.length} display${nearby.length === 1 ? '' : 's'} nearby, none linked` : 'No display linked yet';
+    const sending = links.filter(l => l.session?.state === 'sending').length;
+    return sending ? `Sending to <b>${sending}</b> of ${links.length} display${links.length === 1 ? '' : 's'}` : `${links.length} display${links.length === 1 ? '' : 's'} linked, none in reach`;
+  },
+  assistant: async p => { // whether it answers, and with which model server
+    const { settings = {}, server = {} } = await getJSON(p + 'api/status');
+    const model = esc(server.model || settings.server?.model || '');
+    if (!settings.enabled || server.state === 'off') return 'Answering from the Handbook';
+    if (server.state === 'ready') return model ? `Answering with <b>${model}</b>` : 'Answering';
+    if (server.state === 'unreachable') return 'The model server does not answer';
+    if (server.state === 'nomodel') return model ? `The model server has no ${model}` : 'No model chosen yet';
+    return model ? `Loading ${model}` : 'Loading the model';
+  },
+
+};
+async function loadLive() {
+  for (const t of TOOLS) {
+    if (t.status !== 'available' || !LIVE_FETCH[t.id]) continue;
+    LIVE_FETCH[t.id](t.path).then(html => {
+      LIVE[t.id] = html;
+      const el = $('live-' + t.id);
+      if (el && !el.classList.contains('why')) el.innerHTML = html; // a problem line stays until it is fixed
+    }).catch(() => {});
+  }
+}
+
+const running = id => TOOLS.find(t => t.id === id)?.status === 'available';
+
+// ---------------------------------------------------------------- radios
+// The radios menu is the UI kit's (ui/radios.js), the same on every page: R, the pill, the
+// radios card and a card's fix open it. Here, the radios only decide the cards and the pill.
+let RADIOS = [], HOSTS = [], devicesLoaded = false;
+
+// The radios card in System: not a tool of its own, it opens the radios menu (R).
+// It counts the radios the menu shows: those on a radio host, and those a tool has attached now.
+const shownRadios = () => RADIOS.filter(d => d.host_id || d.online);
+const RADIOS_CARD = { id: 'radios', name: 'Radios', group: 'System', status: 'available', path: '#radios', icon: 'radio', radioless: true,
+  summary: 'The radios on your radio hosts, which tool uses each one, and what they cover.',
+  live() {
+    const devs = shownRadios(), conn = devs.filter(d => d.connected), inUse = conn.filter(d => d.lease).length;
+    if (!devicesLoaded) return 'Checking…';
+    return `<b>${conn.length}</b> of ${devs.length} connected${inUse ? ` · <b>${inUse}</b> in use` : ''}`;
+  },
+  meta: () => [...new Set(shownRadios().map(d => d.driver).filter(Boolean))].concat(`${HOSTS.length} host${HOSTS.length === 1 ? '' : 's'}`),
+};
+function radiosState() {
+  const devs = shownRadios();
+  if (!devicesLoaded) return ['on', 'checking', ''];
+  if (!devs.length) return ['warn', 'no radios', HOSTS.length ? 'No radios found on the radio hosts yet.' : 'No radios yet: open it to add a radio host (a computer running SoapySDRServer).'];
+  const conn = devs.filter(d => d.connected).length;
+  if (!conn) return ['warn', 'none connected', 'No radio answers: are the radio hosts running?'];
+  return ['on', `${conn} connected`, ''];
+}
+const toolName = id => TOOLS.find(t => t.id === id)?.name || id;
+
+function showRadios() {
+  devicesLoaded = true;
+  renderTiles();
+  // Header pill (ui/diphy.js): radios that answer, of those known.
+  Diphy.radioPill($('radio-pill'), shownRadios().map(d => ({ name: d.name, on: !!d.connected,
+    state: d.lease ? `used by ${toolName(d.lease.holder)}` : d.connected ? 'connected' : 'not connected' })), 'connected', '(R)');
+}
+async function loadDevices() {
+  try {
+    const [{ devices }, { hosts }] = await Promise.all([getJSON('/api/labs/devices'), getJSON('/api/labs/hosts')]);
+    RADIOS = devices; HOSTS = hosts;
+  } catch { return; }
+  showRadios();
+}
+// What the menu changes or loads shows on the cards at once.
+document.addEventListener('diphy:radios', e => { RADIOS = e.detail.devices; HOSTS = e.detail.hosts; showRadios(); });
+// From a card's fix: the menu opens with that tool proposed on every radio, and focus on the best one to give it.
+const radiosFor = id => Diphy.radios({ want: id });
+$('radio-pill').addEventListener('click', () => Diphy.radios({}));
+// /#radios (the apps menu's Radios tile, opened in a new tab): the home page with the radios open.
+if (location.hash === '#radios') { history.replaceState(null, '', location.pathname); Diphy.radios({}); }
+
+// A chip's tip opens above it, kept inside the window: moved left when the chip sits near the right edge.
+for (const ev of ['mouseover', 'focusin']) document.addEventListener(ev, e => {
+  const tip = e.target.closest?.('.next .c')?.querySelector('.tip');
+  if (!tip) return;
+  tip.style.left = '0px';
+  const over = tip.getBoundingClientRect().right - (document.documentElement.clientWidth - 16);
+  if (over > 0) tip.style.left = -over + 'px';
+});
+
+// ---------------------------------------------------------------- the walking tour
+// A first visit walks through the home page once the cards are drawn; /#tour (from the guide) takes it again.
+const TOUR = [
+  { title: 'Welcome to Diphy Labs',
+    body: '<p>This is the home of your station. A short walk shows where things are: the radios, the System tools, the Tools, the connectors and the Handbook.</p>' +
+      '<p>It takes about a minute. You can take it again from the guide at any time.</p>' },
+  { at: '#radio-pill', title: 'Choose a radio',
+    body: '<p>Every tool listens through a radio. Click here, or press <kbd>R</kbd> on any page, to see your radios and what each one is doing.</p>' +
+      '<p>To give a radio to a tool, open the radio and pick the tool under <b>Used by</b>. It switches over in a few seconds. A radio on another computer is added under <b>Radio hosts</b>.</p>' },
+  { at: 'section[data-sec="system"]', title: 'System',
+    body: '<p>Labs itself. The <b>Logbook</b> keeps everything every tool has heard, and you can search it. The <b>Watchlist</b> tells you when something you chose comes on the air. The <b>Radios</b> card opens the same radios menu.</p>' },
+  { at: 'section[data-sec="tools"]', title: 'Tools',
+    body: '<p>One card per tool, with what it sees right now. Click a card to open the tool.</p>' +
+      '<p>Working tools come first. A grey card says what it is missing, and when that is a radio, <b>Assign a radio</b> on the card fixes it from here.</p>' },
+  { at: 'section[data-sec="connectors"]', title: 'Connectors',
+    body: '<p>These link the station to things outside it and need no radio of their own. They send what your tools hear to flight and ship tracking networks, show the status on displays in the shack, and answer questions with the <b>Assistant</b>.</p>' },
+  { at: '.howto-btn', title: 'The Handbook', link: ['Open the Handbook', '/handbook/', 'diphy-handbook'],
+    body: '<p>The book opens the Handbook in a tab of its own, with a guide for every tool and a page for every band. Each tool has this button in the same place.</p>' +
+      `<p>Press <kbd>?</kbd> for a quick look at a page's guide without leaving it, or <kbd>${Diphy.askKey}</kbd> to ask the Assistant.</p>` },
+];
+const tourAsked = location.hash === '#tour';
+if (tourAsked) history.replaceState(null, '', location.pathname);
+addEventListener('hashchange', () => { if (location.hash === '#tour') { history.replaceState(null, '', location.pathname); Howto.close(); Tour.start('labs', TOUR); } });
+
+loadTools().then(loadDevices).then(() => (tourAsked ? Tour.start : Tour.first)('labs', TOUR));
+setInterval(loadTools, 5000);    // a tool's service starting or stopping changes the launcher and the radio choices
+setInterval(loadDevices, 5000);
+</script>
+</body>
+</html>

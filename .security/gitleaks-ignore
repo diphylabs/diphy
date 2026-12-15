@@ -1,0 +1,15 @@
+# gitleaks false positives, one Fingerprint per line as gitleaks prints it
+# (commit:file:rule:line). Say why above each group. See .security/README.md.
+
+# generic-api-key on event entity keys (the signal and sensor ids of events), not credentials.
+ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:internal/core/labs/logbook.go:generic-api-key:758
+ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:internal/core/labs/logbook.go:generic-api-key:759
+ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:internal/core/labs/watch.go:generic-api-key:765
+ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:internal/core/labs/watch_db_test.go:generic-api-key:230
+ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:internal/core/labs/watch_db_test.go:generic-api-key:232
+ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:internal/core/labs/watch_db_test.go:generic-api-key:253
+
+# Dummy keys in tests of key masking ("sk-1234567890", "0123456789abcdef").
+ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:tools/assistant/api/prompt_test.go:generic-api-key:47
+ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:tools/flightfeeds/fr24/fr24_test.go:generic-api-key:18
+ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:tools/flightfeeds/fr24/fr24_test.go:generic-api-key:26

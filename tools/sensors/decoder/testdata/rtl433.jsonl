@@ -1,0 +1,6 @@
+{"time" : "1792659630.971068", "protocol" : 19, "model" : "Nexus-TH", "id" : 60, "channel" : 1, "battery_ok" : 1, "temperature_C" : 12.000, "humidity" : 72, "mod" : "ASK", "freq" : 433.934, "rssi" : -0.123, "snr" : 27.512, "noise" : 0.000}
+{"time" : "1792659401.250000", "protocol" : 59, "model" : "Toyota", "type" : "TPMS", "id" : "0a1b2c3d", "status" : 128, "pressure_kPa" : 230.250, "temperature_C" : 21.000, "mic" : "CRC", "mod" : "FSK", "freq1" : 433.900, "freq2" : 433.960, "rssi" : -12.1, "snr" : 14.2, "noise" : -26.3}
+{"time" : "1792659402.000000", "protocol" : 40, "model" : "Acurite-Tower", "id" : 4012345, "channel" : "A", "battery_ok" : 0, "temperature_C" : -3.500, "humidity" : 88, "mic" : "CHECKSUM", "mod" : "ASK", "freq" : 433.920, "rssi" : -8.4, "snr" : 20.1, "noise" : -28.5}
+{"time" : "1792659403", "enabled" : 253, "since" : "2026-10-22T10:56:46", "frames" : {"count" : 3, "fsk" : 1, "events" : 3}, "stats" : []}
+sdr_open: SoapySDR device open failed
+{"time" : "1792659404.000000", "note" : "no model"}

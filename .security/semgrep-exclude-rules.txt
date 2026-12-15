@@ -1,0 +1,8 @@
+# Semgrep rules switched off for the whole repository, one per line:
+#   <rule-id>  <review-by YYYY-MM-DD>  <why, and who accepted it>
+# CI fails once the date has passed, until the line is renewed or removed.
+# For a single false positive, prefer a comment on the line above the finding instead:
+#   // nosemgrep: <rule-id>
+# See .security/README.md.
+
+dockerfile.security.missing-user-entrypoint.missing-user-entrypoint  2027-03-15  Images run as root (same as Trivy DS-0002 in trivy-ignore.yaml). PROVISIONAL, added with the CI setup: confirm or add USER.

@@ -1,0 +1,1859 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Receiver · Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<script src="/ui/howto.js"></script>
+<style>
+  /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css.
+     Layout: the scope (spectrum, waterfall, tuner bar, scale) across the top, a deck of
+     control cards under it: Demodulation, Audio, Decoder, Channel. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 var(--font); }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  ::selection { background: color-mix(in srgb, var(--accent2) 32%, transparent); color: var(--strong); }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--line);
+    background: var(--panel); flex-wrap: wrap; row-gap: 8px; position: relative; z-index: 10; }
+  .hgroup, .hend { display: flex; align-items: center; gap: 6px; }
+  .hend { min-width: 0; } /* the status pills and the guide and View buttons, as in the other tools */
+  .spacer { flex: 1; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 9px; }
+  button:where(:not(.pill)), select { min-height: 24px; } /* :where keeps it as weak as a plain "button" rule */
+  select, input:not([type=range]):not([type=checkbox]) { border-color: var(--field-line); } /* fields keep a 3:1 edge (WCAG 1.4.11) */
+  ::placeholder { color: var(--muted); opacity: 1; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--line-hi); }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  .seg button:focus-visible, #dial:focus-visible { outline-offset: -2px; }
+  button:disabled, select:disabled, input:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); }
+  button.on:not(.tile), button[aria-pressed="true"]:not(.tile) { background: var(--seg-on); color: var(--strong); border-color: var(--line-hi); }
+  button.rec { color: var(--rec-text); background: var(--rec-bg); border-color: var(--rec-bg); } /* recording is red, as on any recorder */
+  button.sm { padding: 2px 8px; font-size: 11.5px; }
+  input[type=range] { padding: 0; accent-color: var(--primary); }
+  input[type=checkbox] { accent-color: var(--primary); }
+  .ico { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; }
+  .ico.fill { fill: currentColor; stroke: none; }
+  .muted { color: var(--muted); }
+  .num { font-variant-numeric: tabular-nums; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 3px 8px; }
+  .status { display: flex; gap: 12px; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .status b { color: var(--text); font-weight: 500; }
+  #radio-pill[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
+  #radio-pill > span { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+  #radio-pop a { color: var(--primary); }
+  #radio-pop .hint { font-size: 12px; line-height: 1.45; } /* a sentence to read, not a label */
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .pop[hidden] { display: none; }
+  .pop .row .lbl { width: 56px; }
+  .hintline { color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .hintline[hidden] { display: none; }
+  .scroll { scrollbar-width: thin; scrollbar-color: var(--line-hi) transparent; }
+
+  /* ---------------------------------------------------------------- the bench: scope over a deck of cards */
+  main { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) var(--deck-h); gap: 10px; padding: 10px;
+    --deck-h: clamp(272px, 37vh, 352px); }
+  body.big main { --deck-h: clamp(196px, 25vh, 244px); } /* View → Bigger waterfall */
+  .scope { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+
+  /* Scope head: VFO, frequency, step and what is tuned on the left; bands, bookmarks, zoom and link on the right. */
+  .scope-head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; row-gap: 6px; position: relative; }
+  .tuned { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  #vfo button { min-width: 26px; padding: 3px 0; font-weight: 600; font-size: 12px; }
+  #vfo button[aria-pressed="true"] { color: var(--primary); }
+  /* Frequency display: scroll on a digit to change it, click to type. */
+  #dial { display: inline-flex; align-items: baseline; font-family: var(--font-display); font-size: 22px; font-weight: 600; color: var(--strong); font-variant-numeric: tabular-nums;
+    cursor: ns-resize; user-select: none; padding: 0 4px; border-radius: 6px; background: transparent; border: 0; line-height: 1; height: 30px; }
+  #dial[hidden] { display: none; }
+  #dial:hover:not(:disabled) { background: var(--chip); }
+  #dial span.d:hover { color: var(--primary); }
+  #dial span.g { width: .3em; }
+  #dial-edit { width: 190px; height: 30px; font-family: var(--font-display); font-size: 22px; line-height: 1; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; padding: 0 6px; }
+  /* the type-in box takes the dial's exact place, so the head (and the waterfall below) keeps its size */
+  .unit { color: var(--muted); }
+  #mode-note { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mode-note b { color: var(--secondary); font-weight: 600; }
+  .head-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .tool-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .tool-btn[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); border-color: var(--line-hi); }
+  .tool-btn .caret { width: 10px; height: 10px; color: var(--muted); }
+  #band-name { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* The display stack: spectrum, waterfall (newest line at the bottom), tuner bar, scale. */
+  .stack { flex: 1; position: relative; min-height: 0; background: var(--cv-plot-bg); --spec-h: 24%; --tuner-h: 22px; --axis-h: 60px; --foot-h: calc(var(--tuner-h) + var(--axis-h)); }
+  .stack.nospec { --spec-h: 0px; }
+  .stack canvas { position: absolute; left: 0; width: 100%; display: block; }
+  #spec { top: 0; height: var(--spec-h); }
+  #wf { top: var(--spec-h); height: calc(100% - var(--spec-h) - var(--foot-h)); image-rendering: pixelated; }
+  #ovl { top: 0; height: calc(100% - var(--foot-h)); cursor: crosshair; touch-action: none; }
+  #tuner { bottom: var(--axis-h); height: var(--tuner-h); cursor: pointer; touch-action: none; z-index: 2; }
+  #axis { bottom: 0; height: var(--axis-h); cursor: pointer; z-index: 2; }
+  #ovl.edge, #tuner.edge { cursor: ew-resize; }
+  #ovl.move, #tuner.move { cursor: grab; }
+  #banner { position: absolute; z-index: 5; left: 50%; top: 40%; transform: translate(-50%, -50%); max-width: min(520px, calc(100% - 32px));
+    background: var(--panel); border: 1px solid var(--line-hi); border-radius: 10px; padding: 12px 16px; box-shadow: 0 8px 24px var(--shadow); }
+  #banner[hidden] { display: none; }
+  #banner a { color: var(--primary); }
+  /* Start-audio gate: browsers play sound only after a click, so the first one over the display starts it. */
+  #gate { position: absolute; z-index: 4; inset: 0 0 var(--foot-h); display: grid; place-items: center; cursor: pointer;
+    background: color-mix(in srgb, var(--cv-plot-bg) 62%, transparent); animation: gate-in .35s cubic-bezier(.22, .8, .24, 1); }
+  #gate[hidden] { display: none; }
+  .gate-card { display: grid; justify-items: center; gap: 4px; padding: 16px 22px 14px; background: var(--panel); border: 1px solid var(--line-hi);
+    border-radius: 10px; box-shadow: 0 12px 32px var(--shadow); text-align: center; cursor: default; }
+  #gate-go { display: inline-flex; align-items: center; gap: 8px; padding: 7px 18px; font-size: 14px; font-weight: 600; }
+  #gate-go .ico { width: 16px; height: 16px; }
+  #gate-what { font-family: var(--font-display); font-size: 16px; font-weight: 600; color: var(--strong); font-variant-numeric: tabular-nums; margin-top: 6px; }
+  .gate-card small { color: var(--muted); font-size: 11.5px; }
+  #gate-skip { background: none; border: 0; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; font-size: 11.5px; padding: 2px 4px; margin-top: 2px; }
+  #gate-skip:hover { color: var(--text); }
+  @keyframes gate-in { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #gate { animation: none; } }
+  /* Messages float over the bottom of the display, where the eye already is. */
+  #toasts { position: absolute; z-index: 6; left: 12px; bottom: calc(var(--foot-h) + 10px); display: flex; flex-direction: column; gap: 6px;
+    max-width: min(420px, calc(100% - 24px)); pointer-events: none; }
+  .notice { font-size: 12px; padding: 7px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line-hi);
+    box-shadow: 0 6px 18px var(--shadow); pointer-events: auto; }
+  .notice.error { color: var(--err-soft); border-color: color-mix(in srgb, var(--err) 45%, var(--line-hi)); }
+
+  /* Popovers from the scope head: Bands and Bookmarks. */
+  .band-group + .band-group { margin-top: 10px; }
+  .band-group h3 { margin: 0 0 5px; font-size: 11px; font-weight: 500; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chips:empty { display: none; }
+  .chips button { font-size: 11.5px; padding: 2px 9px; border-radius: 999px; }
+  .band-group .chips button { font-size: 12px; padding: 3px 10px; }
+  .bm { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 0; }
+  .bm .go { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left;
+    background: none; border: 0; padding: 2px 0; color: var(--text); }
+  .bm .go:hover { color: var(--strong); }
+  .bm i { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bm .x { padding: 2px 5px; display: inline-flex; }
+
+  /* ---------------------------------------------------------------- the deck */
+  .deck { display: grid; grid-template-columns: minmax(250px, 1fr) minmax(250px, 1fr) minmax(300px, 1.4fr) minmax(230px, .85fr); gap: 10px; min-height: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 14px; min-width: 0; min-height: 0; overflow-y: auto; }
+  .card h2 { display: flow-root; /* contains the floated note beside it */ margin: 0 0 10px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  .card h3 { margin: 14px 0 6px; font-size: 11px; font-weight: 600; color: var(--muted); display: flow-root; }
+  .card h2 + h3, .card .first { margin-top: 0; }
+  .h4-note { float: right; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--muted); }
+  .row { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+  .row[hidden] { display: none; }
+  .row > input[type=range] { flex: 1; min-width: 0; }
+  .row .lbl { color: var(--muted); font-size: 11.5px; width: 62px; flex: none; }
+  .row .val { color: var(--muted); font-size: 11.5px; width: 56px; text-align: right; flex: none; font-variant-numeric: tabular-nums; }
+
+  /* Demodulation */
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .modes button { padding: 4px 0; }
+  #more-modes { flex: 1; min-width: 0; }
+  #more-modes.on { background: var(--seg-on); color: var(--strong); border-color: var(--line-hi); }
+  .steps { display: grid; gap: 4px; }
+  .steps.bw { grid-template-columns: repeat(4, 1fr); }
+  .steps.ft { grid-template-columns: repeat(7, 1fr); }
+  .steps button { padding: 3px 0; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .steps button.zero { color: var(--muted); }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin: 8px 0 4px; width: max-content; }
+  details summary:hover { color: var(--text); }
+
+  /* Audio */
+  #listen { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 6px; font-weight: 600; }
+  #rec { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; }
+  #rec .ico { color: var(--rec-bg); }
+  #rec.rec .ico { color: var(--rec-text); }
+  /* Signal meter: the level is data (cyan); the squelch, a setting on the same scale, is a mark in the secondary colour. */
+  .meter { margin: 8px 0 10px; padding: 7px 10px 9px; border: 1px solid var(--line); border-radius: 8px; }
+  .meter-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  .meter-top b { color: var(--strong); font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .meter .bar { height: 8px; background: var(--chip); border-radius: 999px; overflow: hidden; position: relative; }
+  .meter .bar i { display: block; height: 100%; width: 0; background: var(--accent2); transition: width .12s; }
+  .meter .bar u { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--secondary); display: none; }
+  /* Toggle tiles: a label and a switch, the whole tile is the button. On is the primary colour, as anything active. */
+  .tiles-wrap { container-type: inline-size; margin: 8px 0 4px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .tile { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; min-height: 32px; font-size: 12px; font-weight: 500; text-align: left; white-space: nowrap; }
+  @container (max-width: 280px) { .tile { flex-direction: column; align-items: flex-start; gap: 6px; padding: 6px 8px 7px; } }
+  .tile .sw { position: relative; flex: none; width: 24px; height: 14px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line-hi); transition: background .18s, border-color .18s; }
+  .tile .sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted);
+    transition: transform .2s cubic-bezier(.22, .8, .24, 1), background .18s; }
+  .tile[aria-pressed="true"] { color: var(--strong); border-color: var(--line-hi); }
+  .tile[aria-pressed="true"] .sw { background: var(--primary-bg); border-color: var(--primary-line); }
+  .tile[aria-pressed="true"] .sw::after { transform: translateX(10px); background: var(--primary); }
+  @media (prefers-reduced-motion: reduce) { .tile .sw, .tile .sw::after { transition: none; } }
+
+  /* Decoder: station data beside the decoded output when there is any. */
+  #digi { width: 100%; }
+  .dec-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 16px; margin-top: 8px; }
+  .dec-body.has-station { grid-template-columns: minmax(170px, .7fr) minmax(0, 1.3fr); }
+  #station[hidden] { display: none; }
+  #station h3 { margin-top: 0; }
+  .dec-out { min-width: 0; }
+  .grid2 { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; font-size: 12px; }
+  .grid2 dt { color: var(--muted); }
+  .grid2 dd { margin: 0; overflow-wrap: anywhere; }
+  .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .slot { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font-size: 12px; min-height: 42px; }
+  .slot.active { border-color: var(--ok); }
+  .slot b { color: var(--strong); }
+  #sec-wrap { position: relative; height: 96px; border-radius: 6px; overflow: hidden; background: var(--cv-plot-bg); cursor: crosshair; margin-bottom: 8px; }
+  #sec-wrap[hidden] { display: none; }
+  #sec { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+  #sec-mark { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--secondary) 25%, transparent); border-left: 1px solid var(--secondary); border-right: 1px solid var(--secondary); pointer-events: none; }
+  table.dec { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+  table.dec th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px; padding: 2px 4px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
+  table.dec th.r { text-align: right; }
+  table.dec td { padding: 2px 4px; border-bottom: 1px solid var(--row-line); vertical-align: top; overflow-wrap: anywhere; }
+  table.dec td.r { text-align: right; white-space: nowrap; }
+  table.dec td b { color: var(--strong); font-weight: 600; }
+  #decoded:empty { display: none; }
+  #textout { white-space: pre-wrap; font: 12px/1.45 var(--font-mono); color: var(--text-soft);
+    background: var(--chip); border-radius: 6px; padding: 6px 8px; max-height: 26vh; overflow-y: auto; margin-top: 6px; }
+  #textout:empty { display: none; }
+  .pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+  .pics:empty { display: none; }
+  .pic { font-size: 11.5px; color: var(--muted); }
+  .pic canvas { width: 100%; height: auto; border-radius: 5px; background: var(--cv-wf-bg); cursor: pointer; display: block; margin-top: 3px; }
+
+  /* Channel: the Logbook and the receiver */
+  .row.chk { gap: 8px; font-size: 12px; margin: 4px 0; cursor: pointer; }
+  .row.chk input { margin: 0; }
+  #ch-what b { color: var(--text); font-weight: 500; }
+  #ch-what a, #ch-list a { color: var(--primary); }
+  #ch-list { margin-top: 8px; }
+
+  /* Narrow or short windows: the scope first, then the cards, all in one page scroll. */
+  @media (max-width: 1099px), (max-height: 679px) {
+    html, body { height: auto; }
+    body { overflow: visible; }
+    main { display: flex; flex-direction: column; flex: none; }
+    .scope { height: clamp(340px, 62svh, 640px); flex: none; }
+    body.big .scope { height: clamp(420px, 78svh, 820px); }
+    .deck { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .card { overflow: visible; }
+    #c-audio { order: 1; } #c-demod { order: 2; } #c-dec { order: 3; grid-column: 1 / -1; } #c-ch { order: 4; grid-column: 1 / -1; }
+    #decoded { max-height: 46vh; overflow-y: auto; }
+  }
+  @media (max-width: 1200px) { .status span[title="Receiver CPU"], #st-temp-wrap { display: none; } }
+  @media (max-width: 720px) {
+    main { padding: 8px 0 16px; gap: 8px; }
+    .scope { border-radius: 0; border-left: 0; border-right: 0; }
+    .deck { grid-template-columns: minmax(0, 1fr); padding: 0 8px; }
+    header, .scope-head { padding-left: 16px; padding-right: 16px; }
+    .status { display: none; }
+    .hgroup, .hend { flex: 1 1 auto; min-width: 0; }
+    header .spacer { display: none; }
+    #radio-pop { position: fixed; left: 8px !important; right: 8px !important; top: 92px; width: auto; }
+    .head-tools { margin-left: 0; width: 100%; }
+    .head-tools > .pop-wrap:first-child { flex: 1; min-width: 0; }
+    #bands-btn { width: 100%; } #band-name { flex: 1; text-align: left; max-width: none; }
+    .tool-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .tool-btn { min-height: 30px; }
+    .head-tools .pop-wrap { position: static; }
+    .scope-head .pop { left: 8px; right: 8px; width: auto; }
+    #mode-note { display: none; }
+    .dec-body.has-station { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<!-- Icons: one stroke, one size, drawn here. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3.2v9.6L12.6 8z" /></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1" /></symbol>
+  <symbol id="i-rec" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" /></symbol>
+  <symbol id="i-caret" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" /></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></symbol>
+  <symbol id="i-bands" viewBox="0 0 16 16"><path d="M8 2L2 5.2 8 8.4l6-3.2zM2 8l6 3.2L14 8M2 10.8L8 14l6-3.2" /></symbol>
+  <symbol id="i-mark" viewBox="0 0 16 16"><path d="M4.5 2.5h7v11L8 10.6l-3.5 2.9z" /></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.8 9.2a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9.2 6.8a3 3 0 0 0-4.2 0l-2 2A3 3 0 0 0 7.2 13l.8-.8" /></symbol>
+</svg>
+<header>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Receiver</h1>
+  <div class="status" role="group" aria-label="Receiver status">
+    <span title="People on this receiver"><b id="st-users">–</b> listening</span>
+    <span title="Receiver CPU">CPU <b id="st-cpu">–</b></span>
+    <span title="Receiver temperature" id="st-temp-wrap" hidden><b id="st-temp">–</b></span>
+    <span title="Data from the receiver"><b id="st-net">–</b></span>
+    <span title="Audio buffered for playback">audio <b id="st-buf">off</b></span>
+  </div>
+  <span class="spacer"></span>
+  <div class="hgroup">
+    <select id="radio" aria-label="Radio" hidden></select>
+  </div>
+  <div class="hend">
+  <div class="hgroup" role="status">
+    <span class="pill" id="pill"><i></i><span>connecting…</span></span>
+    <div class="pop-wrap">
+      <button class="pill" id="radio-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="radio-pop" title="The radio the Receiver is using"><i></i><span>radio</span> ▾</button>
+      <div id="radio-pop" class="pop" role="dialog" aria-label="Radios" hidden>
+        <section>
+          <h2>Radios for the Receiver</h2>
+          <div id="radio-list"><span class="hint">Loading…</span></div>
+          <p class="hint">Radios are assigned in <a href="/">Diphy Labs</a> (Radios menu, R): set <b>Used by → Receiver</b>.
+            The start frequency, sample rate, gain and location are there too, under <b>Settings for Receiver</b>.</p>
+        </section>
+      </div>
+    </div>
+  </div>
+  <div class="hbtns"><span id="howto-mount"></span>
+  <div id="view-mount" hidden>
+          <section id="view-wf">
+            <h2>Waterfall</h2>
+            <div class="row" title="Signals weaker than the floor are dark (, and .)"><label class="lbl" for="lvl-lo">Floor</label><input type="range" id="lvl-lo" min="-160" max="0" value="-110" /><span class="val num" id="lvl-lo-val"></span></div>
+            <div class="row" title="Signals stronger than the top are brightest (&lt; and &gt;)"><label class="lbl" for="lvl-hi">Top</label><input type="range" id="lvl-hi" min="-160" max="0" value="-40" /><span class="val num" id="lvl-hi-val"></span></div>
+            <div class="row"><span class="lbl"></span><button class="sm" id="lvl-auto" title="Set the levels from the signals in view now (Z)">Set from signal</button><button class="sm" id="lvl-cont" title="Keep setting the levels as signals change (X)">Keep adjusting</button></div>
+          </section>
+          <section id="view-show">
+            <h2>Show</h2>
+            <div class="row"><button class="sm" id="t-spec" title="Spectrum above the waterfall (V)">Spectrum</button><button class="sm" id="t-bands" title="Band plan and bookmarks on the frequency scale (B)">Band plan</button><button class="sm" id="t-big" title="More room for the waterfall, less for the cards under it (W)">Bigger waterfall</button></div>
+          </section>
+  </div></div>
+  </div>
+</header>
+<script>
+// View: the waterfall's levels and what the display shows, then the theme and signal palette every Labs page shares.
+Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.getElementById('view-wf'), document.getElementById('view-show')] });
+</script>
+
+<main>
+  <section class="scope" aria-label="Receiver display">
+    <div class="scope-head">
+      <div class="tuned">
+        <div class="seg" id="vfo" role="group" aria-label="VFO" title="Two tuned frequencies to switch between (F)">
+          <button data-v="A" aria-pressed="true" aria-label="VFO A">A</button><button data-v="B" aria-pressed="false" aria-label="VFO B">B</button>
+        </div>
+        <button type="button" id="dial" title="Tuned frequency: scroll on a digit to change it, click or press Enter to type one" aria-label="Tuned frequency"></button>
+        <input id="dial-edit" hidden aria-label="Tuned frequency in MHz" inputmode="decimal" />
+        <span class="unit">MHz</span>
+        <select id="step" aria-label="Tuning step" title="Tuning step (Ctrl+←/→)"></select>
+        <span id="mode-note" aria-live="off"></span>
+      </div>
+      <div class="head-tools">
+        <div class="pop-wrap">
+          <button class="tool-btn" id="bands-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="bands-pop" title="Jump to a band: each one starts on a frequency worth hearing">
+            <svg class="ico" aria-hidden="true"><use href="#i-bands" /></svg><span id="band-name">Bands</span><svg class="ico caret" aria-hidden="true"><use href="#i-caret" /></svg></button>
+          <div id="bands-pop" class="pop wide-pop scroll" role="dialog" aria-label="Bands" hidden>
+            <section><h2>Bands</h2><div id="band-list"></div>
+              <p class="hint">Each band starts on a frequency worth hearing. The radio moves there.</p></section>
+          </div>
+        </div>
+        <div class="pop-wrap">
+          <button class="tool-btn" id="bm-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="bm-pop" title="Your bookmarks, the receiver's, and the scanner">
+            <svg class="ico" aria-hidden="true"><use href="#i-mark" /></svg><span class="tool-word">Bookmarks</span><svg class="ico caret" aria-hidden="true"><use href="#i-caret" /></svg></button>
+          <div id="bm-pop" class="pop scroll" role="dialog" aria-label="Bookmarks" hidden>
+            <section>
+              <h2>Bookmarks <span class="h4-note"><button class="sm" id="scan" aria-pressed="false" title="Scan the bookmarks in view, stopping on signals above the squelch (S)">Scan</button></span></h2>
+              <div class="row"><input id="bm-name" placeholder="Name for this frequency" aria-label="Bookmark name" style="flex:1;min-width:0" /><button class="sm" id="bm-add">Add</button></div>
+              <div id="bm-list" class="hintline"></div>
+            </section>
+            <section id="bm-scale-sec">
+              <h2>On the scale</h2>
+              <div id="bm-scale" class="chips" aria-label="Receiver bookmarks in view"></div>
+              <p class="hint" id="bm-scale-none">The receiver has no bookmarks in view here.</p>
+            </section>
+          </div>
+        </div>
+        <div class="seg" role="group" aria-label="Zoom"><button id="zoom-out" title="Zoom out (↓)" aria-label="Zoom out">−</button><button id="zoom-lvl" disabled class="num" style="min-width:42px">×1</button><button id="zoom-in" title="Zoom in (↑)" aria-label="Zoom in">+</button></div>
+        <button class="tool-btn" id="share" title="Copy a link that opens the Receiver on this frequency and mode"><svg class="ico" aria-hidden="true"><use href="#i-link" /></svg><span class="tool-word">Copy link</span></button>
+      </div>
+    </div>
+    <div class="stack" id="stack">
+      <canvas id="spec" aria-hidden="true"></canvas><canvas id="wf" aria-hidden="true"></canvas>
+      <canvas id="ovl" role="img" aria-label="Waterfall. Click to tune, drag the passband to move or resize it. From the keyboard: arrow keys tune and zoom, press H for all shortcuts."></canvas>
+      <canvas id="tuner" aria-hidden="true" title="The passband: drag its edges to resize it, its middle to move it; scroll to tune"></canvas>
+      <canvas id="axis" aria-hidden="true"></canvas>
+      <div id="gate" hidden>
+        <div class="gate-card">
+          <button id="gate-go" class="primary"><svg class="ico fill" aria-hidden="true"><use href="#i-play" /></svg>Start listening</button>
+          <span id="gate-what"></span>
+          <small>Browsers play sound only after a click.</small>
+          <button id="gate-skip">Just watch for now</button>
+        </div>
+      </div>
+      <div id="banner" hidden></div>
+      <div id="toasts" role="status" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <div class="deck">
+    <section class="card scroll" id="c-demod" aria-labelledby="h-demod">
+      <h2 id="h-demod">Demodulation <span class="h4-note num" id="bw-note"></span></h2>
+      <div class="modes" id="modes" role="group" aria-label="Mode"></div>
+      <div class="row"><select id="more-modes" aria-label="More modes"></select></div>
+      <div class="row" id="dmr-row" hidden><span class="lbl">Timeslot</span>
+        <div class="seg" id="dmr" role="group" aria-label="DMR timeslot"><button data-f="1" aria-pressed="false">1</button><button data-f="2" aria-pressed="false">2</button><button data-f="3" aria-pressed="false">Both</button></div></div>
+      <div class="row" id="dab-row" hidden><span class="lbl">Programme</span><select id="dab" style="flex:1" aria-label="DAB programme"></select></div>
+      <h3>Bandwidth</h3>
+      <div class="steps bw" id="bw-steps" role="group" aria-label="Bandwidth">
+        <button data-bw="-1000" title="Narrower by 1 kHz (Shift+↓ for small steps)">−1k</button><button data-bw="-100" title="Narrower by 100 Hz">−100</button><button data-bw="100" title="Wider by 100 Hz">+100</button><button data-bw="1000" title="Wider by 1 kHz (Shift+↑ for small steps)">+1k</button>
+      </div>
+      <details id="bw-more"><summary>Passband edges</summary>
+        <div class="row"><input type="number" id="bw-lo" step="50" style="width:78px" aria-label="Low edge (Hz)" />
+        <span class="muted">to</span><input type="number" id="bw-hi" step="50" style="width:78px" aria-label="High edge (Hz)" /><span class="muted">Hz</span></div></details>
+      <h3>Fine tune <span class="h4-note">kHz</span></h3>
+      <div class="steps ft" id="ft-steps" role="group" aria-label="Fine tune in kHz">
+        <button data-ft="-10" aria-label="Down 10 kHz">−10</button><button data-ft="-1" aria-label="Down 1 kHz">−1</button><button data-ft="-0.1" aria-label="Down 0.1 kHz">−.1</button><button data-ft="0" class="zero" title="Round to the nearest kHz" aria-label="Round to the nearest kHz">0</button><button data-ft="0.1" aria-label="Up 0.1 kHz">+.1</button><button data-ft="1" aria-label="Up 1 kHz">+1</button><button data-ft="10" aria-label="Up 10 kHz">+10</button>
+      </div>
+    </section>
+
+    <section class="card scroll" id="c-audio" aria-labelledby="h-audio">
+      <h2 id="h-audio">Audio</h2>
+      <div class="row" style="margin-top:0">
+        <button id="listen" class="primary"><svg class="ico fill" aria-hidden="true"><use href="#i-play" /></svg><span>Listen</span></button>
+        <button id="rec" title="Record the audio to a WAV file (Shift+R)"><svg class="ico fill" aria-hidden="true"><use href="#i-rec" /></svg><span>Rec</span></button>
+      </div>
+      <div class="hintline" id="rec-status"></div>
+      <div class="meter" title="Signal level in the channel; the coloured mark is the squelch">
+        <div class="meter-top"><span>Signal</span><b id="slevel">–</b></div>
+        <div class="bar" id="smeter-bar" role="meter" aria-label="Signal level" aria-valuemin="-120" aria-valuemax="0" aria-valuenow="-120"><i id="smeter"></i><u id="sq-mark"></u></div>
+      </div>
+      <div class="row"><label class="lbl" for="vol">Volume</label><input type="range" id="vol" min="0" max="100" value="70" /><span class="val" id="vol-val"></span></div>
+      <div class="tiles-wrap"><div class="tiles">
+        <button class="tile" id="mute" title="Mute (Space)" aria-pressed="false">Mute<i class="sw" aria-hidden="true"></i></button>
+        <button class="tile" id="sq-tile" title="Squelch: silence when nothing is there. On sets it just above the current level (A); off opens it (D)" aria-pressed="false">Squelch<i class="sw" aria-hidden="true"></i></button>
+        <button class="tile" id="nr-tile" title="Noise cut (N)" aria-pressed="false">Noise cut<i class="sw" aria-hidden="true"></i></button>
+      </div></div>
+      <div class="row"><label class="lbl" for="sq">Squelch</label><input type="range" id="sq" min="-150" max="0" value="-150" /><span class="val" id="sq-val">open</span></div>
+      <div class="row" title="Noise reduction: 0 is off (N switches it)"><label class="lbl" for="nr-lvl">Noise cut</label><input type="range" id="nr-lvl" min="0" max="20" value="0" /><span class="val" id="nr-val">off</span></div>
+    </section>
+
+    <section class="card scroll" id="c-dec" aria-labelledby="h-dec">
+      <h2 id="h-dec">Decoder <span class="h4-note"><span id="dec-count" class="num"></span> <button class="sm" id="clear" title="Clear the decoded output">Clear</button></span></h2>
+      <select id="digi" aria-label="Decoder"><option value="">No decoder</option></select>
+      <div class="dec-body" id="dec-body">
+        <div id="station" hidden>
+          <h3>Station <span class="h4-note" id="meta-src"></span></h3>
+          <div id="meta"></div>
+        </div>
+        <div class="dec-out">
+          <div id="sec-wrap" hidden title="The decoder's view of the channel: click to pick the signal"><canvas id="sec"></canvas><div id="sec-mark"></div></div>
+          <div id="decoded" class="scroll"></div>
+          <div class="pics" id="pics"></div>
+          <div id="textout" class="scroll" aria-live="polite"></div>
+          <div class="hintline" id="dec-wait" role="status" hidden></div>
+          <div class="hintline" id="dec-hint">Pick a decoder to read digital signals: FT8 and WSPR on HF, APRS on 144.800, pagers, ISM sensors on 433/868 MHz, SSTV and weather fax pictures… What a station sends with its sound (RDS names, callsigns) shows here too.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card scroll" id="c-ch" aria-labelledby="ch-h">
+      <h2 id="ch-h">Logbook <span class="h4-note" id="ch-state"></span></h2>
+      <div class="hintline num" id="ch-what" role="status"></div>
+      <div class="row"><input id="ch-name" placeholder="Name for this channel" aria-label="Channel name" maxlength="128" style="flex:1;min-width:0" />
+        <button class="sm primary" id="ch-save" title="Save the tuned frequency and its passband to the Logbook">Save</button></div>
+      <label class="row chk" title="What the decoder reads here goes to the channel's entry in the Logbook (repeats within a minute once)"><input type="checkbox" id="ch-dec" /> Log what the decoder reads</label>
+      <label class="row chk" title="A recording (Rec) started here goes to the channel's entry in the Logbook instead of a download"><input type="checkbox" id="ch-rec" /> Keep recordings in the Logbook</label>
+      <div id="ch-list" class="chips" aria-label="Saved channels"></div>
+      <h3>Receiver</h3>
+      <div class="row"><label class="lbl" for="centre">Centre</label><input id="centre" inputmode="decimal" style="width:110px;text-align:right" class="num"
+        title="Where the radio itself is tuned; the waterfall spans either side of it (PageUp/PageDown move it)" /><span class="muted">MHz</span></div>
+      <div class="hintline num" id="rx-info"></div>
+    </section>
+  </div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const token = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+// A toggle button's state, shown (.on) and announced (aria-pressed).
+const press = (el, on) => { el.classList.toggle('on', !!on); el.setAttribute('aria-pressed', String(!!on)); };
+const dpr = () => Math.min(2, devicePixelRatio || 1);
+const icon = n => `<svg class="ico fill" aria-hidden="true"><use href="#i-${n}" /></svg>`; // the symbols at the top of the page
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem('diphy.receiver.' + k) ?? localStorage.getItem('diphy.listen.' + k)) ?? d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem('diphy.receiver.' + k, JSON.stringify(v)); } catch { /* not kept */ } },
+};
+function fmtHz(hz, d) {
+  const a = Math.abs(hz);
+  if (a >= 1e9) return (hz / 1e9).toFixed(d ?? 6) + ' GHz';
+  if (a >= 1e6) return (hz / 1e6).toFixed(d ?? 4) + ' MHz';
+  if (a >= 1e3) return (hz / 1e3).toFixed(d ?? 2) + ' kHz';
+  return hz.toFixed(d ?? 0) + ' Hz';
+}
+const niceStep = (span, target) => { const raw = span / target, p = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 5, 10].map(m => m * p).find(s => s >= raw); };
+function sizeCanvas(c) {
+  const r = c.getBoundingClientRect(), k = dpr();
+  const w = Math.max(1, Math.round(r.width * k)), h = Math.max(1, Math.round(r.height * k));
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; return true; }
+  return false;
+}
+
+// ============================================================ waterfall colours
+// The waterfall's colours are the Labs-wide signal palette (View), as a flat RGB table.
+let PAL = null;
+function setPal() { PAL = new Uint8ClampedArray(768); Diphy.colormap().forEach((rgb, i) => PAL.set(rgb, i * 3)); }
+setPal();
+Diphy.onPalette(() => { setPal(); clearWaterfall(); });
+
+// ============================================================ state
+const CFG = {};                          // OpenWebRX+ config, merged from its updates
+let MODES = [], FEATURES = {}, PROFILES = [], BOOKMARKS = { server: [], dial: [] }, BANDS = [], RADIOS = [];
+let demod = null, started = false, ws = null;
+let fft = null, avgDb = null, lvlLo = -110, lvlHi = -40, lvlCont = store.get('lvlCont', true);
+let zoom = 1, viewMid = 0;               // zoom factor and the view's centre (Hz from the radio's centre)
+let smeterDb = -150;
+let showSpec = store.get('spec', true), showBands = store.get('bands', true);
+const AUDIO_RATE = 12000, HD_RATE = 48000;
+const STEPS = [1, 10, 50, 100, 500, 1000, 2500, 5000, 6250, 8330, 9000, 10000, 12500, 25000, 50000, 100000, 1000000];
+let step = 1000;
+let secCfg = null, secOffset = 1500;     // the decoder's own waterfall and the signal picked on it
+
+// ============================================================ radios
+async function loadRadios() {
+  let j;
+  try { j = await (await fetch('api/radios', { cache: 'no-store' })).json(); } catch { return; }
+  const first = !RADIOS.length;
+  RADIOS = j.radios;
+  if (first) renderBands();
+  const sel = $('radio'), running = RADIOS.filter(r => r.status.state !== 'waiting');
+  sel.innerHTML = running.map(r => `<option value="${esc(r.sdr_id)}">${esc(r.label || r.name)}</option>`).join('');
+  sel.hidden = running.length < 2;
+  if (CFG.sdr_id) sel.value = CFG.sdr_id;
+  renderRadioPill(j);
+  if (!running.length) {
+    const waiting = RADIOS.find(r => r.status.state === 'waiting');
+    showBanner(waiting ? `Radio <b>${esc(waiting.name)}</b>: ${esc(waiting.status.error)}`
+      : !j.engine_up && j.engine_error ? `The receiver is restarting: ${esc(j.engine_error)}`
+      : 'No radio is assigned to the Receiver. Press <b>R</b> to open the radios and set <b>Used by → Receiver</b>.');
+    setPill('warn', 'no radio');
+  } else if (!ws) connect();
+}
+// The radios pill: which radio the Receiver uses and how it is doing, like the other tools' headers.
+function renderRadioPill(j) {
+  Diphy.radioPill($('radio-pill'), RADIOS.map(r => ({ name: r.name, on: r.status.state === 'streaming', state: r.status.state })), 'listening');
+  const STATE = { streaming: 'on the air', starting: 'starting', backoff: 'not reachable', waiting: 'waiting' };
+  $('radio-list').innerHTML = RADIOS.length ? RADIOS.map(r => {
+    const st = r.status, facts = [
+      ['Radio', r.name],
+      ['State', (STATE[st.state] || st.state) + (st.restarts ? ` · ${st.restarts} restart${st.restarts === 1 ? '' : 's'}` : '')],
+      st.lo && st.hi ? ['Covering', `${fmtHz(st.lo, 3)} – ${fmtHz(st.hi, 3)}`] : null,
+      st.state === 'streaming' ? ['Listening', String(st.rows || 0)] : null,
+    ].filter(Boolean);
+    const sdot = st.state === 'streaming' ? 'streaming' : st.state === 'starting' ? 'starting' : 'backoff';
+    return `<div class="dev" style="margin-bottom:6px"><div class="dev-top"><span class="sdot ${sdot}"></span><b title="${esc(r.name)}">${esc(r.label || Diphy.radioName(r.name))}</b>
+        ${r.kind ? `<span class="tag">${esc(r.kind)}</span>` : ''}${r.sdr_id === CFG.sdr_id ? '<span class="spacer"></span><span class="m">in use here</span>' : ''}</div>
+      <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      ${st.error ? `<div class="derr">${esc(st.error)}</div>` : ''}</div>`;
+  }).join('') : `<span class="hint" style="padding:0">${!j.engine_up && j.engine_error ? `The receiver is restarting: ${esc(j.engine_error)}` : 'No radio is assigned to the Receiver.'}</span>`;
+}
+// Popovers: the radios pill in the header, Bands and Bookmarks in the scope head. One open at a time;
+// a click outside or Esc closes it.
+const POPS = { 'radio-pill': 'radio-pop', 'bands-btn': 'bands-pop', 'bm-btn': 'bm-pop' };
+function togglePop(btn, open) {
+  const pop = $(POPS[btn]);
+  open ??= pop.hidden;
+  if (open) for (const b in POPS) if (b !== btn) togglePop(b, false);
+  pop.hidden = !open;
+  $(btn).setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  if (btn === 'radio-pill') loadRadios();
+  (pop.querySelector('[aria-pressed="true"], a, input, button') || pop).focus?.();
+}
+for (const btn in POPS) {
+  $(btn).addEventListener('click', () => togglePop(btn));
+  $(POPS[btn]).addEventListener('keydown', e => { if (e.key === 'Escape') { togglePop(btn, false); $(btn).focus(); } });
+}
+document.addEventListener('mousedown', e => {
+  for (const btn in POPS) if (!$(POPS[btn]).hidden && !e.target.closest(`#${POPS[btn]}, #${btn}`)) togglePop(btn, false);
+});
+$('radio').onchange = () => send({ type: 'setsdr', params: { sdr: $('radio').value } });
+function showBanner(html) { $('banner').innerHTML = html; $('banner').hidden = false; renderGate(); }
+function setPill(cls, text) { $('pill').className = 'pill ' + cls; $('pill').children[1].textContent = text; $('pill').hidden = text === 'no radio'; } // the radios pill beside it says so
+function notice(kind, text) {
+  const d = document.createElement('div');
+  d.className = 'notice ' + kind; d.textContent = text;
+  $('toasts').append(d);
+  while ($('toasts').children.length > 3) $('toasts').firstChild.remove();
+  setTimeout(() => d.remove(), kind === 'error' ? 20000 : 7000);
+}
+// Band presets by use (ids from tools/receiver/owrx/config.go).
+const BAND_GROUP = { start: 'Home', fm: 'Broadcast', mw: 'Broadcast', air: 'Aircraft', marine: 'Ships', ais: 'Ships',
+  '2m': 'Amateur radio', '70cm': 'Amateur radio', '20m': 'Amateur radio', '40m': 'Amateur radio', '80m': 'Amateur radio',
+  pmr: 'Walkie-talkies', cb: 'Walkie-talkies', ism433: 'Sensors', ism868: 'Sensors' };
+function renderBands() {
+  const mine = PROFILES.filter(p => !CFG.sdr_id || p.id.startsWith(CFG.sdr_id + '|'));
+  const radio = RADIOS.find(r => r.sdr_id === CFG.sdr_id)?.name || '';
+  const label = p => radio && p.name.startsWith(radio + ' ') ? p.name.slice(radio.length + 1) : p.name; // OpenWebRX+ prefixes the radio's name
+  const groups = new Map(), cur = `${CFG.sdr_id}|${CFG.profile_id}`;
+  for (const p of mine) {
+    const g = BAND_GROUP[p.id.split('|')[1]] || 'More';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(`<button data-p="${esc(p.id)}" aria-pressed="${p.id === cur}">${esc(label(p))}</button>`);
+  }
+  $('band-list').innerHTML = [...groups].map(([g, btns]) =>
+    `<div class="band-group"><h3>${esc(g === 'Home' ? 'Start here' : g)}</h3><div class="chips">${btns.join('')}</div></div>`).join('')
+    || '<p class="hint">No bands yet: the receiver is starting.</p>';
+  const now = mine.find(p => p.id === cur);
+  $('band-name').textContent = now ? label(now) : 'Bands';
+}
+$('band-list').addEventListener('click', e => {
+  const b = e.target.closest('[data-p]'); if (!b) return;
+  stopScan(); send({ type: 'selectprofile', params: { profile: b.dataset.p } });
+  togglePop('bands-btn', false);
+});
+
+// ============================================================ connection (OpenWebRX+ receiver protocol via the tool's bridge)
+let netBytes = 0;
+function connect() {
+  const url = new URL('api/ws', location.href);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(url);
+  ws.binaryType = 'arraybuffer';
+  started = false;
+  setPill('warn', 'connecting…');
+  showBanner('Connecting to the receiver…');
+  ws.onopen = () => {
+    ws.send('SERVER DE CLIENT client=diphy type=receiver');
+    send({ type: 'connectionproperties', params: { output_rate: AUDIO_RATE, hd_output_rate: HD_RATE } });
+  };
+  ws.onmessage = e => {
+    netBytes += typeof e.data === 'string' ? e.data.length : e.data.byteLength;
+    typeof e.data === 'string' ? onText(e.data) : onBinary(e.data);
+  };
+  ws.onclose = e => {
+    ws = null; started = false; setPill('bad', e.reason || 'disconnected'); stopScan();
+    showBanner(`Lost the receiver${e.reason ? ` (${esc(e.reason)})` : ''}. Reconnecting…`);
+    setTimeout(loadRadios, 2000);
+  };
+}
+const send = m => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+
+function onText(raw) {
+  if (raw.startsWith('CLIENT DE SERVER')) return;
+  let m; try { m = JSON.parse(raw); } catch { return; }
+  switch (m.type) {
+    case 'config': onConfig(m.value); break;
+    case 'modes':
+      MODES = m.value;
+      if (demod && !demod.known) { Object.assign(demod, bandpassFor(demod.mod, demod.digi)); pushDsp(); } // config came first
+      renderModes(); applyLink(); break;
+    case 'features': FEATURES = m.value; renderModes(); break;
+    case 'profiles': PROFILES = m.value; renderBands(); break;
+    case 'bookmarks': BOOKMARKS.server = m.value; drawAxis(); break;
+    case 'dial_frequencies': BOOKMARKS.dial = m.value; drawAxis(); break;
+    case 'bands': BANDS = m.value; drawAxis(); break;
+    case 'smeter': onSmeter(m.value); break;
+    case 'clients': $('st-users').textContent = m.value; break;
+    case 'cpuusage': $('st-cpu').textContent = `${Math.round(m.value * 100)} %`; break;
+    case 'temperature': $('st-temp-wrap').hidden = !m.value; $('st-temp').textContent = `${Math.round(m.value)} °C`; break;
+    case 'metadata': onMeta(m.value); break;
+    case 'secondary_config': secCfg = { ...(secCfg || {}), ...m.value }; break;
+    case 'secondary_demod': onDecoded(m.value); break;
+    case 'sdr_error': showBanner(esc(m.value)); setPill('bad', 'radio error'); break;
+    case 'demodulator_error': notice('error', m.value); break;
+    case 'log_message': notice('', String(m.value).replace(/<[^>]+>/g, '')); break;
+    case 'backoff': showBanner(`The receiver is busy: ${esc(m.reason)}`); break;
+  }
+}
+
+function onConfig(c) {
+  const profileChanged = ('sdr_id' in c && c.sdr_id !== CFG.sdr_id) || ('profile_id' in c && c.profile_id !== CFG.profile_id);
+  const moved = ('center_freq' in c && c.center_freq !== CFG.center_freq) || ('samp_rate' in c && c.samp_rate !== CFG.samp_rate);
+  Object.assign(CFG, c);
+  if (moved) { avgDb = null; clearWaterfall(); }
+  if (moved && carry !== null && demod && !profileChanged) {
+    demod.offset = Math.max(-CFG.samp_rate / 2, Math.min(CFG.samp_rate / 2, carry - CFG.center_freq)); viewMid = demod.offset; pushDsp();
+  }
+  if (moved) carry = null;
+  if ('tuning_step' in c && (profileChanged || !demod)) setStep(+c.tuning_step || 1000);
+  if ('waterfall_levels' in c && c.waterfall_levels && !lvlCont) { lvlLo = c.waterfall_levels.min; lvlHi = c.waterfall_levels.max; syncLevels(); }
+  if (CFG.sdr_id) $('radio').value = CFG.sdr_id;
+  if (profileChanged) renderBands();
+  if (document.activeElement !== $('centre') && CFG.center_freq) $('centre').value = (CFG.center_freq / 1e6).toFixed(4);
+  if (profileChanged || !demod) {
+    const mod = CFG.start_mod || 'nfm';
+    demod = { mod, digi: '', offset: CFG.start_offset_freq ?? 0, squelch: demod?.squelch ?? -150, nr: demod?.nr ?? 0,
+      dmr: 3, service: 0, ...bandpassFor(mod, '') };
+    zoom = 1; viewMid = 0; $('zoom-lvl').textContent = '×1';
+    resetMeta(); clearDecoded(true);
+  }
+  if (CFG.center_freq && CFG.samp_rate) { $('banner').hidden = true; setPill('ok', 'live'); startDsp(); }
+  renderDemod(); drawAxis(); applyLink();
+  renderRxInfo();
+  loadRadios();
+}
+
+// The channel filter of a mode. Modes without one (ADS-B, DAB…: the decoder takes
+// the whole IF) get none, as OpenWebRX+'s own client does.
+function bandpassFor(mod, digi) {
+  const m = MODES.find(x => x.modulation === (digi || mod)), u = MODES.find(x => x.modulation === mod);
+  const bp = m?.bandpass || u?.bandpass;
+  if (!bp && MODES.length) {
+    const ifr = m?.ifRate || u?.ifRate || CFG.samp_rate || 0;
+    return { low: null, high: null, ifHalf: ifr / 2, known: true };
+  }
+  const b = bp || { low_cut: -4000, high_cut: 4000 };
+  return { low: b.low_cut, high: b.high_cut, ifHalf: 0, known: MODES.length > 0 };
+}
+const hasFilter = () => demod && demod.low !== null;
+const modeOf = mod => MODES.find(x => x.modulation === mod);
+
+function dspParams() {
+  return { mod: demod.mod, low_cut: demod.low, high_cut: demod.high, offset_freq: Math.round(demod.offset),
+    squelch_level: demod.squelch, secondary_mod: demod.digi || false, secondary_offset_freq: Math.round(secOffset),
+    dmr_filter: demod.dmr, audio_service_id: demod.service, nr_enabled: demod.nr > 0, nr_threshold: demod.nr };
+}
+function startDsp() {
+  if (!demod) return;
+  send({ type: 'dspcontrol', params: dspParams() });
+  if (!started) { send({ type: 'dspcontrol', action: 'start' }); started = true; }
+}
+let dspTimer = null;
+function pushDsp() { clearTimeout(dspTimer); dspTimer = setTimeout(() => send({ type: 'dspcontrol', params: dspParams() }), 40); }
+
+// ============================================================ binary frames
+function onBinary(buf) {
+  const t = new Uint8Array(buf, 0, 1)[0];
+  if (t === 1) onFft(new Float32Array(buf.slice(1)));
+  else if (t === 2) onPcm(buf, AUDIO_RATE);
+  else if (t === 4) onPcm(buf, HD_RATE);
+  else if (t === 3) onSecFft(new Float32Array(buf.slice(1)));
+}
+
+// ============================================================ waterfall and spectrum (with zoom)
+const specC = $('spec'), axisC = $('axis'), wfC = $('wf'), ovlC = $('ovl'), tunerC = $('tuner');
+function view() { // visible offsets [lo, hi] from the radio's centre
+  const sr = CFG.samp_rate || 1, half = sr / 2 / zoom;
+  const mid = Math.max(-sr / 2 + half, Math.min(sr / 2 - half, viewMid));
+  return [mid - half, mid + half];
+}
+function setZoom(z, around) {
+  z = Math.max(1, Math.min(32, z));
+  if (z === zoom) return;
+  zoom = z; viewMid = around ?? demod?.offset ?? 0;
+  $('zoom-lvl').textContent = `×${zoom}`;
+  clearWaterfall(); drawSpectrum(); drawAxis(); drawOverlay();
+}
+$('zoom-in').onclick = () => setZoom(zoom * 2);
+$('zoom-out').onclick = () => setZoom(zoom / 2);
+function keepInView() { // a zoomed view follows the channel
+  if (zoom === 1 || !demod) return;
+  const [lo, hi] = view(), m = (hi - lo) * 0.1;
+  if (demod.offset < lo + m || demod.offset > hi - m) { viewMid = demod.offset; clearWaterfall(); drawAxis(); }
+}
+function binsInView(n) { const sr = CFG.samp_rate || 1, [lo, hi] = view(); return [(lo + sr / 2) / sr * n, (hi + sr / 2) / sr * n]; }
+
+function onFft(db) {
+  const n = db.length;
+  if (!avgDb || avgDb.length !== n) avgDb = Float32Array.from(db);
+  else for (let i = 0; i < n; i++) avgDb[i] += 0.35 * (db[i] - avgDb[i]);
+  fft = db;
+  if (lvlCont) autoLevels(db, 0.1);
+  drawWfRow(db); drawSpectrum();
+}
+function autoLevels(db, a) {
+  const [b0, b1] = binsInView(db.length), part = Array.from(db.slice(Math.floor(b0), Math.ceil(b1))).sort((x, y) => x - y);
+  if (!part.length) return;
+  const floor = part[Math.floor(part.length * 0.2)], top = part[Math.floor(part.length * 0.998)];
+  lvlLo += a * ((floor - 6) - lvlLo); lvlHi += a * (Math.max(floor + 30, top + 3) - lvlHi);
+  syncLevels();
+}
+function syncLevels() {
+  $('lvl-lo-val').textContent = `${Math.round(lvlLo)} dB`; $('lvl-hi-val').textContent = `${Math.round(lvlHi)} dB`;
+  if (document.activeElement !== $('lvl-lo')) $('lvl-lo').value = lvlLo;
+  if (document.activeElement !== $('lvl-hi')) $('lvl-hi').value = lvlHi;
+}
+for (const id of ['lvl-lo', 'lvl-hi']) $(id).addEventListener('input', () => { setCont(false); lvlLo = +$('lvl-lo').value; lvlHi = Math.max(lvlLo + 5, +$('lvl-hi').value); syncLevels(); });
+function setCont(on) { lvlCont = on; store.set('lvlCont', on); press($('lvl-cont'), on); }
+$('lvl-auto').onclick = () => { if (fft) autoLevels(fft, 1); };
+$('lvl-cont').onclick = () => setCont(!lvlCont);
+setCont(lvlCont);
+
+let wfRow = null;
+function clearWaterfall() { const ctx = wfC.getContext('2d'); ctx.fillStyle = token('--cv-wf-bg'); ctx.fillRect(0, 0, wfC.width, wfC.height); }
+function drawWfRow(db) {
+  if (sizeCanvas(wfC)) clearWaterfall();
+  const ctx = wfC.getContext('2d'), w = wfC.width, h = wfC.height, n = db.length, L = PAL;
+  ctx.drawImage(wfC, 0, 1, w, h - 1, 0, 0, w, h - 1); // the newest line is at the bottom, by the tuner bar; time rises
+  if (!wfRow || wfRow.width !== w) wfRow = ctx.createImageData(w, 1);
+  const d = wfRow.data, span = lvlHi - lvlLo || 1, [b0, b1] = binsInView(n), per = (b1 - b0) / w;
+  for (let x = 0; x < w; x++) {
+    const a = Math.floor(b0 + x * per), b = Math.max(a + 1, Math.floor(b0 + (x + 1) * per));
+    let v = -999; for (let i = a; i < b && i < n; i++) v = Math.max(v, db[i]);
+    const k = Math.max(0, Math.min(255, Math.round((v - lvlLo) / span * 255))) * 3;
+    d[x * 4] = L[k]; d[x * 4 + 1] = L[k + 1]; d[x * 4 + 2] = L[k + 2]; d[x * 4 + 3] = 255;
+  }
+  ctx.putImageData(wfRow, 0, h - 1);
+}
+function drawSpectrum() {
+  if (!showSpec) return drawOverlay();
+  sizeCanvas(specC);
+  const ctx = specC.getContext('2d'), w = specC.width, h = specC.height, k = dpr();
+  ctx.fillStyle = token('--cv-plot-bg'); ctx.fillRect(0, 0, w, h);
+  if (!avgDb) return drawOverlay();
+  const lo = lvlLo - 5, hi = lvlHi + 10, y = v => h - (v - lo) / (hi - lo) * h;
+  ctx.strokeStyle = token('--cv-plot-grid'); ctx.fillStyle = token('--cv-plot-text'); ctx.lineWidth = 1;
+  ctx.font = `${10 * k}px "Red Hat Text", ui-sans-serif, system-ui`;
+  const st = niceStep(hi - lo, 4);
+  for (let v = Math.ceil(lo / st) * st; v < hi; v += st) {
+    ctx.beginPath(); ctx.moveTo(0, y(v)); ctx.lineTo(w, y(v)); ctx.stroke();
+    ctx.fillText(`${v} dB`, 4 * k, y(v) - 2 * k);
+  }
+  const n = avgDb.length, [b0, b1] = binsInView(n), per = (b1 - b0) / w;
+  ctx.beginPath();
+  for (let x = 0; x < w; x++) {
+    const a = Math.floor(b0 + x * per), b = Math.max(a + 1, Math.floor(b0 + (x + 1) * per));
+    let v = -999; for (let i = a; i < b && i < n; i++) v = Math.max(v, avgDb[i]);
+    x ? ctx.lineTo(x, y(v)) : ctx.moveTo(x, y(v));
+  }
+  ctx.strokeStyle = token('--cv-avg'); ctx.lineWidth = 1.2 * k; ctx.stroke();
+  drawOverlay();
+}
+
+// Axis: band plan, ticks, bookmarks (OpenWebRX+'s, its dial frequencies, and yours).
+let bookmarkHits = [];
+function allBookmarks() {
+  return [...BOOKMARKS.server.map(b => ({ f: b.frequency, name: b.name, mod: b.modulation, under: b.underlying, kind: 'server' })),
+    ...BOOKMARKS.dial.map(d => ({ f: d.frequency, name: d.mode.toUpperCase(), mod: d.mode, under: d.underlying, kind: 'dial' })),
+    ...localBookmarks().map(b => ({ f: b.frequency, name: b.name, mod: b.modulation, under: b.underlying, kind: 'mine' }))].sort((a, b) => a.f - b.f);
+}
+function drawAxis() {
+  sizeCanvas(axisC);
+  const ctx = axisC.getContext('2d'), w = axisC.width, h = axisC.height, k = dpr();
+  ctx.fillStyle = token('--panel'); ctx.fillRect(0, 0, w, h);
+  bookmarkHits = [];
+  if (!CFG.samp_rate) return renderScaleMarks();
+  const [lo, hi] = view(), f0 = CFG.center_freq + lo, span = hi - lo, xOf = f => (f - f0) / span * w;
+  // Ticks hang from the tuner bar, a major one every label and four minor ones between.
+  const st = niceStep(span, Math.max(3, w / k / 120)), minor = st / 5;
+  ctx.strokeStyle = token('--cv-axis-line'); ctx.lineWidth = k;
+  ctx.beginPath();
+  for (let i = Math.ceil(f0 / minor); i * minor <= f0 + span; i++) {
+    const x = Math.round(xOf(i * minor)) + .5;
+    ctx.moveTo(x, 0); ctx.lineTo(x, (i % 5 === 0 ? 7 : 4) * k);
+  }
+  ctx.stroke();
+  const digits = st >= 1e6 ? 1 : st >= 1e5 ? 2 : st >= 1e4 ? 3 : st >= 1e3 ? 4 : 6;
+  ctx.fillStyle = token('--cv-axis-text'); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.font = `${10.5 * k}px "Red Hat Text", ui-sans-serif, system-ui`;
+  for (let i = Math.ceil(f0 / st); i * st <= f0 + span; i++) {
+    const x = xOf(i * st), t = (i * st / 1e6).toFixed(digits), tw = ctx.measureText(t).width / 2;
+    if (x - tw < 2 * k || x + tw > w - 2 * k) continue; // a label cut by the edge says nothing
+    ctx.fillText(t, x, 19 * k);
+  }
+  if (!showBands) return renderScaleMarks();
+  // Bookmarks: a mark and a name, names that would overlap drop to just the mark.
+  ctx.font = `${9.5 * k}px "Red Hat Text", ui-sans-serif, system-ui`; ctx.textAlign = 'left';
+  let lastEnd = -1e9;
+  for (const m of allBookmarks()) {
+    const x = xOf(m.f); if (x < 0 || x > w) continue;
+    const tw = ctx.measureText(m.name).width + 8 * k;
+    ctx.fillStyle = m.kind === 'mine' ? token('--accent2') : token('--secondary');
+    ctx.beginPath(); ctx.moveTo(x, 22 * k); ctx.lineTo(x - 3 * k, 26 * k); ctx.lineTo(x + 3 * k, 26 * k); ctx.fill();
+    let x0 = x - 4 * k, x1 = x + 4 * k;
+    const cx0 = Math.min(x - 2 * k, w - tw);
+    if (cx0 > lastEnd) {
+      ctx.fillStyle = token('--chip'); ctx.fillRect(cx0, 26 * k, tw, 11 * k);
+      ctx.fillStyle = m.kind === 'mine' ? token('--accent2') : token('--text-soft'); ctx.fillText(m.name, cx0 + 4 * k, 34.5 * k);
+      lastEnd = cx0 + tw; x0 = Math.min(x0, cx0); x1 = Math.max(x1, cx0 + tw);
+    }
+    bookmarkHits.push({ x0, x1, m });
+  }
+  // Band plan: a line under each band, named at its middle while that is in view.
+  ctx.textAlign = 'center';
+  for (const b of BANDS) {
+    const r0 = xOf(b.low_bound), r1 = xOf(b.high_bound), x0 = Math.max(0, r0), x1 = Math.min(w, r1);
+    if (x1 - x0 < 2) continue;
+    ctx.strokeStyle = token('--accent2'); ctx.globalAlpha = .6; ctx.lineWidth = 2 * k; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x0 + k, 55 * k); ctx.lineTo(x1 - k, 55 * k); ctx.stroke();
+    ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+    const cx = (r0 + r1) / 2;
+    if (cx < 0 || cx > w || ctx.measureText(b.name).width > r1 - r0 - 6 * k) continue;
+    ctx.fillStyle = token('--cv-axis-text'); ctx.fillText(b.name, cx, 50 * k);
+  }
+  renderScaleMarks();
+}
+// The receiver's bookmarks in view, as buttons (the marks on the scale are mouse-only).
+function renderScaleMarks() {
+  const marks = showBands ? bookmarkHits.map(b => b.m).filter(m => m.kind !== 'mine').slice(0, 16) : [];
+  const key = marks.map(m => m.f + m.name).join();
+  if ($('bm-scale').dataset.k === key) return;
+  $('bm-scale').dataset.k = key;
+  $('bm-scale').innerHTML = marks.map((m, i) => `<button data-s="${i}" title="Tune to ${esc(fmtHz(m.f, 4))}">${esc(m.name)}</button>`).join('');
+  $('bm-scale-none').hidden = marks.length > 0;
+  $('bm-scale-none').textContent = showBands ? 'The receiver has no bookmarks in view here.' : 'Band plan is off (View → Band plan).';
+  $('bm-scale').onclick = e => { const b = e.target.closest('[data-s]'); if (b) { stopScan(); tuneBookmark(marks[+b.dataset.s]); togglePop('bm-btn', false); } };
+}
+// The scale: a bookmark tunes to it; anywhere else tunes there, as on the waterfall.
+axisC.addEventListener('click', e => {
+  const r = axisC.getBoundingClientRect(), x = (e.clientX - r.left) * dpr();
+  const hit = bookmarkHits.find(b => x >= b.x0 && x <= b.x1);
+  stopScan();
+  if (hit) tuneBookmark(hit.m); else setOffset(offAt(e));
+});
+function tuneBookmark(m) {
+  const mode = modeOf(m.mod);
+  if (mode?.type === 'digimode') setMode(m.under?.[0] || mode.underlying[0], m.mod); else if (mode) setMode(m.mod, '');
+  tuneTo(m.f);
+}
+
+// Passband on the display: drag its edges to resize it, its body to move it.
+function passband() {
+  return hasFilter() ? [demod.offset + demod.low, demod.offset + demod.high] : [demod.offset - demod.ifHalf, demod.offset + demod.ifHalf];
+}
+const xOfOff = (off, w = ovlC.width) => { const [lo, hi] = view(); return (off - lo) / (hi - lo) * w; };
+function drawOverlay() {
+  sizeCanvas(ovlC);
+  const ctx = ovlC.getContext('2d'), w = ovlC.width, h = ovlC.height, k = dpr();
+  ctx.clearRect(0, 0, w, h);
+  drawTuner();
+  if (!demod || !CFG.samp_rate) return;
+  const [a, b] = passband(), xa = xOfOff(a), xb = xOfOff(b), xc = xOfOff(demod.offset);
+  ctx.fillStyle = token('--cv-passband'); ctx.fillRect(xa, 0, Math.max(2, xb - xa), h);
+  ctx.strokeStyle = token('--secondary'); ctx.lineWidth = k;
+  ctx.beginPath(); ctx.moveTo(xc, 0); ctx.lineTo(xc, h); ctx.stroke();
+  if (hasFilter()) {
+    ctx.globalAlpha = .6;
+    for (const x of [xa, xb]) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  }
+  if (scan.on) { ctx.fillStyle = token('--secondary'); ctx.font = `${11 * k}px "Red Hat Text", ui-sans-serif, system-ui`; ctx.fillText('scanning…', xc + 6 * k, 14 * k); }
+}
+// Tuner bar, under the waterfall: the passband as a trapezoid whose sloped sides are its handles.
+function drawTuner() {
+  sizeCanvas(tunerC);
+  const ctx = tunerC.getContext('2d'), w = tunerC.width, h = tunerC.height, k = dpr();
+  ctx.fillStyle = token('--panel'); ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = token('--line'); ctx.fillRect(0, 0, w, k);
+  if (!demod || !CFG.samp_rate) return;
+  const [a, b] = passband(), xa = xOfOff(a, w), xb = xOfOff(b, w), xc = xOfOff(demod.offset, w), top = Math.round(h * .3);
+  ctx.fillStyle = token('--cv-passband'); ctx.fillRect(xa, k, Math.max(2, xb - xa), h - k);
+  ctx.strokeStyle = token('--secondary'); ctx.lineWidth = 1.4 * k; ctx.lineJoin = 'round';
+  if (hasFilter()) {
+    const s = 9 * k, foot = 4 * k, y = h - k;
+    ctx.beginPath();
+    ctx.moveTo(xa - s - foot, y); ctx.lineTo(xa - s, y); ctx.lineTo(xa, top); ctx.lineTo(xb, top); ctx.lineTo(xb + s, y); ctx.lineTo(xb + s + foot, y);
+    ctx.stroke();
+  }
+  ctx.lineWidth = k;
+  ctx.beginPath(); ctx.moveTo(xc, 0); ctx.lineTo(xc, h); ctx.stroke();
+}
+
+// ============================================================ tuning
+function setStep(s) {
+  step = s;
+  if (![...$('step').options].some(o => +o.value === s)) {
+    const opt = document.createElement('option'); opt.value = s; opt.textContent = fmtHz(s, s < 1000 ? 0 : 2); $('step').append(opt);
+  }
+  $('step').value = String(s);
+}
+$('step').innerHTML = STEPS.map(s => `<option value="${s}">${fmtHz(s, s % 1000 ? (s < 1000 ? 0 : 2) : 0)}</option>`).join('');
+$('step').onchange = () => { step = +$('step').value; };
+setStep(step);
+function stepBy(dir) {
+  const opts = [...$('step').options].map(o => +o.value).sort((a, b) => a - b), i = opts.indexOf(step);
+  setStep(opts[Math.max(0, Math.min(opts.length - 1, i + dir))]);
+}
+function setOffset(off, snap = true) {
+  if (!demod || !CFG.samp_rate) return;
+  const abs = snap ? Math.round((CFG.center_freq + off) / step) * step : Math.round(CFG.center_freq + off);
+  demod.offset = Math.max(-CFG.samp_rate / 2, Math.min(CFG.samp_rate / 2, abs - CFG.center_freq));
+  keepInView(); renderDemod(); pushDsp();
+}
+// Stepping past the edge of what the radio covers moves the radio on, the way SDR++ does:
+// the dial keeps its frequency, which then sits near the other side of the new span.
+let carry = null; // that frequency, until the radio has moved
+function stepTune(delta) {
+  if (!demod || !CFG.samp_rate) return;
+  const sr = CFG.samp_rate, abs = Math.round((CFG.center_freq + demod.offset + delta) / step) * step, off = abs - CFG.center_freq;
+  if (Math.abs(off) <= sr * 0.45) return setOffset(off, false);
+  if (carry !== null) return; // already moving
+  carry = abs;
+  setTimeout(() => { carry = null; }, 5000); // the radio did not move (not allowed there)
+  send({ type: 'setfrequency', params: { frequency: Math.round(abs - Math.sign(off) * sr * 0.35) } });
+}
+function tuneTo(f) {
+  if (!CFG.samp_rate || !demod) return;
+  const off = f - CFG.center_freq;
+  if (Math.abs(off) <= CFG.samp_rate * 0.45) return setOffset(off, false);
+  demod.offset = 0; viewMid = 0;                       // outside the waterfall: retune the radio
+  send({ type: 'setfrequency', params: { frequency: Math.round(f) } });
+  renderDemod(); pushDsp();
+}
+
+// Dragging on the waterfall and on the tuner bar: an edge resizes the passband, its body moves it,
+// anywhere else tunes there. The tuner bar's handles are the sloped sides, just outside each edge.
+let drag = null;
+const offAt = e => { const r = e.currentTarget.getBoundingClientRect(), [lo, hi] = view(); return lo + (e.clientX - r.left) / r.width * (hi - lo); };
+function hitTest(e) {
+  if (!demod || !hasFilter()) return 'tune';
+  const el = e.currentTarget, r = el.getBoundingClientRect(), k = dpr(), x = (e.clientX - r.left) * k, w = r.width * k;
+  const [a, b] = passband(), xa = xOfOff(a, w), xb = xOfOff(b, w), bar = el === tunerC;
+  if (bar ? x > xa - 15 * k && x < xa + 3 * k : Math.abs(x - xa) < 6 * k) return 'low';
+  if (bar ? x > xb - 3 * k && x < xb + 15 * k : Math.abs(x - xb) < 6 * k) return 'high';
+  if (x > xa && x < xb) return 'move';
+  return 'tune';
+}
+for (const el of [ovlC, tunerC]) {
+  el.addEventListener('pointerdown', e => {
+    if (!demod) return;
+    stopScan();
+    const kind = hitTest(e), off = offAt(e);
+    drag = { kind, start: off, offset: demod.offset, low: demod.low, high: demod.high };
+    el.setPointerCapture(e.pointerId);
+    if (kind === 'tune') setOffset(off);
+  });
+  el.addEventListener('pointermove', e => {
+    if (!drag) { const k = hitTest(e); el.className = k === 'low' || k === 'high' ? 'edge' : k === 'move' ? 'move' : ''; return; }
+    const off = offAt(e), d = off - drag.start;
+    if (drag.kind === 'tune') setOffset(off);
+    else if (drag.kind === 'move') setOffset(drag.offset + d);
+    else if (drag.kind === 'low') { demod.low = Math.min(drag.high - 50, Math.round(drag.low + d)); renderDemod(); pushDsp(); }
+    else { demod.high = Math.max(drag.low + 50, Math.round(drag.high + d)); renderDemod(); pushDsp(); }
+  });
+  el.addEventListener('pointerup', () => { drag = null; });
+  el.addEventListener('wheel', e => {
+    e.preventDefault(); if (!demod) return;
+    if (e.ctrlKey || e.metaKey) return setZoom(e.deltaY < 0 ? zoom * 2 : zoom / 2, offAt(e));
+    stopScan();
+    stepTune(-Math.sign(e.deltaY) * step * (e.shiftKey ? 10 : 1));
+  }, { passive: false });
+}
+
+// Frequency display: scroll on a digit to change it, click to type.
+function renderDial() {
+  if (!CFG.center_freq || !demod) return;
+  // MHz with the decimals grouped: 96.400 000 (each digit scrolls by its own place value)
+  const s = String(Math.round(CFG.center_freq + demod.offset)).padStart(7, '0'), n = s.length;
+  let html = '';
+  for (let i = 0; i < n; i++) {
+    if (i === n - 6) html += '<span>.</span>';
+    else if (i === n - 3) html += '<span class="g"></span>';
+    html += `<span class="d" data-p="${10 ** (n - 1 - i)}">${s[i]}</span>`;
+  }
+  $('dial').innerHTML = html;
+  $('dial').setAttribute('aria-label', `Tuned to ${fmtHz(+s, 6)}. Press Enter to type a frequency`);
+}
+$('dial').addEventListener('wheel', e => {
+  e.preventDefault();
+  const d = e.target.closest('.d'); if (!d || !demod) return;
+  stopScan();
+  tuneTo(CFG.center_freq + demod.offset - Math.sign(e.deltaY) * +d.dataset.p);
+}, { passive: false });
+$('dial').addEventListener('click', () => {
+  if (!demod) return;
+  $('dial').hidden = true; $('dial-edit').hidden = false;
+  $('dial-edit').value = ((CFG.center_freq + demod.offset) / 1e6).toFixed(6); $('dial-edit').focus(); $('dial-edit').select();
+});
+function closeDialEdit(apply) {
+  if ($('dial-edit').hidden) return;
+  if (apply) { const v = parseFloat($('dial-edit').value.replace(',', '.')); if (v > 0) { stopScan(); tuneTo(v * 1e6); } }
+  $('dial-edit').hidden = true; $('dial').hidden = false; renderDial();
+}
+$('dial-edit').addEventListener('keydown', e => { if (e.key === 'Enter') closeDialEdit(true); if (e.key === 'Escape') closeDialEdit(false); });
+$('dial-edit').addEventListener('blur', () => closeDialEdit(false));
+$('centre').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const v = parseFloat($('centre').value.replace(',', '.'));
+  if (v > 0) send({ type: 'setfrequency', params: { frequency: Math.round(v * 1e6) } });
+  $('centre').blur();
+});
+
+// Previous / next signal: the nearest run of bins well above the floor beyond the passband.
+function seekSignal(dir) {
+  if (!avgDb || !demod) return;
+  const n = avgDb.length, sr = CFG.samp_rate, s = Array.from(avgDb).sort((a, b) => a - b), thr = s[Math.floor(n * 0.3)] + 10;
+  const binOf = off => Math.round((off + sr / 2) / sr * n), [a, b] = passband();
+  let i = dir > 0 ? binOf(b) + 1 : binOf(a) - 1;
+  while (i > 0 && i < n - 1 && avgDb[i] > thr) i += dir;          // leave the current signal
+  while (i > 0 && i < n - 1 && avgDb[i] <= thr) i += dir;         // find the next one
+  if (i <= 0 || i >= n - 1) return notice('', 'No other signal in view');
+  let j = i; while (j > 0 && j < n - 1 && avgDb[j] > thr) j += dir;
+  const off = (i + j) / 2 / n * sr - sr / 2;
+  setOffset(off - (hasFilter() ? (demod.low + demod.high) / 2 : 0));
+}
+
+// ============================================================ modes
+const IMAGE_MODES = new Set(['sstv', 'fax']);
+const available = m => (m.requirements || []).every(r => FEATURES[r]);
+// Six everyday modes are buttons; the rest are under More modes. Names and hints are for visitors.
+const EVERYDAY = ['nfm', 'wfm', 'am', 'usb', 'lsb', 'cw'];
+const MODE_INFO = {
+  nfm: ['FM', 'Two-way radio: amateur repeaters, walkie-talkies, marine, emergency services'],
+  wfm: ['Wide FM', 'FM broadcast stations'], am: ['AM', 'Aircraft, and broadcast on medium and short wave'],
+  usb: ['USB', 'Upper sideband: voice and data on shortwave'], lsb: ['LSB', 'Lower sideband: amateur voice below 10 MHz'],
+  cw: ['CW', 'Morse code'], sam: ['Synchronous AM', 'AM broadcast that fades'], usbd: ['Data (wide USB)', 'For digital signals decoded elsewhere'],
+  m17: ['M17', 'Amateur digital voice'], freedv: ['FreeDV', 'Amateur digital voice on shortwave'], tetra: ['TETRA', 'Trunked digital radio'],
+  radel: ['RADE (LSB)', 'Amateur digital voice'], radeu: ['RADE (USB)', 'Amateur digital voice'],
+  drm: ['DRM', 'Digital broadcast on shortwave'], dab: ['DAB', 'Digital radio broadcast'], hdr: ['HD Radio', 'Digital FM broadcast (US)'],
+};
+// Decoders by what they listen to.
+const DECODER_GROUPS = [
+  ['Aircraft', ['adsb', 'uat', 'acars', 'vdl2', 'hfdl']], ['Ships', ['ais', 'dsc', 'navtex', 'sitorb']],
+  ['Amateur radio', ['packet', 'ft8', 'ft4', 'wspr', 'js8', 'jt65', 'jt9', 'fst4', 'fst4w', 'q65', 'msk144', 'bpsk31', 'bpsk63']],
+  ['Morse and teletype', ['cwdecoder', 'cwskimmer', 'rtty170', 'rtty450', 'rtty85', 'rttyskimmer']],
+  ['Pictures', ['sstv', 'fax']], ['Sensors and meters', ['ism', 'wmbus']], ['Weather balloons', []],
+  ['Pagers and alerts', ['page', 'selcall', 'zvei', 'eas']], ['LoRa and mesh', []],
+];
+const DECODER_NAMES = { adsb: 'ADS-B (aircraft positions)', uat: 'UAT (aircraft, US)', ais: 'AIS (ship positions)', packet: 'APRS / packet',
+  page: 'Pagers (POCSAG, FLEX)', ism: 'Sensors (weather stations, meters…)', wmbus: 'Utility meters (wM-Bus)', eas: 'Emergency alerts (EAS)',
+  sstv: 'SSTV pictures', fax: 'Weather fax pictures', cwdecoder: 'Morse (CW)', navtex: 'NAVTEX (ship warnings)', dsc: 'DSC (ship calls)' };
+const groupOf = mod => mod.startsWith('sonde') ? 'Weather balloons' : /^(lora|mesh)/.test(mod) ? 'LoRa and mesh'
+  : DECODER_GROUPS.find(([, ids]) => ids.includes(mod))?.[0] || 'Other';
+const nameOf = m => MODE_INFO[m.modulation]?.[0] || DECODER_NAMES[m.modulation] || m.name;
+let ANALOG = [];
+function renderModes() {
+  const analog = MODES.filter(m => m.type === 'analog' && available(m));
+  const every = EVERYDAY.map(id => analog.find(m => m.modulation === id)).filter(Boolean), more = analog.filter(m => !EVERYDAY.includes(m.modulation));
+  ANALOG = [...every, ...more]; // the order of the 1…0 keys
+  $('modes').innerHTML = every.map((m, i) => `<button data-mod="${esc(m.modulation)}" title="${esc(MODE_INFO[m.modulation]?.[1] || m.name)} (${i + 1})" aria-pressed="false">${esc(nameOf(m))}</button>`).join('');
+  $('more-modes').innerHTML = '<option value="">More modes…</option>' + more.map(m => `<option value="${esc(m.modulation)}">${esc(nameOf(m))}${MODE_INFO[m.modulation] ? ` · ${esc(MODE_INFO[m.modulation][1])}` : ''}</option>`).join('');
+  const digi = MODES.filter(m => m.type === 'digimode' && available(m)), byGroup = new Map();
+  for (const m of digi) { const g = groupOf(m.modulation); if (!byGroup.has(g)) byGroup.set(g, []); byGroup.get(g).push(m); }
+  const order = [...DECODER_GROUPS.map(([g]) => g), 'Other'];
+  $('digi').innerHTML = '<option value="">No decoder</option>' + order.filter(g => byGroup.has(g)).map(g =>
+    `<optgroup label="${esc(g)}">${byGroup.get(g).map(m => `<option value="${esc(m.modulation)}">${esc(nameOf(m))}</option>`).join('')}</optgroup>`).join('');
+  renderDemod();
+}
+function setMode(mod, digi) {
+  if (!demod) return;
+  const prevDigi = demod.digi;
+  const changed = mod !== demod.mod || (digi || '') !== demod.digi;
+  demod.mod = mod; demod.digi = digi || '';
+  Object.assign(demod, bandpassFor(mod, demod.digi));
+  if (changed) { resetMeta(); secCfg = null; $('sec-wrap').hidden = true; } // decoded output stays until Clear
+  if ((digi || '') !== prevDigi) decSeen = false;
+  renderDemod(); pushDsp();
+}
+$('modes').addEventListener('click', e => { const b = e.target.closest('button[data-mod]'); if (b) setMode(b.dataset.mod, ''); });
+$('more-modes').onchange = () => { if ($('more-modes').value) setMode($('more-modes').value, ''); else renderDemod(); };
+$('digi').onchange = () => {
+  if (!demod) return;
+  const v = $('digi').value;
+  if (!v) return setMode(demod.mod, '');
+  const m = modeOf(v), under = m.underlying?.includes(demod.mod) ? demod.mod : (m.underlying?.[0] || 'usb');
+  setMode(under, v);
+};
+for (const [id, edge] of [['bw-lo', 'low'], ['bw-hi', 'high']]) {
+  $(id).addEventListener('change', () => {
+    if (!hasFilter()) return;
+    const v = Math.round(+$(id).value);
+    if (edge === 'low') demod.low = Math.min(v, demod.high - 50); else demod.high = Math.max(v, demod.low + 50);
+    renderDemod(); pushDsp();
+  });
+}
+function nudgeBand(shift, widen) {
+  if (!hasFilter()) return;
+  const s = Math.max(50, (demod.high - demod.low) * 0.05);
+  if (shift) { demod.low += shift * s; demod.high += shift * s; }
+  if (widen) {
+    demod.low -= widen * s / 2; demod.high += widen * s / 2;
+    if (demod.high - demod.low < 100) { demod.low += s / 2; demod.high -= s / 2; }
+  }
+  demod.low = Math.round(demod.low); demod.high = Math.round(demod.high);
+  renderDemod(); pushDsp();
+}
+$('dmr').addEventListener('click', e => { const b = e.target.closest('button[data-f]'); if (!b || !demod) return; demod.dmr = +b.dataset.f; renderDemod(); pushDsp(); });
+$('dab').onchange = () => { if (demod) { demod.service = +$('dab').value; pushDsp(); } };
+// Bandwidth by a step: a sideband grows or shrinks at its far edge, a centred passband on both sides.
+function widen(delta) {
+  if (!hasFilter()) return;
+  let { low, high } = demod;
+  if (low >= 0) high += delta; else if (high <= 0) low -= delta; else { low -= delta / 2; high += delta / 2; }
+  if (high - low < 100) return notice('', 'The passband is as narrow as it goes');
+  const lim = (modeOf(demod.digi || demod.mod)?.ifRate || 0) / 2;
+  if (lim) { low = Math.max(-lim, low); high = Math.min(lim, high); }
+  demod.low = Math.round(low); demod.high = Math.round(high);
+  renderDemod(); pushDsp();
+}
+$('bw-steps').addEventListener('click', e => { const b = e.target.closest('[data-bw]'); if (b) widen(+b.dataset.bw); });
+// Fine tune by kHz; 0 rounds to the nearest kHz.
+$('ft-steps').addEventListener('click', e => {
+  const b = e.target.closest('[data-ft]'); if (!b || !demod) return;
+  stopScan();
+  const kHz = +b.dataset.ft;
+  tuneTo(kHz ? Math.round(dialHz() + kHz * 1000) : Math.round(dialHz() / 1000) * 1000);
+});
+
+function renderDemod() {
+  if (!demod) return;
+  for (const b of $('modes').children) press(b, b.dataset.mod === demod.mod && !demod.digi);
+  const other = !demod.digi && !EVERYDAY.includes(demod.mod);
+  $('more-modes').value = other ? demod.mod : ''; $('more-modes').classList.toggle('on', other);
+  $('digi').value = demod.digi || '';
+  const f = hasFilter();
+  $('bw-lo').disabled = $('bw-hi').disabled = !f;
+  for (const b of $('bw-steps').children) b.disabled = !f;
+  const wide = f ? fmtHz(demod.high - demod.low, 1) : '';
+  if (f) {
+    if (document.activeElement !== $('bw-lo')) $('bw-lo').value = demod.low;
+    if (document.activeElement !== $('bw-hi')) $('bw-hi').value = demod.high;
+    $('bw-note').textContent = wide + ' wide';
+  } else { $('bw-lo').value = $('bw-hi').value = ''; $('bw-note').textContent = 'filter set by the decoder'; }
+  $('ft-steps').querySelector('.zero').disabled = Math.round(dialHz()) % 1000 === 0;
+  $('mode-note').innerHTML = `<b>${esc(modeName())}</b>${wide ? ` · ${esc(wide)}` : ''}`;
+  $('dmr-row').hidden = demod.mod !== 'dmr';
+  for (const b of $('dmr').children) press(b, +b.dataset.f === demod.dmr);
+  $('dab-row').hidden = demod.mod !== 'dab';
+  const sqOk = modeOf(demod.digi || demod.mod)?.squelch !== false, sqOn = sqOk && demod.squelch > -150;
+  $('sq').disabled = $('sq-tile').disabled = !sqOk;
+  $('sq').value = demod.squelch; $('sq-val').textContent = !sqOk ? 'not used' : !sqOn ? 'open' : `${demod.squelch} dB`;
+  $('sq-val').title = sqOk ? '' : 'This decoder needs every sample, so the squelch stays open';
+  press($('sq-tile'), sqOn);
+  $('sq-mark').style.display = sqOn ? 'block' : 'none';
+  $('sq-mark').style.left = `${Math.max(0, Math.min(100, demod.squelch + 120))}%`;
+  $('nr-lvl').value = demod.nr; $('nr-val').textContent = demod.nr ? demod.nr : 'off';
+  press($('nr-tile'), demod.nr > 0);
+  renderDecState();
+  if ($('dial-edit').hidden) renderDial();
+  renderGate(); saveLink(); renderChannel();
+  drawOverlay();
+}
+
+// ============================================================ first visit: the start gate, and links
+// Browsers play sound only after a click, so until the first Listen a card over the display says
+// what it will play; a click anywhere on the display starts it. "Just watch" puts it away.
+let gateOff = false;
+function renderGate() {
+  const show = !heard && !gateOff && !!demod && !!CFG.center_freq && $('banner').hidden;
+  $('gate').hidden = !show;
+  if (show) $('gate-what').textContent = `${fmtHz(dialHz(), 3)} · ${modeName()}`;
+}
+$('gate').addEventListener('click', e => {
+  if (e.target.closest('#gate-skip')) { gateOff = true; renderGate(); return; }
+  if (e.target.closest('.gate-card') && !e.target.closest('#gate-go')) return;
+  setListening(true);
+});
+const modeName = () => { const m = modeOf(demod.digi || demod.mod); return m ? nameOf(m) : (demod.digi || demod.mod).toUpperCase(); };
+
+// Links: ?f=<MHz>&mode=<mode>[&dec=<decoder>][&bw=<Hz>] opens the Receiver there (bw: the passband, for modes
+// centred on the carrier); the address bar keeps up as you tune.
+const link = new URLSearchParams(location.search);
+let linkDone = !link.has('f') && !link.has('mode') && !link.has('dec') && !link.has('bw');
+function applyLink() {
+  if (linkDone || !demod || !CFG.samp_rate || !MODES.length) return;
+  linkDone = true;
+  const mod = link.get('mode'), dec = link.get('dec'), f = parseFloat(link.get('f'));
+  if (dec && modeOf(dec)?.type === 'digimode') setMode(modeOf(mod)?.type === 'analog' ? mod : modeOf(dec).underlying?.[0] || 'usb', dec);
+  else if (mod && modeOf(mod)?.type === 'analog') setMode(mod, '');
+  if (f > 0) tuneTo(f * 1e6);
+  const bw = parseFloat(link.get('bw')), ifr = modeOf(demod.digi || demod.mod)?.ifRate;
+  if (bw > 0 && hasFilter() && demod.low < 0 && demod.high > 0) {
+    const half = Math.round(Math.max(250, Math.min(bw, ifr || Infinity) / 2));
+    demod.low = -half; demod.high = half; renderDemod(); pushDsp();
+  }
+}
+let linkTimer = null;
+function saveLink() {
+  if (!linkDone || !CFG.center_freq) return;
+  clearTimeout(linkTimer);
+  linkTimer = setTimeout(() => {
+    const q = new URLSearchParams({ f: String(+((CFG.center_freq + demod.offset) / 1e6).toFixed(6)), mode: demod.mod });
+    if (demod.digi) q.set('dec', demod.digi);
+    history.replaceState(null, '', `${location.pathname}?${q}`);
+  }, 400);
+}
+$('share').onclick = async () => {
+  try { await navigator.clipboard.writeText(location.href); notice('', 'Link copied: it opens the Receiver on this frequency and mode'); }
+  catch { notice('', `Copy this link: ${location.href}`); }
+};
+
+// ============================================================ squelch, noise reduction, S-meter
+function setSquelch(v) { if (!demod) return; demod.squelch = Math.max(-150, Math.min(0, Math.round(v))); renderDemod(); pushDsp(); }
+$('sq').oninput = () => setSquelch(+$('sq').value);
+const autoSquelch = () => setSquelch(smeterDb + (CFG.squelch_auto_margin ?? 10));
+$('sq-tile').onclick = () => demod && (demod.squelch > -150 ? setSquelch(-150) : autoSquelch());
+function toggleNr() { if (!demod) return; demod.nr = demod.nr ? 0 : (store.get('nr', 5) || 5); renderDemod(); pushDsp(); }
+$('nr-tile').onclick = toggleNr;
+$('nr-lvl').oninput = () => { if (!demod) return; demod.nr = +$('nr-lvl').value; if (demod.nr) store.set('nr', demod.nr); renderDemod(); pushDsp(); };
+function onSmeter(v) {
+  smeterDb = 10 * Math.log10(Math.max(v, 1e-20));
+  $('slevel').textContent = `${smeterDb.toFixed(0)} dB`;
+  $('smeter').style.width = `${Math.max(0, Math.min(100, smeterDb + 120))}%`;
+  $('smeter-bar').setAttribute('aria-valuenow', Math.max(-120, Math.min(0, Math.round(smeterDb))));
+}
+
+// ============================================================ station data (RDS, DMR, YSF, D-Star, NXDN, DAB, DRM…)
+let META = {};
+function resetMeta() { META = {}; $('meta').innerHTML = ''; $('meta-src').textContent = ''; $('dab').innerHTML = ''; $('dab').dataset.k = ''; showStation(); }
+function showStation() { const any = !!$('meta').innerHTML; $('station').hidden = !any; $('dec-body').classList.toggle('has-station', any); renderDecState(); }
+function onMeta(v) {
+  if (!v || typeof v !== 'object') return;
+  const proto = v.protocol || v.mode || '';
+  if (proto === 'DMR' && v.slot !== undefined) { META.slots = META.slots || {}; META.slots[v.slot] = v; }
+  else Object.assign(META, v);
+  if (v.programmes) {
+    const opts = Object.entries(v.programmes).map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join('');
+    if ($('dab').dataset.k !== opts) {
+      $('dab').innerHTML = opts; $('dab').dataset.k = opts;
+      if (!demod.service && v.programmes) { demod.service = +Object.keys(v.programmes)[0]; pushDsp(); }
+      $('dab').value = String(demod.service);
+    }
+  }
+  renderMeta(proto);
+}
+function renderMeta(proto) {
+  $('meta-src').textContent = proto;
+  if (META.slots) {
+    $('meta').innerHTML = '<div class="slots">' + [1, 2].map(s => {
+      const d = META.slots[s] || {}, who = d.additional?.callsign || d.talkeralias || d.source || '';
+      return `<div class="slot ${d.sync === 'voice' ? 'active' : ''}"><span class="muted">Slot ${s}</span><br>${who ? `<b>${esc(who)}</b>${d.additional?.fname ? ' ' + esc(d.additional.fname) : ''}` : '–'}` +
+        `${d.target ? `<br><span class="muted">→ ${d.type === 'group' ? 'TG ' : ''}${esc(d.target)}</span>` : ''}</div>`;
+    }).join('') + '</div>';
+    return showStation();
+  }
+  const label = { ps: 'Name', pi: 'PI', prog_type: 'Programme type', radiotext: 'Text', clock_time: 'Clock', callsign: 'Callsign',
+    talkgroup: 'Talk group', source: 'From', target: 'To', destination: 'To', ourcall: 'From', yourcall: 'To',
+    ensemble_label: 'Ensemble', ensemble_id: 'Ensemble id', message: 'Message', up: 'Uplink', down: 'Downlink' };
+  const skip = new Set(['mode', 'protocol', 'programmes', 'slots', 'sync', 'timestamp', 'radiotext_plus']);
+  const rows = [];
+  for (const t of META.radiotext_plus?.tags || []) if (t.content_type && t.data) rows.push([t.content_type.replace(/_/g, ' '), t.data]);
+  for (const [k, x] of Object.entries(META)) {
+    if (skip.has(k) || x === null || x === '' || x === undefined) continue;
+    if (typeof x === 'object') { for (const [k2, y] of Object.entries(x)) if (typeof y !== 'object' && y !== '') rows.push([k2.replace(/_/g, ' '), y]); continue; }
+    rows.push([label[k] || k.replace(/_/g, ' '), k === 'clock_time' ? new Date(x).toLocaleString() : k === 'ensemble_id' ? '0x' + Number(x).toString(16) : x]);
+  }
+  $('meta').innerHTML = rows.length ? `<dl class="grid2">${rows.map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(x)}</dd>`).join('')}</dl>` : '';
+  showStation();
+}
+
+// ============================================================ decoder output
+const MAX_ROWS = 400;
+// What the Decoder section says: what decoders do (none picked), or what it is waiting for.
+let decSeen = false;
+const DECODER_WHERE = { adsb: '1090 MHz', uat: '978 MHz (US)', ais: '161.975 and 162.025 MHz', packet: '144.800 MHz (Europe), 144.390 MHz (US)',
+  ism: '433.92 and 868.3 MHz', wmbus: '868.95 MHz', acars: '131.725 MHz (Europe), 131.550 MHz', vdl2: '136.975 MHz', navtex: '518 kHz',
+  ft8: '7.074, 14.074 and 28.074 MHz', ft4: '7.0475 and 14.080 MHz', wspr: '7.0386 and 14.0956 MHz', fax: '3.855, 7.880 and 13.882 MHz (DWD)',
+  sstv: '14.230 MHz', page: 'pager channels (they vary by country)' };
+function renderDecState() {
+  const any = $('decoded').children.length || $('textout').textContent || $('pics').children.length;
+  $('dec-hint').hidden = !!demod?.digi || !!any;
+  const wait = !!demod?.digi && !decSeen;
+  $('dec-wait').hidden = !wait;
+  if (wait) {
+    const m = modeOf(demod.digi), where = DECODER_WHERE[demod.digi] || (demod.digi.startsWith('sonde') ? '400–406 MHz' : '');
+    $('dec-wait').textContent = `Listening for ${m ? nameOf(m) : demod.digi} on ${fmtHz(CFG.center_freq + demod.offset, 3)}. Nothing decoded yet` +
+      (where ? `; it is usually heard on ${where}.` : '.');
+  }
+}
+function decHeard() { if (!decSeen) { decSeen = true; renderDecState(); } else $('dec-hint').hidden = true; }
+let tables = {};
+function clearDecoded(all) {
+  tables = {};
+  $('decoded').innerHTML = ''; $('dec-count').textContent = '';
+  if (all) { $('textout').textContent = ''; $('pics').innerHTML = ''; pic = null; }
+  renderDecState();
+}
+$('clear').onclick = () => clearDecoded(true);
+function addRow(family, cols, cells) {
+  let tb = tables[family];
+  if (!tb) {
+    const t = document.createElement('table');
+    t.className = 'dec';
+    t.innerHTML = `<thead><tr>${cols.map(c => `<th class="${c.r ? 'r' : ''}">${esc(c.t)}</th>`).join('')}</tr></thead><tbody></tbody>`;
+    $('decoded').append(t);
+    tb = tables[family] = t.tBodies[0];
+  }
+  const box = decScroller(), atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  const tr = document.createElement('tr');
+  tr.innerHTML = cells.map((c, i) => `<td class="${cols[i].r ? 'r' : ''}">${c}</td>`).join('');
+  tb.append(tr);
+  while (tb.children.length > MAX_ROWS) tb.firstChild.remove();
+  if (atBottom) box.scrollTop = box.scrollHeight;
+  $('dec-count').textContent = `${tb.children.length}`;
+  decHeard();
+}
+// What scrolls the decoded tables: the Decoder card on a wide screen, the table box on a narrow one.
+const decScroller = () => getComputedStyle($('decoded')).overflowY === 'auto' ? $('decoded') : $('c-dec');
+const tsOf = v => { const t = v.timestamp; const d = t ? new Date(t > 1e12 ? t : t * 1000) : new Date(); return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
+const WSJT = new Set(['FT8', 'FT4', 'JT65', 'JT9', 'WSPR', 'FST4', 'FST4W', 'Q65', 'MSK144']);
+
+function onDecoded(v) {
+  if (typeof v === 'string') { // a text stream (RTTY, PSK31, CW, NAVTEX…)
+    const t = $('textout');
+    t.textContent = (t.textContent + v.replace(/[^\n\x20-\x7e]/g, '')).slice(-12000);
+    t.scrollTop = t.scrollHeight; decHeard();
+    return;
+  }
+  if (!v || typeof v !== 'object') return;
+  const mode = String(v.mode || ''), MODE = mode.toUpperCase();
+  if (mode === 'ADSB-LIST') return renderAircraft(v.aircraft || []);
+  if (MODE === 'SSTV' || MODE === 'FAX') return onPicture(v);
+  if (WSJT.has(MODE) || (v.msg !== undefined && v.dt !== undefined)) {
+    if (MODE.startsWith('WSPR') && v.callsign) {
+      return addRow('wspr', [{ t: 'UTC' }, { t: 'dB', r: 1 }, { t: 'Freq', r: 1 }, { t: 'Call' }, { t: 'Grid' }, { t: 'dBm', r: 1 }],
+        [tsOf(v), esc(v.db), esc(v.freq ? fmtHz(v.freq, 6) : ''), `<b>${esc(v.callsign)}</b>`, esc(v.locator || ''), esc(v.dbm ?? '')]);
+    }
+    return addRow('wsjt', [{ t: 'UTC' }, { t: 'dB', r: 1 }, { t: 'DT', r: 1 }, { t: 'Hz', r: 1 }, { t: mode || 'Message' }],
+      [tsOf(v), esc(v.db), esc(v.dt !== undefined ? (+v.dt).toFixed(1) : ''), esc(v.freq !== undefined ? Math.round(v.freq) : ''), `<b>${esc(v.msg)}</b>`]);
+  }
+  if (v.source && (v.destination !== undefined || v.path !== undefined || v.comment !== undefined)) {
+    const where = v.lat !== undefined ? `${(+v.lat).toFixed(3)}, ${(+v.lon).toFixed(3)}` : '';
+    return addRow('packet', [{ t: 'Time' }, { t: 'From' }, { t: 'Where' }, { t: 'Comment' }],
+      [tsOf(v), `<b>${esc(v.source)}</b>${v.destination ? ` <span class="muted">→ ${esc(v.destination)}</span>` : ''}`, esc(where),
+        esc(v.comment || v.message || v.raw || '')]);
+  }
+  if (MODE === 'POCSAG' || MODE === 'FLEX' || (v.address !== undefined && v.message !== undefined)) {
+    return addRow('pager', [{ t: 'Time' }, { t: 'Address' }, { t: 'Message' }], [tsOf(v), `<b>${esc(v.address)}</b>`, esc(v.message || '')]);
+  }
+  if (MODE === 'ISM' || MODE === 'WMBUS' || v.model) {
+    const skip = new Set(['mode', 'model', 'id', 'time', 'timestamp', 'freq', 'mic', 'rssi', 'snr', 'noise', 'freq1', 'freq2']);
+    const rest = Object.entries(v).filter(([k, x]) => !skip.has(k) && typeof x !== 'object').map(([k, x]) => `${k.replace(/_/g, ' ')} ${x}`).join(' · ');
+    return addRow('ism', [{ t: 'Time' }, { t: 'Sensor' }, { t: 'Reading' }],
+      [tsOf(v), `<b>${esc(v.model || 'sensor')}</b>${v.id !== undefined ? ` <span class="muted">#${esc(v.id)}</span>` : ''}`, esc(rest)]);
+  }
+  const skip = new Set(['mode', 'timestamp', 'time']);
+  addRow('other:' + mode, [{ t: 'Time' }, { t: mode || 'Decoded' }],
+    [tsOf(v), esc(Object.entries(v).filter(([k, x]) => !skip.has(k) && typeof x !== 'object').map(([k, x]) => `${k}: ${x}`).join(' · '))]);
+}
+function renderAircraft(list) {
+  const rows = list.slice().sort((a, b) => (b.msgs || 0) - (a.msgs || 0)).slice(0, 60);
+  tables = {}; if (list.length) decHeard();
+  $('decoded').innerHTML = `<div class="hintline">${list.length} aircraft · the <a href="/tools/aircraft/" style="color:var(--primary)">Aircraft</a> tool keeps them on a map, with history</div>`;
+  for (const a of rows) addRow('adsb', [{ t: 'Flight' }, { t: 'Alt ft', r: 1 }, { t: 'kt', r: 1 }, { t: 'Msgs', r: 1 }],
+    [`<b>${esc(a.flight || a.icao)}</b> <span class="muted">${esc(a.icao)}</span>`, esc(a.altitude ?? '–'), esc(a.speed ?? '–'), esc(a.msgs || 0)]);
+}
+// SSTV and weather fax pictures arrive line by line.
+let pic = null;
+function onPicture(v) {
+  if (v.message !== undefined) return;
+  if (v.width > 0 && v.height > 0 && v.line === undefined) {
+    const d = document.createElement('div');
+    d.className = 'pic';
+    d.innerHTML = `${esc(tsOf(v))} · ${esc(v.sstvMode || v.faxMode || v.mode)} · ${v.width}×${v.height}${v.frequency > 0 ? ` · ${fmtHz(v.frequency, 1)}` : ''}<canvas width="${v.width}" height="${v.height}" title="Click to save"></canvas>`;
+    const c = d.querySelector('canvas');
+    c.onclick = () => { const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = (v.filename || 'picture') + '.png'; a.click(); };
+    $('pics').prepend(d);
+    while ($('pics').children.length > 12) $('pics').lastChild.remove();
+    pic = { ctx: c.getContext('2d'), c };
+    decHeard();
+    return;
+  }
+  if (!pic || v.line === undefined) return;
+  if (v.ended) { const img = pic.ctx.getImageData(0, 0, pic.c.width, v.line); pic.c.height = v.line; pic.ctx.putImageData(img, 0, 0); return; }
+  if (!v.pixels) return;
+  let px = atob(v.pixels);
+  if (v.rle) { // fax: run-length encoded greyscale
+    let out = '';
+    for (let x = 0; x < px.length;) {
+      const c = px.charCodeAt(x);
+      if (c < 128) { out += px.slice(x + 1, x + c + 2); x += c + 2; } else { out += px.slice(x + 1, x + 2).repeat(c - 128 + 2); x += 2; }
+    }
+    px = out;
+  }
+  const img = pic.ctx.createImageData(v.width, 1), grey = px.length < v.width * 3;
+  for (let x = 0; x < v.width; x++) {
+    if (grey) { const g = px.charCodeAt(x); img.data[x * 4] = img.data[x * 4 + 1] = img.data[x * 4 + 2] = g; }
+    else { img.data[x * 4] = px.charCodeAt(x * 3 + 2); img.data[x * 4 + 1] = px.charCodeAt(x * 3 + 1); img.data[x * 4 + 2] = px.charCodeAt(x * 3); }
+    img.data[x * 4 + 3] = 255;
+  }
+  pic.ctx.putImageData(img, 0, v.line);
+}
+
+// The decoder's own waterfall of the channel: click to pick the signal (PSK31, RTTY…).
+const secC = $('sec');
+let secRow = null;
+function secRange() {
+  const ifr = secCfg?.if_samp_rate || 12000;
+  return [hasFilter() ? demod.low : 0, hasFilter() ? demod.high : ifr / 2, ifr];
+}
+function onSecFft(db) {
+  if (!demod?.digi) return;
+  $('sec-wrap').hidden = false;
+  sizeCanvas(secC);
+  const ctx = secC.getContext('2d'), w = secC.width, h = secC.height, n = db.length, L = PAL;
+  const [lo, hi, ifr] = secRange(), b0 = (lo / ifr + 0.5) * n, b1 = (hi / ifr + 0.5) * n, per = (b1 - b0) / w;
+  ctx.drawImage(secC, 0, 0, w, h - 1, 0, 1, w, h - 1);
+  if (!secRow || secRow.width !== w) secRow = ctx.createImageData(w, 1);
+  // levels from the bins in the channel (outside it the filter skirts sit far below the noise)
+  const s = Array.from(db.slice(Math.max(0, Math.floor(b0)), Math.min(n, Math.ceil(b1)))).sort((a, b) => a - b);
+  const fl = s[Math.floor(s.length * 0.5)] ?? -120, top = Math.max(fl + 30, s[Math.floor(s.length * 0.995)] ?? fl + 30);
+  for (let x = 0; x < w; x++) {
+    const a = Math.max(0, Math.floor(b0 + x * per)), b = Math.max(a + 1, Math.floor(b0 + (x + 1) * per));
+    let v = -999; for (let i = a; i < b && i < n; i++) v = Math.max(v, db[i]);
+    const k = Math.max(0, Math.min(255, Math.round((v - fl) / (top - fl) * 255))) * 3;
+    secRow.data[x * 4] = L[k]; secRow.data[x * 4 + 1] = L[k + 1]; secRow.data[x * 4 + 2] = L[k + 2]; secRow.data[x * 4 + 3] = 255;
+  }
+  ctx.putImageData(secRow, 0, 0);
+  const bw = secCfg?.secondary_bw || 31.25, mark = $('sec-mark');
+  mark.style.left = `${(secOffset - bw / 2 - lo) / (hi - lo) * 100}%`; mark.style.width = `${Math.max(0.6, bw / (hi - lo) * 100)}%`;
+}
+$('sec-wrap').addEventListener('click', e => {
+  if (!demod) return;
+  const r = $('sec-wrap').getBoundingClientRect(), [lo, hi] = secRange();
+  secOffset = lo + (e.clientX - r.left) / r.width * (hi - lo);
+  pushDsp();
+});
+
+// ============================================================ bookmarks (yours, kept in this browser) and the scanner
+const localBookmarks = () => store.get('bookmarks', []);
+function renderBookmarks() {
+  const list = localBookmarks().sort((a, b) => a.frequency - b.frequency);
+  $('bm-list').innerHTML = list.length ? list.map((b, i) => `<div class="bm"><button class="go" data-i="${i}" title="Tune to ${esc(b.name)}">${esc(b.name)}</button>
+      <i>${esc(fmtHz(b.frequency, 4))} ${esc(modeOf(b.modulation)?.name || b.modulation || '')}</i>
+      <button class="sm" data-del="${i}" aria-label="Delete bookmark ${esc(b.name)}">✕</button></div>`).join('')
+    : 'Bookmarks you add are kept in this browser. The marks on the frequency scale are the receiver\'s own.';
+  drawAxis();
+}
+$('bm-add').onclick = () => {
+  if (!demod || !CFG.center_freq) return;
+  const f = Math.round(CFG.center_freq + demod.offset), name = $('bm-name').value.trim() || fmtHz(f, 4);
+  const list = localBookmarks().filter(b => b.frequency !== f);
+  list.push({ name, frequency: f, modulation: demod.digi || demod.mod, underlying: demod.digi ? [demod.mod] : undefined });
+  store.set('bookmarks', list); $('bm-name').value = ''; renderBookmarks();
+};
+$('bm-name').addEventListener('keydown', e => { if (e.key === 'Enter') $('bm-add').click(); });
+$('bm-list').addEventListener('click', e => {
+  const list = localBookmarks().sort((a, b) => a.frequency - b.frequency);
+  const d = e.target.closest('[data-del]'), t = e.target.closest('[data-i]');
+  if (d) { list.splice(+d.dataset.del, 1); store.set('bookmarks', list); renderBookmarks(); }
+  else if (t) { const b = list[+t.dataset.i]; stopScan(); tuneBookmark({ f: b.frequency, mod: b.modulation, under: b.underlying }); }
+});
+
+// Scanner: steps through the bookmarks in view, staying on one while it is above the
+// squelch and for 2 s after it goes quiet.
+const scan = { on: false, timer: null, i: -1, quiet: 0, heard: false };
+function stopScan() { if (!scan.on) return; scan.on = false; clearTimeout(scan.timer); press($('scan'), false); drawOverlay(); }
+function scanList() { const sr = CFG.samp_rate || 0; return allBookmarks().filter(m => Math.abs(m.f - CFG.center_freq) < sr * 0.45); }
+function startScan() {
+  if (!demod || !CFG.samp_rate) return;
+  if (!scanList().length) return notice('', 'No bookmarks in view to scan');
+  if (demod.squelch <= -150) autoSquelch();
+  scan.on = true; scan.i = -1; press($('scan'), true);
+  scanNext();
+}
+function scanNext() {
+  if (!scan.on) return;
+  const list = scanList();
+  if (!list.length) return stopScan();
+  scan.i = (scan.i + 1) % list.length; scan.quiet = 0; scan.heard = false;
+  tuneBookmark(list[scan.i]);
+  scan.timer = setTimeout(scanCheck, 700);
+}
+function scanCheck() {
+  if (!scan.on) return;
+  if (smeterDb > demod.squelch) { scan.heard = true; scan.quiet = 0; scan.timer = setTimeout(scanCheck, 500); return; }
+  if (scan.heard && ++scan.quiet < 4) { scan.timer = setTimeout(scanCheck, 500); return; }
+  scanNext();
+}
+$('scan').onclick = () => scan.on ? stopScan() : startScan();
+
+// ============================================================ Logbook: channels saved from here
+// A channel is the tuned frequency and its passband, in the mode (and decoder) in use. While
+// tuned inside a saved one, the server logs what the decoder reads on it (if it logs decodes),
+// and recordings started there go to it (if it keeps recordings).
+let CHANNELS = [], keepRecordings = true;
+const dialHz = () => CFG.center_freq + (demod?.offset || 0);
+function passbandHz() { // [lo, hi] in Hz; without a filter, the decoder's IF
+  const f = dialHz();
+  return hasFilter() ? [f + demod.low, f + demod.high] : [f - (demod.ifHalf || 6000), f + (demod.ifHalf || 6000)];
+}
+function channelAt(f) { // the saved channel covering f (the nearest, if several), as the server matches them
+  let best = null;
+  for (const c of CHANNELS) {
+    if (f >= Math.min(c.lo_hz, c.freq_hz) - 500 && f <= Math.max(c.hi_hz, c.freq_hz) + 500 &&
+      (!best || Math.abs(c.freq_hz - f) < Math.abs(best.freq_hz - f))) best = c;
+  }
+  return best;
+}
+const logbookHref = c => c.id ? `/logbook/?id=${c.id}` : '/logbook/?kind=channel';
+async function loadChannels() {
+  try {
+    const j = await (await fetch('api/channels', { cache: 'no-store' })).json();
+    CHANNELS = j.channels || []; keepRecordings = j.recordings !== false;
+  } catch { return; }
+  renderChannel(true);
+}
+let chShown = null; // the channel the panel shows (its name stays as typed until another one)
+function renderChannel(fresh) {
+  if (!demod || !CFG.center_freq) { $('ch-what').textContent = ''; return; }
+  const ch = channelAt(dialHz()), [lo, hi] = passbandHz();
+  const key = ch?.key || '';
+  if (fresh || key !== chShown) {
+    chShown = key;
+    if (document.activeElement !== $('ch-name')) $('ch-name').value = ch?.name || '';
+    $('ch-dec').checked = ch ? ch.log_decodes : !!demod.digi;
+    $('ch-rec').checked = ch ? ch.log_recordings : keepRecordings;
+  }
+  $('ch-rec').disabled = !keepRecordings;
+  $('ch-rec').parentElement.title = keepRecordings ? 'A recording (Rec) started here goes to the channel\'s entry in the Logbook instead of a download'
+    : 'This Receiver does not keep recordings (RECORDINGS_DIR)';
+  $('ch-state').textContent = ch ? 'saved' : '';
+  $('ch-save').textContent = ch ? 'Update' : 'Save';
+  $('ch-save').title = ch ? 'Save the name and what is logged' : 'Save the tuned frequency and its passband to the Logbook';
+  $('ch-what').innerHTML = ch
+    ? `<b>${esc(ch.name)}</b> · ${esc(fmtHz(ch.freq_hz, 4))}, ${esc(fmtHz(ch.hi_hz - ch.lo_hz, 1))} wide · <a href="${esc(logbookHref(ch))}">in the Logbook</a>`
+    : `${esc(fmtHz(dialHz(), 4))}, ${esc(fmtHz(hi - lo, 1))} wide, ${esc(modeName())}: not saved`;
+  // every saved channel, by frequency: one off the waterfall retunes the radio
+  const saved = [...CHANNELS].sort((a, b) => a.freq_hz - b.freq_hz);
+  $('ch-list').innerHTML = saved.map((c, i) => `<button type="button" data-ch="${i}" title="Tune to ${esc(c.name)}, ${esc(fmtHz(c.freq_hz, 4))}"${c.key === key ? ' class="on" aria-pressed="true"' : ''}>${esc(c.name)}</button>`).join('');
+  $('ch-list').onclick = e => { const b = e.target.closest('[data-ch]'); if (b) { stopScan(); tuneChannel(saved[+b.dataset.ch]); } };
+}
+function tuneChannel(c) {
+  if (c.mode && modeOf(c.decoder || c.mode)) setMode(c.mode, c.decoder || '');
+  tuneTo(c.freq_hz);
+  if (hasFilter() && c.hi_hz > c.lo_hz) { demod.low = Math.round(c.lo_hz - c.freq_hz); demod.high = Math.round(c.hi_hz - c.freq_hz); renderDemod(); pushDsp(); }
+}
+async function saveChannel() {
+  if (!demod || !CFG.center_freq) return;
+  const ch = channelAt(dialHz()), f = dialHz(), [lo, hi] = passbandHz();
+  // A saved channel keeps its frequency and passband unless tuned exactly to it.
+  const same = ch && Math.round(ch.freq_hz / 10) === Math.round(f / 10);
+  const body = ch && !same
+    ? { freq_hz: ch.freq_hz, lo_hz: ch.lo_hz, hi_hz: ch.hi_hz, mode: ch.mode, decoder: ch.decoder || '' }
+    : { freq_hz: f, lo_hz: lo, hi_hz: hi, mode: demod.mod, decoder: demod.digi || '' };
+  Object.assign(body, { name: $('ch-name').value.trim(), log_decodes: $('ch-dec').checked, log_recordings: $('ch-rec').checked && keepRecordings });
+  $('ch-save').disabled = true;
+  try {
+    const r = await fetch('api/channels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    CHANNELS = CHANNELS.filter(c => c.key !== j.key).concat(j);
+    notice('', `${ch ? 'Updated' : 'Saved'} “${j.name}” in the Logbook`);
+    renderChannel(true);
+    setTimeout(loadChannels, 4000); // its Logbook entry, once Labs has it
+  } catch (err) { notice('error', `Could not save the channel: ${err.message}`); }
+  $('ch-save').disabled = false;
+}
+$('ch-save').onclick = saveChannel;
+$('ch-name').addEventListener('keydown', e => { if (e.key === 'Enter') saveChannel(); });
+// On a saved channel the switches take effect at once.
+for (const id of ['ch-dec', 'ch-rec']) $(id).addEventListener('change', () => { if (channelAt(dialHz())) saveChannel(); });
+
+// ============================================================ audio: play, mute, record
+// OpenWebRX+ sends 16-bit PCM at 12 kHz (48 kHz for wide FM); Ring resamples it to the
+// sound card's rate and buffers it. It runs in an AudioWorklet, or, where the page isn't a
+// secure context (plain http to a LAN address, so no audioWorklet), in a ScriptProcessorNode.
+const RING = `
+class Ring {
+  constructor(rate) {
+    this.rate = rate; this.ring = new Float32Array(rate * 2); this.rd = 0; this.wr = 0; this.count = 0;
+    this.vol = 0.7; this.t = 0; this.last = 0; this.n = 0;
+  }
+  message(m) {
+    if (m.vol !== undefined) this.vol = m.vol;
+    if (m.pcm) this.input(m.pcm, m.rate);
+  }
+  input(pcm, rate) {
+    const ratio = rate / this.rate;
+    for (let i = 0; i < pcm.length; i++) {
+      const s = pcm[i];
+      while (this.t <= 1) { this.push(this.last + (s - this.last) * this.t); this.t += ratio; }
+      this.t -= 1; this.last = s;
+    }
+  }
+  push(v) { if (this.count >= this.ring.length) return; this.ring[this.wr] = v; this.wr = (this.wr + 1) % this.ring.length; this.count++; }
+  // fill writes the next samples to every channel of out; every quarter second it returns the seconds buffered.
+  fill(out) {
+    const n = out[0].length;
+    if (this.count > this.rate * 0.6) { const drop = this.count - Math.floor(this.rate * 0.2); this.rd = (this.rd + drop) % this.ring.length; this.count -= drop; }
+    for (let i = 0; i < n; i++) {
+      let v = 0;
+      if (this.count > 0) { v = this.ring[this.rd]; this.rd = (this.rd + 1) % this.ring.length; this.count--; }
+      v = Math.max(-1, Math.min(1, v * this.vol));
+      for (const ch of out) ch[i] = v;
+    }
+    if ((this.n += n) >= this.rate / 4) { this.n = 0; return this.count / this.rate; }
+  }
+}
+`;
+const WORKLET = RING + `
+class Player extends AudioWorkletProcessor {
+  constructor() { super(); this.r = new Ring(sampleRate); this.port.onmessage = e => this.r.message(e.data); }
+  process(_, outputs) { const b = this.r.fill(outputs[0]); if (b !== undefined) this.port.postMessage({ buffered: b }); return true; }
+}
+registerProcessor('diphy-player', Player);
+`;
+let audio = null, player = null, listening = false, muted = false, heard = false;
+const showBuffered = b => { $('st-buf').textContent = `${Math.round(b * 1000)} ms`; };
+// scriptPlayer is the fallback without AudioWorklet; it has the same port and connect as the worklet node.
+function scriptPlayer(ctx) {
+  const r = new (new Function(RING + 'return Ring;')())(ctx.sampleRate);
+  const node = ctx.createScriptProcessor(2048, 1, 2);
+  node.onaudioprocess = e => {
+    const b = r.fill([e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1)]);
+    if (b !== undefined) showBuffered(b);
+  };
+  return { port: { postMessage: m => r.message(m) }, connect: dest => node.connect(dest) };
+}
+async function startAudio() {
+  if (!audio) {
+    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    if (ctx.audioWorklet) {
+      await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
+      player = new AudioWorkletNode(ctx, 'diphy-player', { outputChannelCount: [2] });
+      player.port.onmessage = e => { if (e.data.buffered !== undefined) showBuffered(e.data.buffered); };
+    } else {
+      player = scriptPlayer(ctx);
+    }
+    player.connect(ctx.destination);
+    audio = ctx;
+  }
+  await audio.resume();
+  sendVolume();
+}
+const volume = () => muted ? 0 : (+$('vol').value / 100) ** 2 * 2;
+function sendVolume() { player?.port.postMessage({ vol: volume() }); $('vol-val').textContent = muted ? 'muted' : `${$('vol').value} %`; }
+async function setListening(on) {
+  listening = on;
+  if (on) await startAudio(); else audio?.suspend();
+  $('listen').innerHTML = `${icon(on ? 'stop' : 'play')}<span>${on ? 'Stop' : 'Listen'}</span>`;
+  $('listen').classList.toggle('on', on);
+  if (on) heard = true; else $('st-buf').textContent = 'off';
+  renderGate();
+}
+$('listen').onclick = () => setListening(!listening);
+$('mute').onclick = () => { muted = !muted; press($('mute'), muted); sendVolume(); };
+$('vol').oninput = sendVolume;
+sendVolume();
+
+const rec = { on: false, rate: 0, chunks: [], samples: 0, t0: 0, freq: 0 };
+function onPcm(buf, rate) {
+  const s = new Int16Array(buf.slice(1));
+  if (rec.on) {
+    if (rec.rate && rec.rate !== rate) { stopRecording(); startRecording(); }  // the mode changed the audio rate: start a new file
+    rec.rate = rate; rec.chunks.push(s); rec.samples += s.length;
+  }
+  if (!listening || !player) return;
+  const f = new Float32Array(s.length);
+  for (let i = 0; i < s.length; i++) f[i] = s[i] / 32768;
+  player.port.postMessage({ pcm: f, rate }, [f.buffer]);
+}
+function startRecording() {
+  Object.assign(rec, { on: true, rate: 0, chunks: [], samples: 0, t0: Date.now(), freq: CFG.center_freq + (demod?.offset || 0) });
+  $('rec').classList.add('rec'); $('rec').innerHTML = `${icon('stop')}<span>Stop</span>`;
+}
+function stopRecording() {
+  if (!rec.on) return;
+  rec.on = false;
+  $('rec').classList.remove('rec'); $('rec').innerHTML = `${icon('rec')}<span>Rec</span>`; $('rec-status').textContent = '';
+  if (!rec.samples) return notice('', 'Nothing recorded: no audio came in');
+  const data = new Int16Array(rec.samples); let o = 0;
+  for (const c of rec.chunks) { data.set(c, o); o += c.length; }
+  const hdr = new DataView(new ArrayBuffer(44)), w = (p, s) => { for (let i = 0; i < s.length; i++) hdr.setUint8(p + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); hdr.setUint32(4, 36 + data.byteLength, true); w(8, 'WAVE'); w(12, 'fmt '); hdr.setUint32(16, 16, true);
+  hdr.setUint16(20, 1, true); hdr.setUint16(22, 1, true); hdr.setUint32(24, rec.rate, true); hdr.setUint32(28, rec.rate * 2, true);
+  hdr.setUint16(32, 2, true); hdr.setUint16(34, 16, true); w(36, 'data'); hdr.setUint32(40, data.byteLength, true);
+  const blob = new Blob([hdr.buffer, data.buffer], { type: 'audio/wav' }), t0 = rec.t0, freq = rec.freq;
+  rec.chunks = [];
+  const ch = channelAt(freq);
+  if (ch?.log_recordings) return keepRecording(ch, blob, t0, freq);
+  download(blob, t0, freq);
+}
+function download(blob, t0, freq) {
+  const a = document.createElement('a'), d = new Date(t0);
+  a.href = URL.createObjectURL(blob);
+  a.download = `receiver-${d.toISOString().slice(0, 19).replace(/[-:T]/g, '')}-${(freq / 1e6).toFixed(4)}MHz.wav`;
+  a.click();
+}
+// A recording on a saved channel that keeps them goes to its Logbook entry (a download if that fails).
+async function keepRecording(ch, blob, t0, freq) {
+  $('rec-status').textContent = `Saving the recording to “${ch.name}”…`;
+  try {
+    const r = await fetch(`api/channels/recording?${new URLSearchParams({ key: ch.key, freq: Math.round(freq), start: t0 })}`,
+      { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: blob });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    notice('', `Recording kept in the Logbook, on “${ch.name}”`);
+  } catch (err) {
+    notice('error', `Could not keep the recording in the Logbook (${err.message}): downloading it instead`);
+    download(blob, t0, freq);
+  }
+  $('rec-status').textContent = '';
+}
+$('rec').onclick = () => rec.on ? stopRecording() : startRecording();
+setInterval(() => { if (rec.on) $('rec-status').textContent = `Recording ${((Date.now() - rec.t0) / 1000).toFixed(0)} s · ${fmtHz(rec.freq, 4)}`; }, 500);
+
+// ============================================================ display toggles, keyboard, status
+// Spectrum and band plan (in View).
+let bigWf = store.get('big', false);
+function applyToggles() {
+  $('stack').classList.toggle('nospec', !showSpec);
+  document.body.classList.toggle('big', bigWf);
+  press($('t-spec'), showSpec); press($('t-bands'), showBands); press($('t-big'), bigWf);
+  requestAnimationFrame(() => { clearWaterfall(); drawSpectrum(); drawAxis(); });
+}
+$('t-spec').onclick = () => { showSpec = !showSpec; store.set('spec', showSpec); applyToggles(); };
+$('t-bands').onclick = () => { showBands = !showBands; store.set('bands', showBands); applyToggles(); };
+$('t-big').onclick = () => { bigWf = !bigWf; store.set('big', bigWf); applyToggles(); };
+
+// VFO A and B: two tuned frequencies, each with its mode, decoder, passband and zoom; F switches.
+// B starts where A is; a VFO off the waterfall moves the radio there.
+const vfo = { cur: 'A', A: null, B: null };
+function switchVfo(to) {
+  if (!demod || !CFG.samp_rate) return;
+  to ??= vfo.cur === 'A' ? 'B' : 'A';
+  if (to === vfo.cur) return;
+  vfo[vfo.cur] = { f: dialHz(), mod: demod.mod, digi: demod.digi, low: demod.low, high: demod.high, zoom };
+  vfo.cur = to;
+  const v = vfo[to];
+  if (v) {
+    stopScan();
+    setMode(v.mod, v.digi);
+    tuneTo(v.f);
+    if (hasFilter() && v.low !== null) { demod.low = v.low; demod.high = v.high; }
+    if (v.zoom !== zoom) setZoom(v.zoom, demod.offset); else keepInView();
+    renderDemod(); pushDsp();
+  }
+  for (const b of $('vfo').children) press(b, b.dataset.v === vfo.cur);
+}
+$('vfo').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) switchVfo(b.dataset.v); });
+applyToggles();
+// How to use the Receiver: the standard guide (ui/howto.js), from the ? button, ? or H.
+Howto.button('receiver', $('howto-mount'));
+
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, select, textarea')) return;
+  if (e.target.closest('.howto')) return; // the guide handles its own keys
+  if ((e.key === ' ' || e.key === 'Enter') && e.target.closest('button, a')) return; // a focused button or link handles its own keys
+  const ctrl = e.ctrlKey || e.altKey, k = e.key;
+  if (!demod && !'hH'.includes(k)) return;
+  const sr = CFG.samp_rate || 0;
+  let done = true;
+  switch (k) {
+    case 'ArrowLeft': stopScan(); ctrl ? stepBy(-1) : e.shiftKey ? nudgeBand(-1, 0) : stepTune(-step); break;
+    case 'ArrowRight': stopScan(); ctrl ? stepBy(1) : e.shiftKey ? nudgeBand(1, 0) : stepTune(step); break;
+    case 'ArrowUp': if (ctrl) { $('vol').value = Math.min(100, +$('vol').value + 5); sendVolume(); } else if (e.shiftKey) nudgeBand(0, 1); else setZoom(zoom * 2); break;
+    case 'ArrowDown': if (ctrl) { $('vol').value = Math.max(0, +$('vol').value - 5); sendVolume(); } else if (e.shiftKey) nudgeBand(0, -1); else setZoom(zoom / 2); break;
+    case 'PageUp': send({ type: 'setfrequency', params: { frequency: Math.round(CFG.center_freq + sr * 0.8) } }); break;
+    case 'PageDown': send({ type: 'setfrequency', params: { frequency: Math.round(CFG.center_freq - sr * 0.8) } }); break;
+    case '[': stopScan(); seekSignal(-1); break;
+    case ']': stopScan(); seekSignal(1); break;
+    case '{': setSquelch(demod.squelch - 1); break;
+    case '}': setSquelch(demod.squelch <= -150 ? smeterDb : demod.squelch + 1); break;
+    case 'a': case 'A': autoSquelch(); break;
+    case 'd': case 'D': setSquelch(-150); break;
+    case 's': case 'S': $('scan').click(); break;
+    case 'z': case 'Z': $('lvl-auto').click(); break;
+    case 'x': case 'X': $('lvl-cont').click(); break;
+    case 'g': case 'G': setCont(false); lvlLo = CFG.waterfall_levels?.min ?? -110; lvlHi = CFG.waterfall_levels?.max ?? -40; syncLevels(); break;
+    case 'v': case 'V': $('t-spec').click(); break;
+    case 'b': case 'B': $('t-bands').click(); break;
+    case 'w': case 'W': $('t-big').click(); break;
+    case 'f': case 'F': switchVfo(); break;
+    case ' ': listening ? $('mute').click() : setListening(true); break;
+    case 'n': case 'N': toggleNr(); break;
+    case 'r': case 'R': if (e.shiftKey) $('rec').click(); else done = false; break; // R alone: the radios (ui/diphy.js)
+    case ',': setCont(false); lvlLo -= 2; syncLevels(); break;
+    case '.': setCont(false); lvlLo = Math.min(lvlHi - 5, lvlLo + 2); syncLevels(); break;
+    case '<': setCont(false); lvlHi = Math.max(lvlLo + 5, lvlHi - 2); syncLevels(); break;
+    case '>': setCont(false); lvlHi += 2; syncLevels(); break;
+    case 'h': case 'H': Howto.open('receiver'); break;
+    default:
+      if (/^[0-9]$/.test(k)) { const m = ANALOG[(+k + 9) % 10]; if (m) setMode(m.modulation, ''); }
+      else done = false;
+  }
+  if (done) e.preventDefault();
+});
+let netRate = 0;
+function renderRxInfo() {
+  $('rx-info').textContent = CFG.samp_rate ? `${fmtHz(CFG.center_freq)} · ${(CFG.samp_rate / 1e6).toFixed(3)} MS/s · ${netRate} kB/s to this page` : '';
+}
+setInterval(() => { netRate = Math.round(netBytes / 1024); netBytes = 0; $('st-net').textContent = `${netRate} kB/s`; renderRxInfo(); }, 1000);
+
+new ResizeObserver(() => { clearWaterfall(); drawSpectrum(); drawAxis(); drawOverlay(); }).observe($('stack'));
+document.fonts?.ready.then(() => { drawAxis(); drawSpectrum(); }); // canvas text in Red Hat once it has loaded
+Diphy.onTheme(() => { clearWaterfall(); drawSpectrum(); drawAxis(); drawOverlay(); });
+renderBookmarks();
+loadRadios();
+setInterval(loadRadios, 5000);
+loadChannels();
+setInterval(loadChannels, 30000);
+</script>
+</body>
+</html>

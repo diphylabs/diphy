@@ -1,0 +1,493 @@
+# Diphy Labs: each part runs as its own service.
+#
+#   db            TimescaleDB (PostgreSQL 17); keeps the name "observatory" and the pgdata volume
+#   labs          Diphy Labs: home page, radios and radio hosts, tool registry, events  → http://localhost:8080
+#   observatory   the Observatory tool, served through Labs at /tools/observatory/
+#   aircraft      the Aircraft tool (ADS-B on 1090 MHz), served through Labs at /tools/aircraft/
+#   vessels       the Vessels tool (AIS on 161.975 / 162.025 MHz), served through Labs at /tools/vessels/
+#   sensors       the Sensors tool (rtl_433: weather stations, tyre sensors, meters ...), at /tools/sensors/
+#   exposure      the Exposure tool (cellular field vs exposure limits, from the Observatory), at /tools/exposure/
+#   drones        the Drones tool (Remote ID over Bluetooth LE on 2.4 GHz: drones and their pilots), at /tools/drones/
+#   satellites    the Satellites tool (weather pictures and recordings of passing satellites, SatDump), at /tools/satellites/
+#   science       the Science tool (hydrogen line, meteor echoes, ionospheric Doppler), at /tools/science/
+#   wildlife      the Wildlife tool (radio tags on animals: Motus coded tags, collar beacons), at /tools/wildlife/
+#   relay         (profile "relay", Linux) the Relay: status, activity and alerts over Bluetooth LE to ESP32 displays, at /tools/relay/
+#   receiver      the Receiver (OpenWebRX+ receiver and decoders), served through Labs at /tools/receiver/
+#   flight-feeds  the Flight trackers connector (Aircraft's messages to Flightradar24, off until turned on), at /tools/flight-feeds/
+#   ship-feeds    the Vessel trackers connector (Vessels' AIS to MarineTraffic, VesselFinder, AISHub, off until turned on), at /tools/ship-feeds/
+#   assistant     the Assistant connector (answers from the Handbook and Labs, commands, a model server's analysis when set up), at /tools/assistant/
+#   radios        (profile "radios", Linux) a radio host: SoapySDRServer with the USB radios
+#   radios-sim    (profile "sim") a radio host with three simulated radios, for trying it without hardware
+#
+# Each tool has its own profile, named after it, and all of them share "all". setup.sh
+# writes the tools chosen as COMPOSE_PROFILES in .env, so a plain "docker compose up -d"
+# starts only those; "--profile all" starts every tool.
+#
+# Every page and API needs someone signed in to Labs (users: setup.sh, or
+# docker compose exec labs diphy user set NAME). Labs and the tools prove themselves
+# to each other with LABS_TOKEN, which setup.sh keeps in .env.
+#
+# Tools reach radios over SoapyRemote (TCP). Radio hosts are listed in Labs (Radios
+# menu → Radio hosts); RADIO_HOSTS adds some at start-up, "name=host:port,...".
+#
+#   macOS (Docker Desktop has no USB):  run SoapySDRServer natively (see docs/install.md), then
+#       docker compose --profile all up -d --build
+#   Linux with USB radios:
+#       docker compose --profile all --profile radios up -d --build
+#   No hardware:
+#       RADIO_HOSTS="Simulator=radios-sim:55132" docker compose --profile all --profile sim up -d --build
+#
+# Every service is pinned to linux/amd64 (the x86_64 server, which has no internet): images
+# are built and pulled for it on the laptop, then copied over with docker save / docker load.
+# On an Apple Silicon Mac they run under emulation, so they are slower there.
+#
+# Each release (a v* tag) publishes every image but relay to ghcr.io/diphylabs/diphy/<service>. With
+# DIPHY_IMAGES=ghcr.io/diphylabs/diphy/ in .env (setup.sh's "download" answer), the services
+# use those: "docker compose pull" fetches them in place of a build. Unset, the names are the
+# local diphy-<service> that "--build" makes from this folder.
+
+services:
+  db:
+    # PostgreSQL 17 with TimescaleDB 2.32.3 alone, the very files of timescale/timescaledb:2.32.3-pg17
+    # (its Apache-2.0 part only, hence timescaledb.license=apache)
+    # without the other releases and extensions it carries (Dockerfile, target db).
+    build: { context: ., target: db }
+    image: ${DIPHY_IMAGES:-diphy-}db:latest
+    platform: linux/amd64
+    # Needed for data directories created by plain postgres (new ones get it from initdb).
+    command: ["postgres", "-c", "shared_preload_libraries=timescaledb", "-c", "timescaledb.license=apache"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: observatory
+      POSTGRES_USER: observatory
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-observatory}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U observatory -d observatory"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  labs:
+    build: { context: ., target: labs, args: { MAP_DATE: "${MAP_DATE:-}" } }
+    image: ${DIPHY_IMAGES:-diphy-}labs:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      # The station's token (setup.sh makes it): the tools and Labs prove themselves with it.
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      # SoapySDRServer on this computer (native on macOS, the radios service on Linux).
+      RADIO_HOSTS: ${RADIO_HOSTS:-This computer=host.docker.internal:55132}
+      EVENTS_RETENTION_DAYS: ${EVENTS_RETENTION_DAYS:-90}
+      DIPHY_TOOLS: ${DIPHY_TOOLS:-}           # the tools installed (setup.sh); the home page offers the rest to install. Empty: all
+      DIPHY_MODE: ${DIPHY_MODE:-}             # how the station runs (setup.sh): linux, macos or sim
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      # Regional extracts for street detail on the maps (maps/region.sh makes them; docs/tools.md, Maps).
+      - ./maps:/app/map/regions:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 15s
+
+  observatory:
+    profiles: ["observatory", "all"]
+    build: { context: ., target: observatory }
+    image: ${DIPHY_IMAGES:-diphy-}observatory:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://observatory:8080      # where Labs reaches this service
+      # Radios come from Labs; the USB scanners in config/scanners.yaml are for `observatory agent`.
+      RTLSDR_ENABLED: "false"
+      HACKRF_ENABLED: "false"
+      SIMULATOR: ${SIMULATOR:-false}         # the built-in simulator (no radio host needed)
+      OBSERVATORY_SIGNALS: ${OBSERVATORY_SIGNALS:-on}   # track and store detected signals; only the ones picked go to the Logbook (off: spectrum only)
+      DETECT_THRESHOLD_DB: ${DETECT_THRESHOLD_DB:-10}
+      DETECT_MIN_SNR_DB: ${DETECT_MIN_SNR_DB:-15}
+      DETECT_CONFIRM_WINDOW: ${DETECT_CONFIRM_WINDOW:-10m}
+      DETECT_INACTIVE_MIN: ${DETECT_INACTIVE_MIN:-15s}
+      OBSERVATION_INTERVAL: ${OBSERVATION_INTERVAL:-60s}
+      TRACK_RETAIN: ${TRACK_RETAIN:-168h}
+      IDENTIFY_INTERVAL: ${IDENTIFY_INTERVAL:-60s}
+      RETENTION_DAYS: ${RETENTION_DAYS:-14}
+      # IQ recorded of signals in the Logbook, kept as SigMF; the oldest go first beyond the limit.
+      RECORDINGS_DIR: /var/lib/diphy-observatory/recordings
+      RECORDINGS_MAX_MB: ${IQ_RECORDINGS_MAX_MB:-2000}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - ./config:/app/config:ro
+      - iq:/var/lib/diphy-observatory/recordings
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 20s
+
+  aircraft:
+    profiles: ["aircraft", "all"]
+    build: { context: ., target: aircraft, args: { AIRCRAFT_DATA_DATE: "${AIRCRAFT_DATA_DATE:-}" } }
+    image: ${DIPHY_IMAGES:-diphy-}aircraft:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://aircraft:8080         # where Labs reaches this service
+      # Antenna location for radios without one in their Labs settings (ranges, map, local CPR decoding).
+      RECEIVER_LAT: ${RECEIVER_LAT:-}
+      RECEIVER_LON: ${RECEIVER_LON:-}
+      POSITIONS_RETENTION_DAYS: ${POSITIONS_RETENTION_DAYS:-14}
+      # ICAO's aircraft type designators, which Aircraft fetches itself (empty: never; type codes only).
+      # AIRCRAFT_TYPES_URL: ""
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - aircraft:/var/lib/diphy-aircraft     # ICAO's type designators, once fetched
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 15s
+
+  vessels:
+    profiles: ["vessels", "all"]
+    build: { context: ., target: vessels }
+    image: ${DIPHY_IMAGES:-diphy-}vessels:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://vessels:8080          # where Labs reaches this service
+      # Antenna location for radios without one in their Labs settings (ranges and the map).
+      RECEIVER_LAT: ${RECEIVER_LAT:-}
+      RECEIVER_LON: ${RECEIVER_LON:-}
+      POSITIONS_RETENTION_DAYS: ${POSITIONS_RETENTION_DAYS:-14}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 15s
+
+  sensors:
+    profiles: ["sensors", "all"]
+    build: { context: ., target: sensors }
+    image: ${DIPHY_IMAGES:-diphy-}sensors:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://sensors:8080          # where Labs reaches this service
+      READINGS_RETENTION_DAYS: ${READINGS_RETENTION_DAYS:-90}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 15s
+
+  exposure:
+    profiles: ["exposure", "all"]
+    build: { context: ., target: exposure }
+    image: ${DIPHY_IMAGES:-diphy-}exposure:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://exposure:8080         # where Labs reaches this service
+      # The Observatory's sweeps are read through Labs' proxy unless set (e.g. http://observatory:8080/).
+      OBSERVATORY_URL: ${OBSERVATORY_URL:-}
+      EXPOSURE_RETENTION_DAYS: ${EXPOSURE_RETENTION_DAYS:-90}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    stop_grace_period: 10s
+
+  # The Relay needs the host's Bluetooth: BlueZ (bluetoothd) running on the host, reached over its
+  # D-Bus system socket. Linux only (Docker Desktop on a Mac has no Bluetooth: run it natively, docs/tools.md).
+  relay:
+    profiles: ["relay"]
+    build: { context: ., target: relay }
+    image: diphy-relay:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://relay:8080            # where Labs reaches this service
+      RELAY_ALERTS: ${RELAY_ALERTS:-}        # more alerts, "kind=level,...", or "-kind" to leave one out (docs/tools.md, Relay)
+      RELAY_ADAPTER: ${RELAY_ADAPTER:-}      # the Bluetooth adapter: hci1 for a USB dongle beside the built-in one (empty: the first)
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket
+    # Docker's AppArmor profile has no D-Bus rules, so where dbus-daemon applies AppArmor (Ubuntu)
+    # it refuses the Relay's first message ("An AppArmor policy prevents this sender ...").
+    security_opt:
+      - apparmor=unconfined
+    stop_grace_period: 10s
+
+  flight-feeds:
+    profiles: ["flight-feeds", "all"]
+    build: { context: ., target: flight-feeds }
+    image: ${DIPHY_IMAGES:-diphy-}flight-feeds:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://flight-feeds:8080     # where Labs reaches this service
+      AIRCRAFT_URL: http://aircraft:8080/    # Aircraft itself, not through Labs: the Beast stream is long
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - fr24feed:/var/lib/fr24feed           # fr24feed, downloaded from Flightradar24 when it is turned on
+    stop_grace_period: 10s
+
+  ship-feeds:
+    profiles: ["ship-feeds", "all"]
+    build: { context: ., target: ship-feeds }
+    image: ${DIPHY_IMAGES:-diphy-}ship-feeds:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://ship-feeds:8080       # where Labs reaches this service
+      VESSELS_URL: http://vessels:8080/      # Vessels itself, not through Labs: the sentence stream is long
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    stop_grace_period: 10s
+
+  assistant:
+    profiles: ["assistant", "all"]
+    build: { context: ., target: assistant }
+    image: ${DIPHY_IMAGES:-diphy-}assistant:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://assistant:8080        # where Labs reaches this service
+      MODEL_SERVER_URL: ${MODEL_SERVER_URL:-http://host.docker.internal:11434} # Ollama on the host, at first
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # the host, where Ollama or LM Studio may run
+    stop_grace_period: 15s
+
+  drones:
+    profiles: ["drones", "all"]
+    build: { context: ., target: drones }
+    image: ${DIPHY_IMAGES:-diphy-}drones:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://drones:8080           # where Labs reaches this service
+      # Antenna location for radios without one in their Labs settings (ranges and the map).
+      RECEIVER_LAT: ${RECEIVER_LAT:-}
+      RECEIVER_LON: ${RECEIVER_LON:-}
+      POSITIONS_RETENTION_DAYS: ${POSITIONS_RETENTION_DAYS:-14}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 15s
+
+  science:
+    profiles: ["science", "all"]
+    build: { context: ., target: science }
+    image: ${DIPHY_IMAGES:-diphy-}science:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://science:8080          # where Labs reaches this service
+      # Antenna location for hydrogen-line radios without one in their Labs settings (sky coordinates, velocities).
+      RECEIVER_LAT: ${RECEIVER_LAT:-}
+      RECEIVER_LON: ${RECEIVER_LON:-}
+      SCIENCE_RETENTION_DAYS: ${SCIENCE_RETENTION_DAYS:-365}  # a year, to compare meteor showers with last year's
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 15s
+
+  wildlife:
+    profiles: ["wildlife", "all"]
+    build: { context: ., target: wildlife }
+    image: ${DIPHY_IMAGES:-diphy-}wildlife:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://wildlife:8080         # where Labs reaches this service
+      # Antenna location for radios without one in their Labs settings (kept with the detections).
+      RECEIVER_LAT: ${RECEIVER_LAT:-}
+      RECEIVER_LON: ${RECEIVER_LON:-}
+      WILDLIFE_RETENTION_DAYS: ${WILDLIFE_RETENTION_DAYS:-365}  # hits; detections are kept for good
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 15s
+
+  satellites:
+    profiles: ["satellites", "all"]
+    build: { context: ., target: satellites, args: { ELEMENTS_DATE: "${ELEMENTS_DATE:-}" } }
+    image: ${DIPHY_IMAGES:-diphy-}satellites:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      labs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://satellites:8080       # where Labs reaches this service
+      # Antenna location for radios without one in their Labs settings: the passes are predicted for it.
+      RECEIVER_LAT: ${RECEIVER_LAT:-}
+      RECEIVER_LON: ${RECEIVER_LON:-}
+      SATELLITES_RETENTION_DAYS: ${SATELLITES_RETENTION_DAYS:-365}
+      SATELLITES_MAX_GB: ${SATELLITES_MAX_GB:-50}   # the oldest passes go first beyond this
+      # Where orbital elements are fetched from (empty: never; paste or upload them on the page). Unset: CelesTrak.
+      # SATELLITES_TLE_URLS: ""
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - satellites:/var/lib/diphy-satellites
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 20s
+
+  receiver:
+    profiles: ["receiver", "all"]
+    build: { context: ., target: receiver }
+    image: ${DIPHY_IMAGES:-diphy-}receiver:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    init: true                              # reaps the helpers OpenWebRX+ leaves behind
+    depends_on:
+      labs:
+        condition: service_started
+    environment:
+      LABS_URL: http://labs:8080
+      LABS_TOKEN: ${LABS_TOKEN:-}
+      TOOL_URL: http://receiver:8080         # where Labs reaches this service
+      RECEIVER_LAT: ${RECEIVER_LAT:-}
+      RECEIVER_LON: ${RECEIVER_LON:-}
+      RECORDINGS_DIR: /var/lib/diphy-receiver/recordings
+      RECORDINGS_MAX_MB: ${RECORDINGS_MAX_MB:-2000}   # oldest recordings go first beyond this
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - recordings:/var/lib/diphy-receiver/recordings
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 20s
+
+  # Linux only: the USB radios, served on the host network at port 55132 (so other
+  # machines and apps can use them too). Containers reach it as host.docker.internal:55132.
+  radios:
+    profiles: ["radios"]
+    build: { context: ., target: radios }
+    image: ${DIPHY_IMAGES:-diphy-}radios:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+    device_cgroup_rules:
+      - "c 189:* rmw"
+
+  radios-sim:
+    profiles: ["sim"]
+    build: { context: ., target: radios }
+    image: ${DIPHY_IMAGES:-diphy-}radios:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      SOAPY_SDR_PLUGIN_PATH: /opt/diphy-sim
+      # The simulated aircraft, ships and APRS stations are around this point: your receiver location if set.
+      DIPHYSIM_LAT: ${RECEIVER_LAT:-52.3105}
+      DIPHYSIM_LON: ${RECEIVER_LON:-4.7683}
+
+volumes:
+  pgdata:
+  aircraft:
+  fr24feed:
+  recordings:
+  iq:
+  satellites:

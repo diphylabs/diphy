@@ -1,0 +1,791 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Wildlife · Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<script src="/ui/howto.js"></script>
+<style>
+  /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 var(--font); }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--line);
+    background: var(--panel); flex-wrap: wrap; row-gap: 8px; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; letter-spacing: .2px; white-space: nowrap; }
+  .hgroup { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  button, select, input, textarea { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+  input, select, textarea { border-color: var(--field-line); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--line-hi); }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+  #radio-pop a { color: var(--primary); }
+  #radio-pill[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
+  .stat { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stat b { color: var(--strong); font-weight: 600; }
+  /* Quiet inline actions: soft text, the primary colour on hover. */
+  .qa { background: none; border: 0; padding: 0; color: var(--text-soft); cursor: pointer; font: inherit; text-decoration: none; }
+  .qa:hover, .qa:focus-visible { color: var(--primary); }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  #left { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #scope-wrap { position: relative; flex: 1; min-height: 220px; background: var(--cv-plot-bg); border-bottom: 1px solid var(--line); }
+  #scope { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+  #scope-head { position: absolute; left: 10px; top: 8px; z-index: 2; display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 11.5px;
+    pointer-events: none; }
+  #scope-head b { color: var(--heading); font-size: 11px; letter-spacing: .6px; text-transform: uppercase; font-weight: 600; }
+  #paused { color: var(--warn); }
+  #tip { position: absolute; z-index: 3; pointer-events: none; background: var(--tooltip-bg); border: 1px solid var(--line-hi); border-radius: 6px;
+    padding: 5px 8px; font-size: 11.5px; font-variant-numeric: tabular-nums; box-shadow: 0 8px 24px var(--shadow); white-space: nowrap; }
+  #tip[hidden] { display: none; }
+  #tip b { color: var(--strong); }
+  #empty { position: absolute; z-index: 2; left: 50%; top: 42%; transform: translate(-50%, -50%); max-width: min(560px, calc(100% - 32px));
+    background: var(--panel); border: 1px solid var(--line-hi); border-radius: 10px; padding: 10px 14px; box-shadow: 0 8px 24px var(--shadow); font-size: 12.5px; }
+  #empty[hidden] { display: none; }
+  #empty a { color: var(--primary); }
+
+  #detail { flex: none; max-height: 46%; overflow-y: auto; background: var(--card); padding: 10px 14px 12px; border-bottom: 1px solid var(--line); }
+  #detail[hidden] { display: none; }
+  .d-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .d-top h2 { margin: 0; font-size: 17px; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d-top .sub { color: var(--muted); white-space: nowrap; }
+  .d-top .acts { margin-left: auto; display: flex; gap: 14px; align-items: baseline; }
+  .d-top #d-close { padding: 1px 8px; }
+  .badge2 { font-size: 11px; border-radius: 999px; padding: 2px 9px; border: 1px solid var(--line-hi); color: var(--muted); white-space: nowrap; }
+  .badge2.reg { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
+  .badge2.alert { color: var(--err-soft); border-color: color-mix(in srgb, var(--err) 60%, transparent); }
+  .d-desc { color: var(--text-soft); margin: 2px 0 8px; }
+  .d-body { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.3fr); gap: 14px; }
+  .d-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 10px; margin: 0; align-content: start; }
+  .d-grid div { min-width: 0; }
+  .d-grid dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+  .d-grid dd { margin: 0; color: var(--strong); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chart { position: relative; height: 150px; background: var(--cv-plot-bg); border: 1px solid var(--line); border-radius: 8px; }
+  .chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .d-note { color: var(--muted); font-size: 11.5px; margin-top: 8px; }
+  .d-dets { margin-top: 8px; font-size: 11.5px; }
+  .d-dets summary { cursor: pointer; color: var(--muted); }
+  .d-dets ul { margin: 4px 0 0; padding: 0; columns: 2; }
+  .d-dets li { list-style: none; padding: 2px 0; cursor: pointer; break-inside: avoid; font-variant-numeric: tabular-nums; }
+  .d-dets li:hover, .d-dets li.sel { color: var(--strong); }
+
+  aside { width: 460px; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .side-tabs { display: flex; border-bottom: 1px solid var(--line); flex: none; }
+  .side-tabs button { flex: 1; border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 9px 6px;
+    font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid transparent; }
+  .side-tabs button:hover { color: var(--text); }
+  .side-tabs button[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--primary); }
+  .tcount { font-weight: 500; letter-spacing: 0; color: var(--muted); }
+  .pane { flex: 1; overflow-y: auto; min-height: 0; }
+  .pane[hidden] { display: none; }
+  .tools-row { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 2;
+    align-items: center; flex-wrap: wrap; }
+  .tools-row input[type="search"] { flex: 1; min-width: 120px; }
+  .tools-row .qa { font-size: 12px; white-space: nowrap; }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12px; }
+  th { position: sticky; top: 45px; background: var(--th); color: var(--muted); font-weight: 600; font-size: 11px; text-align: left;
+    padding: 5px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; z-index: 1; }
+  th.num, td.num { text-align: right; }
+  td { padding: 4px 6px; border-bottom: 1px solid var(--row-line); white-space: nowrap; }
+  td.nm { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+  tr.ac { cursor: pointer; }
+  tr.ac:hover td { background: var(--row-hover); }
+  tr.ac.sel td { background: var(--sel-bg); }
+  td .cs { color: var(--strong); font-weight: 600; }
+  td .sub { color: var(--muted); font-size: 11.5px; }
+  td .alert { color: var(--err-soft); }
+  td svg.spark { display: block; }
+  .kind { color: var(--muted); font-size: 11px; }
+  .hint { padding: 12px; color: var(--muted); }
+
+  #reg-form { padding: 10px 12px 12px; border-bottom: 1px solid var(--line); background: var(--card); }
+  #reg-form[hidden] { display: none; }
+  #reg-form h3 { margin: 0 0 8px; font-size: 11px; letter-spacing: .6px; text-transform: uppercase; color: var(--heading); }
+  .fgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 8px; }
+  .fgrid label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); min-width: 0; }
+  .fgrid label.wide { grid-column: span 3; }
+  .fgrid label.two { grid-column: span 2; }
+  .fgrid input, .fgrid select { width: 100%; min-width: 0; padding: 3px 6px; }
+  .fgrid input[type="number"] { text-align: right; font-variant-numeric: tabular-nums; }
+  .fgrid [data-for][hidden] { display: none; }
+  .f-acts { display: flex; gap: 14px; align-items: baseline; margin-top: 10px; }
+  .f-acts button.primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); }
+  .f-msg { color: var(--err-soft); font-size: 11.5px; }
+  .f-ok { color: var(--muted); font-size: 11.5px; }
+
+  @media (max-width: 1000px) {
+    main { flex-direction: column; overflow-y: auto; }
+    #left { flex: none; }
+    #scope-wrap { flex: none; height: 46vh; }
+    #detail { max-height: none; }
+    .d-body { grid-template-columns: 1fr; }
+    aside { width: auto; border-left: 0; border-top: 1px solid var(--line); flex: none; min-height: 60vh; }
+  }
+  @media (max-width: 640px) {
+    .d-grid, .fgrid { grid-template-columns: repeat(2, 1fr); }
+    .fgrid label.wide { grid-column: span 2; }
+    .d-dets ul { columns: 1; }
+    .col-trend { display: none; }
+    #scope-sub { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Wildlife</h1>
+  <div class="hgroup">
+    <span class="stat"><b id="s-tags">0</b> <span id="w-tags">tags</span></span>
+    <span class="stat"><b id="s-beacons">0</b> <span id="w-beacons">beacons</span></span>
+    <span class="stat"><b id="s-rate">0</b> pulses/min</span>
+    <span class="stat"><b id="s-today">0</b> <span id="w-today">detections</span> today</span>
+  </div>
+  <span class="spacer"></span>
+  <div class="hgroup">
+    <div class="hgroup" role="status">
+      <span class="pill" id="live-pill" title="Updates every second"><i></i><span>connecting…</span></span>
+      <div class="pop-wrap">
+        <button class="pill" id="radio-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="radio-pop" title="Radios"><i></i><span>radios</span> ▾</button>
+        <div id="radio-pop" class="pop" role="dialog" aria-label="Radios" hidden>
+          <section>
+            <h2>Radios on the tag frequencies</h2>
+            <div id="radio-list"><span class="hint">Loading…</span></div>
+            <p class="hint" style="padding:0">Radios are assigned in <a href="/">Diphy Labs</a> (Radios menu, R): set <b>Used by → Wildlife</b> on a radio with
+              an antenna for 150 MHz (166 MHz in the Americas). The Motus frequency, the collar beacons, the threshold, gain and sample rate are there too, under <b>Settings for Wildlife</b>.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+    <span id="howto-mount"></span>
+    <div id="view-mount" hidden>
+      <section id="view-scope">
+        <h2>Pulse scope</h2>
+        <label class="prow"><span>Time shown <small>how far back the scope reaches</small></span>
+          <select id="opt-span"><option value="30">30 s</option><option value="60" selected>1 min</option><option value="120">2 min</option><option value="300">5 min</option></select></label>
+        <label class="prow"><span>Unmatched pulses <small>pulses no tag or beacon took: noise, interference, tags not heard well enough yet (N)</small></span><input type="checkbox" id="opt-noise" checked /></label>
+        <label class="prow"><span>Names <small>the name beside each tag's latest pulses (L)</small></span><input type="checkbox" id="opt-labels" checked /></label>
+      </section>
+    </div>
+  </div>
+</header>
+<script>
+Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.getElementById('view-scope')],
+  note: 'Colours signal levels here, in the Observatory, the Receiver and the Logbook: each pulse is drawn in the colour of its SNR.' });
+Howto.button('wildlife', document.getElementById('howto-mount'));
+</script>
+<main>
+  <div id="left">
+    <div id="scope-wrap">
+      <canvas id="scope" role="img" aria-label="Pulse scope: every pulse heard, by frequency and time"></canvas>
+      <div id="scope-head"><b>Pulse scope</b><span id="scope-sub"></span><span id="paused" hidden>paused (Space)</span></div>
+      <div id="tip" hidden></div>
+      <div id="empty" hidden></div>
+    </div>
+    <div id="detail" hidden></div>
+  </div>
+  <aside>
+    <div class="side-tabs" role="tablist">
+      <button role="tab" id="tab-live" aria-selected="true" aria-controls="pane-live">Live <span class="tcount" id="t-live"></span></button>
+      <button role="tab" id="tab-hist" aria-selected="false" aria-controls="pane-hist">History <span class="tcount" id="t-hist"></span></button>
+      <button role="tab" id="tab-reg" aria-selected="false" aria-controls="pane-reg">Registry <span class="tcount" id="t-reg"></span></button>
+    </div>
+    <div class="pane" id="pane-live" role="tabpanel" aria-labelledby="tab-live">
+      <div class="tools-row"><input type="search" id="q-live" placeholder="Filter: name, species, project" aria-label="Filter tags" /></div>
+      <table>
+        <thead><tr><th>Tag</th><th title="Offset from the Motus frequency, or a beacon's frequency">Frequency</th>
+          <th class="num" title="Burst interval of a coded tag, or a beacon's pulses a minute">Rate</th>
+          <th class="num" title="Signal of the last burst or pulse, dB above the noise">SNR</th><th class="col-trend" title="Signal over the last 30 minutes">Trend</th>
+          <th class="num" title="Since it was last heard">Last</th></tr></thead>
+        <tbody id="live-rows"></tbody>
+      </table>
+      <p class="hint" id="live-hint" hidden></p>
+    </div>
+    <div class="pane" id="pane-hist" role="tabpanel" aria-labelledby="tab-hist" hidden>
+      <div class="tools-row">
+        <input type="search" id="q-hist" placeholder="Search: name, species, radio" aria-label="Search detections" />
+        <select id="h-kind" aria-label="Kind"><option value="">All</option><option value="coded">Coded tags</option><option value="beacon">Beacons</option></select>
+        <select id="h-hours" aria-label="Period">
+          <option value="6">6 h</option><option value="24" selected>24 h</option><option value="168">7 days</option><option value="720">30 days</option><option value="8760">a year</option>
+        </select>
+        <a class="qa" id="export" href="api/hits.csv?hours=24" download title="Every burst and beacon pulse of the period, as CSV">Export CSV</a>
+      </div>
+      <table>
+        <thead><tr><th>Tag</th><th>When</th><th class="num" title="Bursts or pulses heard">Hits</th><th class="num" title="Strongest, dB">Max</th><th title="Time of the strongest">Peak</th></tr></thead>
+        <tbody id="hist-rows"></tbody>
+      </table>
+      <p class="hint" id="hist-hint" hidden></p>
+    </div>
+    <div class="pane" id="pane-reg" role="tabpanel" aria-labelledby="tab-reg" hidden>
+      <div class="tools-row">
+        <input type="search" id="q-reg" placeholder="Filter: Motus ID, label, species" aria-label="Filter the registry" />
+        <button type="button" class="qa" id="reg-add">Add a tag</button>
+        <label class="qa" for="reg-file" title="A Motus tag list (CSV): tagID, nomFreq, offsetFreq, param1 to param3, period">Import CSV</label>
+        <input type="file" id="reg-file" accept=".csv,text/csv" hidden />
+      </div>
+      <form id="reg-form" hidden autocomplete="off"></form>
+      <p class="hint" id="reg-msg" hidden></p>
+      <table>
+        <thead><tr><th>Tag</th><th>Frequency</th><th>Code</th><th class="num">Rate</th><th class="num" title="Last heard">Heard</th></tr></thead>
+        <tbody id="reg-rows"></tbody>
+      </table>
+      <p class="hint" id="reg-hint" hidden></p>
+    </div>
+  </aside>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+async function getJSON(url, opts) {
+  const r = await fetch(url, { cache: 'no-store', ...opts });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.json();
+}
+const token = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmtInt = v => v == null ? '–' : Math.round(v).toLocaleString();
+const fmtTime = t => {
+  const d = new Date(t), today = new Date().toDateString() === d.toDateString();
+  return (today ? '' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ') + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+const fmtClock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const dur = (a, b) => { const m = Math.round((new Date(b) - new Date(a)) / 60000); return m < 1 ? '< 1 min' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+const ago = t => { const s = Math.max(0, Math.round((Date.now() - new Date(t)) / 1000)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`; };
+const mhz = f => (f / 1e6).toFixed(4);
+const khz = v => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)} kHz`;
+const gapsText = g => g && g.length === 3 ? g.map(x => x.toFixed(1)).join(' / ') + ' ms' : '–';
+const rateOf = t => t.kind === 'beacon' ? (t.ppm ? `${Math.round(t.ppm)}/min` : '–') : (t.bi ? `${t.bi.toFixed(2)} s` : '–');
+const kindWord = k => k === 'beacon' ? 'Beacon' : 'Coded tag';
+// Where a transmitter sits: a coded tag by its offset from the Motus frequency, a beacon by its own.
+const freqText = t => t.kind === 'beacon' ? `${mhz(t.freq_hz)} MHz` : (t.freq_hz ? `${mhz(t.freq_hz)} MHz` : '–');
+
+// ---------------------------------------------------------------- state
+let LIVE = { live: [], receivers: [], stats: {} }, SCOPE = { pulses: [], receivers: [], now: Date.now() / 1000, seconds: 60 };
+let RADIOS = [], selected = null, DETAIL = null, detailDet = null, paused = false;
+const names = new Map(); // key → name, from the live list and the registry
+
+// ---------------------------------------------------------------- colours
+let CMAP = Diphy.colormap();
+Diphy.onPalette(() => { CMAP = Diphy.colormap(); drawScope(); });
+Diphy.onTheme(() => { drawScope(); drawChart(); renderLive(); });
+const snrColor = (snr, a = 1) => { const i = Math.max(0, Math.min(255, Math.round((snr - 3) / 27 * 255))); const [r, g, b] = CMAP[i]; return `rgba(${r},${g},${b},${a})`; };
+
+// ---------------------------------------------------------------- the pulse scope
+const cv = $('scope'), ctx = cv.getContext('2d');
+let lanes = [], hits = []; // laid out bands, and the pulses drawn (for the pointer)
+function lanesOf(receivers) {
+  const seen = new Map();
+  for (const r of receivers) for (const b of r.bands || []) {
+    const k = `${Math.round(b.lo / 1e3)}-${Math.round(b.hi / 1e3)}`;
+    const l = seen.get(k) || { lo: b.lo, hi: b.hi, busy: new Set(), motus: 0, radios: [] };
+    for (const f of b.busy || []) l.busy.add(f);
+    if (r.motus && r.motus >= b.lo && r.motus <= b.hi) l.motus = r.motus;
+    l.radios.push(r.radio);
+    seen.set(k, l);
+  }
+  return [...seen.values()].sort((a, b) => b.lo - a.lo);
+}
+function drawScope() {
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const span = +$('opt-span').value, now = SCOPE.now, t0 = now - span;
+  const left = 64, right = 10, top = 30, bottom = 22, pw = W - left - right;
+  lanes = lanesOf(SCOPE.receivers);
+  hits = [];
+  const font = '11px "Red Hat Text", ui-sans-serif, system-ui, sans-serif';
+  ctx.font = font;
+  // time grid
+  const step = span <= 30 ? 5 : span <= 60 ? 10 : span <= 120 ? 20 : 60;
+  ctx.strokeStyle = token('--cv-plot-grid'); ctx.fillStyle = token('--cv-plot-text'); ctx.lineWidth = 1;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let s = 0; s <= span; s += step) {
+    const x = left + pw - s / span * pw;
+    ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, top); ctx.lineTo(Math.round(x) + .5, H - bottom); ctx.stroke();
+    ctx.fillText(s === 0 ? 'now' : `−${s} s`, x, H - bottom + 5);
+  }
+  if (!lanes.length) return;
+  const gap = 10, lh = (H - top - bottom - gap * (lanes.length - 1)) / lanes.length;
+  const show = $('opt-noise').checked, labels = $('opt-labels').checked;
+  const latest = new Map();
+  lanes.forEach((l, i) => {
+    l.y0 = top + i * (lh + gap); l.y1 = l.y0 + lh;
+    const yOf = f => l.y0 + (l.hi - f) / (l.hi - l.lo) * lh;
+    l.yOf = yOf;
+    ctx.strokeStyle = token('--cv-axis-line');
+    ctx.strokeRect(left + .5, Math.round(l.y0) + .5, pw - 1, Math.round(lh) - 1);
+    // carriers (busy): pulses there cannot be seen
+    for (const f of l.busy) {
+      const y = yOf(f);
+      ctx.fillStyle = token('--cv-shade'); ctx.fillRect(left, y - 4, pw, 8);
+      ctx.fillStyle = token('--cv-plot-text'); ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+      ctx.fillText(`carrier ${mhz(f)}`, left + pw - 4, y - 4);
+    }
+    if (l.motus) {
+      const y = yOf(l.motus);
+      ctx.strokeStyle = token('--cv-band'); ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(left, Math.round(y) + .5); ctx.lineTo(left + pw, Math.round(y) + .5); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = token('--cv-caption'); ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.fillText(`Motus ${mhz(l.motus)} MHz`, left + 6, y - 3);
+    }
+    // frequency axis: kHz from the Motus frequency (or the band's middle), at least 26 px apart
+    const ref = l.motus || (l.lo + l.hi) / 2, pxPerHz = lh / (l.hi - l.lo);
+    const stepHz = [1e3, 2e3, 5e3, 10e3, 20e3, 50e3, 100e3, 200e3, 500e3, 1e6].find(x => x * pxPerHz >= 26) || 1e6;
+    ctx.fillStyle = token('--cv-axis-text'); ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (let f = ref - Math.floor((ref - l.lo) / stepHz) * stepHz; f <= l.hi; f += stepHz) {
+      const d = Math.round((f - ref) / 1e3);
+      ctx.fillText(d === 0 ? (l.motus ? '0' : mhz(ref)) : `${d > 0 ? '+' : '−'}${Math.abs(d) >= 1000 ? Math.abs(d) / 1000 + ' M' : Math.abs(d) + ' k'}`, left - 6, yOf(f));
+    }
+  });
+  // pulses
+  const sel = selected;
+  for (const p of SCOPE.pulses) {
+    if (p.t < t0) continue;
+    if (!p.k && !show) continue;
+    const l = lanes.find(l => p.f >= l.lo && p.f <= l.hi);
+    if (!l) continue;
+    const x = left + (p.t - t0) / span * pw, y = l.yOf(p.f);
+    const w = Math.max(3, p.w / 1000 / span * pw);
+    ctx.fillStyle = snrColor(p.n, p.k ? 1 : 0.45);
+    ctx.fillRect(x - w / 2, y - 3, w, 6);
+    if (p.k && p.k === sel) { ctx.strokeStyle = token('--cv-mark'); ctx.lineWidth = 1; ctx.strokeRect(Math.round(x - w / 2) - 1.5, Math.round(y) - 4.5, Math.round(w) + 3, 9); }
+    hits.push({ x, y, p });
+    if (p.k) { const q = latest.get(p.k); if (!q || p.t > q.t) latest.set(p.k, { t: p.t, x, y }); }
+  }
+  if (labels) {
+    ctx.font = '600 11px "Red Hat Text", ui-sans-serif, system-ui, sans-serif';
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    const placed = [];
+    for (const [k, q] of [...latest].sort((a, b) => b[1].t - a[1].t)) {
+      const txt = names.get(k) || k;
+      const tw = ctx.measureText(txt).width + 8;
+      let x = q.x + 8, y = q.y;
+      if (x + tw > left + pw) x = q.x - 8 - tw;
+      if (placed.some(r => Math.abs(r.y - y) < 14 && x < r.x + r.w && r.x < x + tw)) y += 14;
+      placed.push({ x, y, w: tw });
+      ctx.fillStyle = token('--cv-label-bg'); ctx.fillRect(x, y - 8, tw, 16);
+      ctx.fillStyle = token('--cv-label-text'); ctx.fillText(txt, x + 4, y + .5);
+    }
+  }
+  $('scope-sub').textContent = `${lanes.length === 1 ? `${mhz(lanes[0].lo)} to ${mhz(lanes[0].hi)} MHz` : `${lanes.length} bands`}, kHz from ${lanes.some(l => l.motus) ? 'the Motus frequency' : 'the middle'}, colour is SNR`;
+}
+new ResizeObserver(() => drawScope()).observe($('scope-wrap'));
+cv.addEventListener('pointermove', e => {
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = null, bd = 64;
+  for (const h of hits) { const d = (h.x - x) ** 2 + (h.y - y) ** 2; if (d < bd) { bd = d; best = h; } }
+  const tip = $('tip');
+  if (!best) { tip.hidden = true; cv.style.cursor = 'crosshair'; return; }
+  const p = best.p;
+  tip.hidden = false;
+  tip.innerHTML = `<b>${esc(p.k ? names.get(p.k) || p.k : 'Unmatched pulse')}</b><br>${mhz(p.f)} MHz · ${p.w.toFixed(1)} ms · ${p.n.toFixed(1)} dB<br>${fmtClock(p.t * 1000)}.${String(Math.floor(p.t * 1000) % 1000).padStart(3, '0')} · ${esc(Diphy.radioName(p.r))}`;
+  const tx = Math.min(r.width - tip.offsetWidth - 8, x + 14), ty = Math.max(8, y - tip.offsetHeight - 10);
+  tip.style.left = `${tx}px`; tip.style.top = `${ty}px`;
+  cv.style.cursor = p.k ? 'pointer' : 'crosshair';
+});
+cv.addEventListener('pointerleave', () => { $('tip').hidden = true; });
+cv.addEventListener('click', e => {
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = null, bd = 64;
+  for (const h of hits) { const d = (h.x - x) ** 2 + (h.y - y) ** 2; if (d < bd && h.p.k) { bd = d; best = h; } }
+  if (best) select(best.p.k);
+});
+
+// ---------------------------------------------------------------- live list
+function spark(trend) {
+  if (!trend || trend.length < 2) return '';
+  const W = 64, H = 18, t0 = new Date(trend[0].t), t1 = new Date(trend[trend.length - 1].t), span = Math.max(1, t1 - t0);
+  const mx = Math.max(10, ...trend.map(p => p.snr));
+  const pts = trend.map(p => `${((new Date(p.t) - t0) / span * (W - 2) + 1).toFixed(1)},${(H - 1 - p.snr / mx * (H - 2)).toFixed(1)}`).join(' ');
+  return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${token('--accent2')}" stroke-width="1.3"/></svg>`;
+}
+const matches = (t, q) => !q || `${t.name} ${t.species || ''} ${t.project || ''} ${t.key} ${t.motus_id || ''}`.toLowerCase().includes(q);
+function renderLive() {
+  const q = $('q-live').value.trim().toLowerCase();
+  const rows = LIVE.live.filter(t => matches(t, q));
+  $('t-live').textContent = LIVE.live.length ? `· ${LIVE.live.length}` : '';
+  $('live-rows').innerHTML = rows.map(t => {
+    const alert = t.mortality ? '<span class="alert">mortality</span>' : t.rate_changed ? '<span class="alert">rate changed</span>' : '';
+    const sub = [t.species, !t.registered && t.kind === 'coded' ? 'not in the registry' : '', alert].filter(Boolean).join(' · ');
+    const where = t.kind === 'coded' ? khz(t.dfreq_khz) : `${mhz(t.freq_hz)}`;
+    return `<tr class="ac${t.key === selected ? ' sel' : ''}" data-key="${esc(t.key)}" tabindex="0">
+      <td class="nm" title="${esc(t.name)}"><span class="cs">${esc(t.name)}</span><br><span class="sub">${sub || `<span class="kind">${kindWord(t.kind)}</span>`}</span></td>
+      <td>${esc(where)}</td><td class="num">${esc(rateOf(t))}</td>
+      <td class="num">${t.snr.toFixed(0)}</td><td class="col-trend">${spark(t.trend)}</td><td class="num">${ago(t.last_seen)}</td></tr>`;
+  }).join('');
+  const hint = $('live-hint');
+  hint.hidden = rows.length > 0;
+  hint.textContent = LIVE.live.length ? 'Nothing matches the filter.' : LIVE.receivers.length ? 'Listening. No tag or beacon heard in the last few minutes.' : '';
+}
+
+// ---------------------------------------------------------------- polling
+async function poll() {
+  try {
+    LIVE = await getJSON('api/live');
+    for (const t of LIVE.live) names.set(t.key, t.name);
+    const s = LIVE.stats;
+    $('s-tags').textContent = s.tags; $('s-beacons').textContent = s.beacons; $('s-rate').textContent = fmtInt(s.pulse_rate); $('s-today').textContent = s.detections_today;
+    $('w-tags').textContent = s.tags === 1 ? 'tag' : 'tags'; $('w-beacons').textContent = s.beacons === 1 ? 'beacon' : 'beacons';
+    $('w-today').textContent = s.detections_today === 1 ? 'detection' : 'detections';
+    const pill = $('live-pill'); pill.className = 'pill ok'; pill.lastElementChild.textContent = 'live';
+  } catch (e) {
+    const pill = $('live-pill'); pill.className = 'pill bad'; pill.lastElementChild.textContent = 'offline';
+    return;
+  }
+  renderLive();
+  renderEmpty();
+  if (selected && !detailDet) renderDetail();
+}
+async function pollScope() {
+  if (paused) return;
+  try { SCOPE = await getJSON(`api/pulses?seconds=${$('opt-span').value}`); } catch { return; }
+  drawScope();
+}
+function renderEmpty() {
+  const box = $('empty');
+  if (LIVE.receivers.length) {
+    const quiet = LIVE.receivers.every(r => !r.decoding);
+    box.hidden = !quiet;
+    box.innerHTML = quiet ? 'Starting the pulse detector…' : '';
+    return;
+  }
+  box.hidden = false;
+  const waiting = RADIOS.find(r => r.state === 'waiting' || r.state === 'backoff' || r.state === 'starting');
+  box.innerHTML = waiting
+    ? `Radio <b>${esc(Diphy.radioName(waiting.name))}</b>: ${esc(waiting.state === 'starting' ? 'starting the pulse detector…' : waiting.error || waiting.state)}`
+    : 'No radio is listening for tags. Press <b>R</b> to open the radios and set <b>Used by → Wildlife</b> on a radio with an antenna for 150 MHz (166 MHz in the Americas).';
+}
+
+// ---------------------------------------------------------------- detail
+let detailTimer = null;
+async function select(key, detID) {
+  selected = key; detailDet = detID || null;
+  clearInterval(detailTimer);
+  await loadDetail();
+  if (!detID) detailTimer = setInterval(loadDetail, 10000);
+  renderLive(); drawScope();
+  const u = new URL(location.href); u.searchParams.set('key', key); history.replaceState(null, '', u);
+}
+function unselect() {
+  selected = null; DETAIL = null; detailDet = null;
+  clearInterval(detailTimer);
+  $('detail').hidden = true;
+  renderLive(); drawScope();
+  const u = new URL(location.href); u.searchParams.delete('key'); history.replaceState(null, '', u);
+}
+async function loadDetail() {
+  if (!selected) return;
+  try {
+    DETAIL = await getJSON(`api/transmitter?key=${encodeURIComponent(selected)}`);
+    if (detailDet) {
+      const d = await getJSON(`api/detections/${detailDet}`);
+      DETAIL.hits = d.hits; DETAIL.shown = d.detection;
+    } else DETAIL.shown = (DETAIL.detections || [])[0];
+  } catch (e) { DETAIL = { error: e.message }; }
+  renderDetail();
+}
+function renderDetail() {
+  const box = $('detail');
+  if (!selected) { box.hidden = true; return; }
+  box.hidden = false;
+  if (DETAIL?.error) { box.innerHTML = `<div class="d-top"><h2>${esc(selected)}</h2><span class="acts"><button id="d-close" aria-label="Close">✕</button></span></div><p class="d-note">${esc(DETAIL.error)}</p>`; return; }
+  const live = detailDet ? null : LIVE.live.find(t => t.key === selected) || DETAIL?.live;
+  const x = DETAIL?.transmitter || {}, tag = DETAIL?.tag;
+  const t = { ...x, ...(live || {}) };
+  t.name ||= x.name || selected; t.kind ||= x.kind || tag?.kind;
+  names.set(selected, t.name);
+  const gaps = t.gaps && t.gaps.length ? t.gaps : (x.gaps ? x.gaps.split(',').map(Number) : null);
+  const d = DETAIL?.shown;
+  const badges = [t.registered || tag ? '<span class="badge2 reg">in the registry</span>' : t.kind === 'coded' ? '<span class="badge2">not in the registry</span>' : '',
+    t.mortality ? '<span class="badge2 alert">mortality</span>' : t.rate_changed ? '<span class="badge2 alert">rate changed</span>' : ''].join('');
+  const desc = [kindWord(t.kind), t.species, t.project && `project ${t.project}`, tag?.notes].filter(Boolean).join(' · ');
+  const cells = t.kind === 'beacon' ? [
+    ['Frequency', `${mhz(t.freq_hz || x.freq_hz || 0)} MHz`], ['Rate now', t.ppm ? `${Math.round(t.ppm)} a minute` : '–'],
+    ['Usual rate', t.usual_ppm ? `${Math.round(t.usual_ppm)} a minute` : tag?.ppm ? `${Math.round(tag.ppm)} a minute` : '–'],
+    ['Mortality rate', tag?.mort_ppm ? `${Math.round(tag.mort_ppm)} a minute` : 'not known'],
+  ] : [
+    ['Motus ID', t.motus_id || tag?.motus_id || '–'], ['Gaps', gapsText(gaps)], ['Burst interval', t.bi || x.bi ? `${(t.bi || x.bi).toFixed(4)} s` : '–'],
+    ['Frequency', `${mhz(t.freq_hz || x.freq_hz || 0)} MHz`], ['Offset', live ? khz(t.dfreq_khz) : '–'],
+  ];
+  cells.push(['Signal', live ? `${t.snr.toFixed(0)} dB, best ${t.max_snr.toFixed(0)}` : x.max_snr ? `best ever ${x.max_snr.toFixed(0)} dB` : '–']);
+  if (d) cells.push(['Detection', `${fmtTime(d.start)}, ${dur(d.start, d.end)}`], [t.kind === 'beacon' ? 'Pulses' : 'Bursts', fmtInt(d.hits)], ['Strongest at', fmtClock(d.peak_at)]);
+  const dets = DETAIL?.detections || [];
+  const act = tag ? `<button type="button" class="qa" id="d-edit">Edit in the registry</button>` : `<button type="button" class="qa" id="d-register">Add to the registry</button>`;
+  box.innerHTML = `<div class="d-top"><h2 title="${esc(t.name)}">${esc(t.name)}</h2>${badges}
+      <span class="acts">${act}<button id="d-close" aria-label="Close" title="Close (Esc)">✕</button></span></div>
+    <div class="d-desc">${esc(desc)}</div>
+    <div class="d-body">
+      <dl class="d-grid">${cells.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd title="${esc(v)}">${esc(v)}</dd></div>`).join('')}</dl>
+      <div class="chart" title="Signal of each burst or pulse through the detection"><canvas id="sig"></canvas></div>
+    </div>
+    <div class="d-note">${live ? `Heard by ${esc((live.radios || []).map(Diphy.radioName).join(', ') || 'the radios')} since ${esc(fmtTime(live.first_seen))}.` : d ? `Not heard now. Last heard ${esc(fmtTime(x.last_seen || d.end))}.` : ''}
+      ${x.detections ? ` ${x.detections} detection${x.detections === 1 ? '' : 's'} since ${esc(fmtTime(x.first_seen))}.` : ''}
+      ${!tag && t.kind === 'coded' ? ' Its gaps and burst interval were measured here. Add it to the registry with what it is on, or import your Motus tag list.' : ''}</div>
+    ${dets.length > 1 ? `<details class="d-dets"><summary>Detections (${dets.length})</summary><ul>${dets.map(q =>
+      `<li data-det="${q.id}" class="${q.id === d?.id ? 'sel' : ''}">${esc(fmtTime(q.start))}, ${dur(q.start, q.end)}, ${q.hits} ${t.kind === 'beacon' ? 'pulses' : 'bursts'}, best ${q.max_snr.toFixed(0)} dB${q.mortality ? ', mortality' : ''}</li>`).join('')}</ul></details>` : ''}`;
+  drawChart();
+}
+function drawChart() {
+  const c = $('sig');
+  if (!c || !DETAIL || DETAIL.error) return;
+  const dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const hs = (DETAIL.hits || []).map(h => ({ t: new Date(h.time).getTime(), snr: h.snr }));
+  g.font = '11px "Red Hat Text", ui-sans-serif, system-ui, sans-serif';
+  g.fillStyle = token('--cv-plot-text');
+  if (hs.length < 1) { g.textAlign = 'center'; g.fillText('No hits stored yet', W / 2, H / 2); return; }
+  const L = 34, R = 8, T = 8, B = 20, pw = W - L - R, ph = H - T - B;
+  const t0 = Math.min(...hs.map(h => h.t)), t1 = Math.max(t0 + 60000, ...hs.map(h => h.t));
+  const top = Math.max(15, Math.ceil((Math.max(...hs.map(h => h.snr)) + 3) / 5) * 5);
+  g.strokeStyle = token('--cv-plot-grid'); g.lineWidth = 1; g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let v = 0; v <= top; v += top > 30 ? 10 : 5) {
+    const y = T + ph - v / top * ph;
+    g.beginPath(); g.moveTo(L, Math.round(y) + .5); g.lineTo(L + pw, Math.round(y) + .5); g.stroke();
+    g.fillText(`${v} dB`, L - 4, y);
+  }
+  g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(fmtClock(t0), L, T + ph + 5);
+  g.textAlign = 'right'; g.fillText(fmtClock(t1), L + pw, T + ph + 5);
+  let best = hs[0];
+  for (const h of hs) {
+    const x = L + (h.t - t0) / (t1 - t0) * pw, y = T + ph - Math.max(0, h.snr) / top * ph;
+    g.fillStyle = token('--cv-avg'); g.beginPath(); g.arc(x, y, hs.length > 400 ? 1.2 : 2, 0, Math.PI * 2); g.fill();
+    if (h.snr > best.snr) best = h;
+  }
+  const bx = L + (best.t - t0) / (t1 - t0) * pw, by = T + ph - best.snr / top * ph;
+  g.strokeStyle = token('--cv-peak'); g.lineWidth = 1.5; g.beginPath(); g.arc(bx, by, 5, 0, Math.PI * 2); g.stroke();
+}
+$('detail').addEventListener('click', e => {
+  if (e.target.closest('#d-close')) return unselect();
+  if (e.target.closest('#d-register')) return openForm(fromTransmitter());
+  if (e.target.closest('#d-edit')) return openForm(DETAIL.tag);
+  const li = e.target.closest('li[data-det]');
+  if (li) select(selected, Number(li.dataset.det));
+});
+new ResizeObserver(() => drawChart()).observe($('detail'));
+
+// ---------------------------------------------------------------- history
+let histTimer = null;
+async function loadHistory() {
+  const q = $('q-hist').value.trim(), hours = $('h-hours').value, kind = $('h-kind').value;
+  $('export').href = `api/hits.csv?hours=${hours}`;
+  let j;
+  try { j = await getJSON(`api/detections?hours=${hours}&kind=${kind}&q=${encodeURIComponent(q)}`); }
+  catch (e) { $('hist-hint').hidden = false; $('hist-hint').textContent = 'Could not load detections: ' + e.message; return; }
+  $('t-hist').textContent = j.detections.length ? `· ${j.detections.length}` : '';
+  $('hist-rows').innerHTML = j.detections.map(d => `<tr class="ac${d.id === detailDet ? ' sel' : ''}" data-key="${esc(d.key)}" data-det="${d.id}" tabindex="0">
+      <td class="nm" title="${esc(d.name)}"><span class="cs">${esc(d.name)}</span>${d.open ? ' <span class="sub">· now</span>' : ''}<br><span class="sub">${esc([d.species || kindWord(d.kind), d.mortality ? 'mortality' : ''].filter(Boolean).join(' · '))}</span></td>
+      <td>${esc(fmtTime(d.start))} <span class="sub">${dur(d.start, d.end)}</span></td>
+      <td class="num">${fmtInt(d.hits)}</td><td class="num">${d.max_snr.toFixed(0)}</td><td>${esc(fmtClock(d.peak_at))}</td></tr>`).join('');
+  $('hist-hint').hidden = j.detections.length > 0;
+  $('hist-hint').textContent = q ? 'No detections match.' : 'No detections in this period yet.';
+}
+
+// ---------------------------------------------------------------- registry
+let REG = [], KNOWN = new Map();
+async function loadRegistry() {
+  try {
+    const [r, k] = await Promise.all([getJSON('api/tags'), getJSON('api/known')]);
+    REG = r.tags; KNOWN = new Map(k.transmitters.map(x => [x.key, x]));
+    for (const x of k.transmitters) names.set(x.key, x.name);
+  } catch (e) { $('reg-hint').hidden = false; $('reg-hint').textContent = 'Could not load the registry: ' + e.message; return; }
+  renderRegistry();
+}
+function renderRegistry() {
+  const q = $('q-reg').value.trim().toLowerCase();
+  const rows = REG.filter(t => !q || `${t.motus_id || ''} ${t.mfg_id} ${t.label} ${t.species} ${t.project}`.toLowerCase().includes(q));
+  $('t-reg').textContent = REG.length ? `· ${REG.length}` : '';
+  $('reg-rows').innerHTML = rows.map(t => {
+    const heard = KNOWN.get(t.key);
+    const name = t.label || (t.motus_id ? `Motus tag ${t.motus_id}` : (t.kind === 'beacon' ? `Collar ${t.id}` : `Tag ${t.id}`));
+    return `<tr class="ac" data-tag="${t.id}" tabindex="0">
+      <td class="nm"><span class="cs">${esc(name)}</span><br><span class="sub">${esc([t.species, t.project].filter(Boolean).join(' · ') || kindWord(t.kind))}</span></td>
+      <td>${mhz(t.freq_hz)}${t.offset_khz != null ? ` <span class="sub">${khz(t.offset_khz)}</span>` : ''}</td>
+      <td>${t.kind === 'coded' ? esc(`${t.gap1.toFixed(1)} / ${t.gap2.toFixed(1)} / ${t.gap3.toFixed(1)}`) : '<span class="sub">beacon</span>'}</td>
+      <td class="num">${t.kind === 'coded' ? `${t.bi.toFixed(2)} s` : t.ppm ? `${Math.round(t.ppm)}/min` : '–'}</td>
+      <td class="num">${heard ? esc(ago(heard.last_seen)) : '<span class="sub">never</span>'}</td></tr>`;
+  }).join('');
+  $('reg-hint').hidden = rows.length > 0;
+  $('reg-hint').textContent = REG.length ? 'Nothing matches the filter.' :
+    'The registry is empty. Import the tag list of your Motus project (CSV), add tags and collars one by one, or add the coded tags heard here from their details.';
+}
+const num = v => v === '' || v == null ? 0 : Number(v);
+function fromTransmitter() {
+  const x = DETAIL?.transmitter || {}, l = LIVE.live.find(t => t.key === selected) || DETAIL?.live || {};
+  const gaps = (l.gaps && l.gaps.length ? l.gaps : (x.gaps || '').split(',').map(Number));
+  if ((l.kind || x.kind) === 'beacon') return { kind: 'beacon', freq_hz: x.freq_hz || l.freq_hz, ppm: l.usual_ppm || x.ppm || 0 };
+  return { kind: 'coded', freq_hz: x.freq_hz || 150.1e6, gap1: gaps[0], gap2: gaps[1], gap3: gaps[2], bi: l.bi || x.bi };
+}
+let editing = null;
+function openForm(t) {
+  editing = t || { kind: 'coded', freq_hz: 150.1e6 };
+  const f = $('reg-form'), v = (k, d = '') => editing[k] ?? d;
+  showTab('reg');
+  f.hidden = false;
+  f.innerHTML = `<h3>${editing.id ? 'Edit' : 'Add'} a ${editing.kind === 'beacon' ? 'collar beacon' : 'coded tag'}</h3>
+    <div class="fgrid">
+      <label>Kind<select name="kind"><option value="coded">Coded tag</option><option value="beacon">Collar beacon</option></select></label>
+      <label>Motus ID<input name="motus_id" type="number" min="0" step="1" value="${esc(v('motus_id') || '')}" /></label>
+      <label>Maker's ID<input name="mfg_id" value="${esc(v('mfg_id'))}" /></label>
+      <label class="two">Label<input name="label" value="${esc(v('label'))}" placeholder="what to call it, e.g. Fox F12" /></label>
+      <label>Frequency, MHz<input name="freq" type="number" step="0.0001" value="${esc((v('freq_hz', 150.1e6) / 1e6).toFixed(4))}" required /></label>
+      <label class="two">Species<input name="species" value="${esc(v('species'))}" /></label>
+      <label>Project<input name="project" value="${esc(v('project'))}" /></label>
+      <label data-for="coded">Gap 1, ms<input name="gap1" type="number" step="0.01" value="${esc(v('gap1'))}" /></label>
+      <label data-for="coded">Gap 2, ms<input name="gap2" type="number" step="0.01" value="${esc(v('gap2'))}" /></label>
+      <label data-for="coded">Gap 3, ms<input name="gap3" type="number" step="0.01" value="${esc(v('gap3'))}" /></label>
+      <label data-for="coded">Burst interval, s<input name="bi" type="number" step="0.0001" value="${esc(v('bi'))}" /></label>
+      <label data-for="coded">Offset, kHz<input name="offset" type="number" step="0.001" value="${editing.offset_khz != null ? esc(editing.offset_khz) : ''}" placeholder="not known" /></label>
+      <label data-for="beacon">Pulses a minute<input name="ppm" type="number" step="0.1" value="${esc(v('ppm') || '')}" /></label>
+      <label data-for="beacon">In mortality mode<input name="mort_ppm" type="number" step="0.1" value="${esc(v('mort_ppm') || '')}" placeholder="not known" /></label>
+      <label class="wide">Notes<input name="notes" value="${esc(v('notes'))}" /></label>
+    </div>
+    <div class="f-acts"><button type="submit" class="primary">Save</button><button type="button" class="qa" id="f-cancel">Cancel</button>
+      ${editing.id ? '<button type="button" class="qa" id="f-delete">Remove from the registry</button>' : ''}<span class="f-msg" id="f-msg"></span></div>`;
+  f.elements.kind.value = editing.kind;
+  const sync = () => { for (const el of f.querySelectorAll('[data-for]')) el.hidden = el.dataset.for !== f.elements.kind.value; };
+  f.elements.kind.onchange = sync; sync();
+  f.elements.label.focus();
+}
+$('reg-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, el = f.elements;
+  const body = { kind: el.kind.value, motus_id: num(el.motus_id.value), mfg_id: el.mfg_id.value, label: el.label.value, species: el.species.value,
+    project: el.project.value, notes: el.notes.value, freq_hz: Math.round(num(el.freq.value) * 1e6) };
+  if (body.kind === 'coded') Object.assign(body, { gap1: num(el.gap1.value), gap2: num(el.gap2.value), gap3: num(el.gap3.value), bi: num(el.bi.value),
+    offset_khz: el.offset.value === '' ? null : num(el.offset.value) });
+  else Object.assign(body, { ppm: num(el.ppm.value), mort_ppm: num(el.mort_ppm.value) });
+  try {
+    await getJSON(editing.id ? `api/tags/${editing.id}` : 'api/tags', { method: editing.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch (err) { $('f-msg').textContent = err.message; return; }
+  f.hidden = true; editing = null;
+  await loadRegistry();
+  if (selected) loadDetail();
+});
+$('reg-form').addEventListener('click', async e => {
+  if (e.target.closest('#f-cancel')) { $('reg-form').hidden = true; editing = null; }
+  if (e.target.closest('#f-delete') && editing?.id) {
+    if (!confirm('Remove this tag from the registry? Its detections stay.')) return;
+    try { await getJSON(`api/tags/${editing.id}`, { method: 'DELETE' }); } catch (err) { $('f-msg').textContent = err.message; return; }
+    $('reg-form').hidden = true; editing = null;
+    await loadRegistry();
+    if (selected) loadDetail();
+  }
+});
+$('reg-add').onclick = () => openForm();
+$('reg-file').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const msg = $('reg-msg');
+  msg.hidden = false; msg.textContent = `Importing ${file.name}…`;
+  try {
+    const j = await getJSON('api/tags/import', { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: await file.text() });
+    msg.textContent = `${j.added} added, ${j.updated} updated${j.skipped.length ? `, ${j.skipped.length} lines skipped: ${j.skipped.slice(0, 3).join('; ')}` : ''}.`;
+  } catch (err) { msg.textContent = 'Import failed: ' + err.message; }
+  loadRegistry();
+});
+$('reg-rows').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-tag]');
+  if (!tr) return;
+  const t = REG.find(x => x.id === Number(tr.dataset.tag));
+  if (KNOWN.has(t.key)) select(t.key);
+  openForm(t);
+});
+
+// ---------------------------------------------------------------- tabs, rows, keys
+function showTab(which) {
+  for (const k of ['live', 'hist', 'reg']) {
+    $(`tab-${k}`).setAttribute('aria-selected', String(k === which));
+    $(`pane-${k}`).hidden = k !== which;
+  }
+  clearInterval(histTimer);
+  if (which === 'hist') { loadHistory(); histTimer = setInterval(loadHistory, 30000); }
+  if (which === 'reg') loadRegistry();
+}
+for (const k of ['live', 'hist', 'reg']) $(`tab-${k}`).onclick = () => showTab(k);
+let qTimer;
+$('q-hist').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(loadHistory, 250); });
+$('h-hours').addEventListener('change', loadHistory);
+$('h-kind').addEventListener('change', loadHistory);
+$('q-live').addEventListener('input', renderLive);
+$('q-reg').addEventListener('input', renderRegistry);
+function rowAction(e) {
+  const tr = e.target.closest('tr[data-key]');
+  if (!tr) return;
+  const key = tr.dataset.key;
+  if (tr.dataset.det) select(key, Number(tr.dataset.det)).then(loadHistory);
+  else if (key === selected && !detailDet) unselect();
+  else select(key);
+}
+for (const id of ['live-rows', 'hist-rows', 'reg-rows']) {
+  if (id !== 'reg-rows') $(id).addEventListener('click', rowAction);
+  $(id).addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.target.click(); } });
+}
+for (const id of ['opt-span', 'opt-noise', 'opt-labels']) $(id).addEventListener('change', () => { if (id === 'opt-span') pollScope(); drawScope(); });
+
+// ---------------------------------------------------------------- radios dropdown
+const radioPill = $('radio-pill'), radioPop = $('radio-pop');
+async function loadRadios() {
+  try { RADIOS = (await getJSON('api/radios')).radios; } catch { return; }
+  Diphy.radioPill(radioPill, RADIOS.map(r => ({ name: r.name, on: r.state === 'decoding', state: r.state })), 'decoding');
+  $('radio-list').innerHTML = RADIOS.length ? RADIOS.map(r => {
+    const bands = (r.bands || []).map(b => `${mhz(b.lo)} to ${mhz(b.hi)}: noise ${b.noise_db.toFixed(0)} dBFS, ${fmtInt(b.pulses)} pulses${b.busy?.length ? `, carrier on ${b.busy.map(mhz).join(', ')}` : ''}`);
+    const facts = [
+      ['State', r.state + (r.restarts ? `, ${r.restarts} restart${r.restarts === 1 ? '' : 's'}` : '')],
+      r.motus ? ['Motus', `${mhz(r.motus)} MHz`] : null,
+      r.beacons?.length ? ['Beacons', r.beacons.map(b => `${mhz(b.lo)} to ${mhz(b.hi)}`).join(', ')] : null,
+      ...bands.map((b, i) => [i ? '' : 'Bands', b]),
+      r.snr ? ['Threshold', `${r.snr} dB`] : null,
+      r.sample_rate ? ['Sample rate', `${(r.sample_rate / 1e6).toLocaleString()} MS/s`] : null,
+      ['Location', r.location || 'not set'],
+    ].filter(Boolean);
+    return `<div class="dev" style="margin-bottom:6px"><div class="dev-top"><span class="sdot ${esc(r.state)}"></span><b title="${esc(r.name)}">${esc(Diphy.radioName(r.name))}</b>
+        ${r.kind ? `<span class="tag">${esc(r.kind)}</span>` : ''}</div>
+      <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      ${r.error ? `<div class="derr">${esc(r.error)}</div>` : ''}
+      ${r.command ? `<details><summary>Command</summary><code>${esc(r.command)}</code></details>` : ''}</div>`;
+  }).join('') : '<span class="hint" style="padding:0">No radio assigned to Wildlife.</span>';
+  renderEmpty();
+}
+function toggleRadios(open) {
+  open ??= radioPop.hidden;
+  radioPop.hidden = !open;
+  radioPill.setAttribute('aria-expanded', String(open));
+  if (open) loadRadios();
+}
+radioPill.addEventListener('click', e => { e.stopPropagation(); toggleRadios(); });
+document.addEventListener('click', e => { if (!radioPop.hidden && !radioPop.contains(e.target)) toggleRadios(false); });
+
+document.addEventListener('keydown', e => {
+  if (e.target.closest('.howto')) return; // the guide handles its own keys
+  if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === 'Escape') { if (!radioPop.hidden) toggleRadios(false); else if (!$('reg-form').hidden) $('reg-form').hidden = true; else if (selected) unselect(); }
+  else if (e.key === ' ' && !e.target.closest('button, a, tr')) { e.preventDefault(); paused = !paused; $('paused').hidden = !paused; if (!paused) pollScope(); }
+  else if (e.key === 'n' || e.key === 'N') { $('opt-noise').checked = !$('opt-noise').checked; drawScope(); }
+  else if (e.key === 'l' || e.key === 'L') { $('opt-labels').checked = !$('opt-labels').checked; drawScope(); }
+  else if (e.key === '/') { e.preventDefault(); showTab('live'); $('q-live').focus(); }
+});
+
+// Poll while the page is visible.
+let pollTimer = null, scopeTimer = null, radioTimer = null;
+function startPolling() {
+  if (pollTimer) return;
+  poll(); pollScope(); loadRadios();
+  pollTimer = setInterval(poll, 2000);
+  scopeTimer = setInterval(pollScope, 1000);
+  radioTimer = setInterval(loadRadios, 5000);
+}
+function stopPolling() { clearInterval(pollTimer); clearInterval(scopeTimer); clearInterval(radioTimer); pollTimer = scopeTimer = radioTimer = null; }
+document.addEventListener('visibilitychange', () => document.hidden ? stopPolling() : startPolling());
+startPolling();
+loadRegistry();
+const linked = new URL(location.href).searchParams.get('key'); // from the Logbook
+if (linked) select(linked.replace(/^wildlife\//, ''));
+</script>
+</body>
+</html>

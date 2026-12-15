@@ -1,0 +1,7 @@
+# Owners are asked to review pull requests that touch their paths. With branch protection's
+# "Require review from Code Owners", their approval is required to merge.
+*                      @bogdanoniga
+
+# Security exceptions and the CI that enforces them
+/.security/            @bogdanoniga
+/.github/              @bogdanoniga

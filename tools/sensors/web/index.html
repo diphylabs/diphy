@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sensors · Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<script src="/ui/howto.js"></script>
+<style>
+  /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 var(--font); }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--line);
+    background: var(--panel); flex-wrap: wrap; row-gap: 8px; }
+  .hgroup { display: flex; align-items: center; gap: 6px; }
+  .spacer { flex: 1; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+  input, select { border-color: var(--field-line); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--line-hi); }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+  #radio-pop a { color: var(--primary); }
+  #radio-pill[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
+  .stat { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stat b { color: var(--strong); font-weight: 600; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  #board { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .bar input[type=search] { flex: 1 1 160px; min-width: 0; max-width: 360px; }
+  #cats { max-width: 100%; overflow-x: auto; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 4px 9px; white-space: nowrap; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--strong); }
+  .seg .n { font-variant-numeric: tabular-nums; color: var(--muted); margin-left: 3px; }
+  .seg button[aria-pressed="true"] .n { color: var(--text-soft); }
+  #scroll { flex: 1; overflow-y: auto; padding: 4px 16px 18px; }
+
+  h2.group { font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--heading);
+    margin: 14px 0 8px; display: flex; align-items: center; gap: 8px; }
+  h2.group .n { color: var(--muted); letter-spacing: 0; font-weight: 500; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px; }
+  .card { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 9px 11px 8px; border-radius: 8px;
+    background: var(--card); border: 1px solid var(--line); color: var(--text); min-width: 0; }
+  .card:hover { border-color: var(--line-hi); }
+  .card[aria-pressed="true"] { border-color: var(--primary); background: var(--sel-bg); }
+  .card.stray { opacity: .62; border-style: dashed; }
+  .c-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .c-name { color: var(--strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c-ch { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .c-top .sdot { margin-left: auto; }
+  .c-main { font-family: var(--font-display); font-size: 22px; font-weight: 600; color: var(--strong); font-variant-numeric: tabular-nums;
+    line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c-main small { font-size: 13px; font-weight: 600; color: var(--text-soft); margin-left: 2px; }
+  .c-sub { color: var(--text-soft); font-size: 12px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 17px; }
+  .c-meta { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; display: flex; gap: 6px; flex-wrap: wrap; }
+  .batt { display: inline-flex; align-items: center; gap: 3px; color: var(--err-soft); font-size: 11px; font-weight: 600; }
+  .batt svg { width: 13px; height: 13px; }
+  .hint { color: var(--muted); padding: 14px 0; max-width: 70ch; }
+  .hint a, .empty a { color: var(--primary); }
+  .empty { margin: 18px 0; padding: 12px 14px; max-width: 620px; border: 1px solid var(--line-hi); border-radius: 10px; background: var(--panel); }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12px; }
+  th { position: sticky; top: 0; background: var(--th); color: var(--muted); font-weight: 600; font-size: 11px; text-align: left;
+    padding: 5px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; z-index: 1; }
+  th.num, td.num { text-align: right; }
+  td { padding: 5px 6px; border-bottom: 1px solid var(--row-line); white-space: nowrap; }
+  td.vals { white-space: normal; color: var(--text-soft); }
+  tr.row { cursor: pointer; }
+  tr.row:hover td { background: var(--row-hover); }
+  tr.row.sel td { background: var(--sel-bg); }
+  td .cs { color: var(--strong); font-weight: 600; }
+  td .sub { color: var(--muted); font-size: 11.5px; }
+
+  aside { width: 440px; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  aside[hidden] { display: none; }
+  #detail { flex: 1; overflow-y: auto; padding: 12px 14px 18px; }
+  .d-top { display: flex; align-items: baseline; gap: 8px; }
+  .d-top h2 { margin: 0; font-size: 17px; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d-top button { margin-left: auto; padding: 1px 8px; }
+  .d-desc { color: var(--text-soft); margin: 2px 0 10px; }
+  .d-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 10px; margin: 0; }
+  .d-grid div { min-width: 0; }
+  .d-grid dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+  .d-grid dd { margin: 0; color: var(--strong); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d-sec { display: flex; align-items: center; gap: 8px; margin: 16px 0 6px; }
+  .d-sec h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--heading); }
+  .d-sec .seg { margin-left: auto; }
+  .d-note { color: var(--muted); font-size: 11.5px; margin-top: 8px; }
+  .chart { margin: 4px 0 10px; }
+  .chart-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
+  .chart-head b { color: var(--strong); font-weight: 600; }
+  .chart-head .rng { margin-left: auto; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .chart svg { display: block; width: 100%; height: 96px; overflow: visible; touch-action: pan-y; }
+  .chart .ln { fill: none; stroke: var(--accent2); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .chart .pt { stroke: var(--accent2); stroke-width: 8; stroke-linecap: round; }
+  .chart .grid { stroke: var(--cv-plot-grid); stroke-width: 1; }
+  .chart .ax { fill: var(--cv-axis-text); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .chart .xh { stroke: var(--cv-hover); stroke-width: 1; }
+  #tip { position: fixed; z-index: 50; pointer-events: none; background: var(--tooltip-bg); border: 1px solid var(--line-hi);
+    border-radius: 6px; padding: 4px 8px; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--text); box-shadow: 0 8px 24px var(--shadow); }
+  #tip b { color: var(--strong); }
+  #tip[hidden] { display: none; }
+  .changes { list-style: none; margin: 0; padding: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .changes li { display: flex; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--row-line); }
+  .changes time { color: var(--muted); white-space: nowrap; }
+  .vals-t td:first-child { color: var(--muted); }
+  .vals-t td { padding: 3px 6px 3px 0; border-bottom: 1px solid var(--row-line); }
+  .vals-t td:last-child { color: var(--strong); text-align: right; }
+
+  @media (max-width: 900px) {
+    main { flex-direction: column; overflow-y: auto; }
+    #board { flex: none; }
+    #scroll { overflow: visible; }
+    aside { width: auto; border-left: 0; border-top: 1px solid var(--line); flex: none; }
+    #detail { overflow: visible; }
+    body { overflow: auto; }
+  }
+  @media (max-width: 640px) { .d-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 460px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Sensors</h1>
+  <div class="hgroup">
+    <span class="stat"><b id="s-sensors">0</b> sensors</span>
+    <span class="stat"><b id="s-rate">0</b> msg/min</span>
+    <span class="stat"><b id="s-new">0</b> new today</span>
+    <span class="stat"><b id="s-known">0</b> known</span>
+  </div>
+  <span class="spacer"></span>
+  <div class="hgroup">
+    <div class="hgroup" role="status">
+      <span class="pill" id="live-pill" title="Updates every 3 seconds"><i></i><span>connecting…</span></span>
+      <div class="pop-wrap">
+        <button class="pill" id="radio-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="radio-pop" title="Radios"><i></i><span>radios</span> ▾</button>
+        <div id="radio-pop" class="pop" role="dialog" aria-label="Radios" hidden>
+          <section>
+            <h2>Radios on the ISM bands</h2>
+            <div id="radio-list"><span class="hint">Loading…</span></div>
+            <p class="hint">Radios are assigned in <a href="/">Diphy Labs</a> (Radios menu, R): set <b>Used by → Sensors</b>.
+              Frequencies, sample rate, gain and driver settings are there too, under <b>Settings for Sensors</b>.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+    <span id="howto-mount"></span>
+    <div id="view-mount" hidden>
+      <section id="view-sensors">
+        <h2>Sensors</h2>
+        <label class="prow"><span>Heard once <small>devices decoded a single time, which may be a stray decode</small></span><input type="checkbox" id="opt-stray" /></label>
+      </section>
+    </div>
+  </div>
+</header>
+<script>
+// View: the stray-decode switch, then the theme and signal palette every Labs page shares.
+Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.getElementById('view-sensors')],
+  note: 'Colours signal levels in the Observatory, the Receiver and the Logbook.' });
+Howto.button('sensors', document.getElementById('howto-mount'));
+</script>
+<main>
+  <section id="board" aria-label="Sensors">
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Show">
+        <button type="button" id="tab-live" aria-pressed="true" title="Heard in the last 30 minutes">Live</button>
+        <button type="button" id="tab-known" aria-pressed="false" title="Every sensor kept, with when it was last heard">Known</button>
+      </div>
+      <input type="search" id="q" placeholder="Filter: model, id, channel" aria-label="Filter sensors" />
+      <div class="seg" role="group" aria-label="Kind" id="cats"></div>
+      <select id="k-hours" aria-label="Last heard within" hidden>
+        <option value="24">24 h</option><option value="168" selected>7 days</option><option value="720">30 days</option><option value="0">All time</option>
+      </select>
+    </div>
+    <div id="scroll"><div id="list"></div></div>
+  </section>
+  <aside id="side" hidden><div id="detail"></div></aside>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+async function getJSON(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.json();
+}
+const fmtTime = t => {
+  const d = new Date(t), today = new Date().toDateString() === d.toDateString();
+  return (today ? '' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ') + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+const ago = t => {
+  const s = Math.max(0, Math.round((Date.now() - new Date(t)) / 1000));
+  return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : fmtTime(t);
+};
+const every = s => !s ? '' : s < 90 ? `every ${Math.round(s)} s` : `every ${Math.round(s / 60)} min`;
+const fmtMHz = hz => hz ? `${(hz / 1e6).toFixed(3)} MHz` : '–';
+
+// ---------------------------------------------------------------- what the values are
+// rtl_433's SI names end in their unit: temperature_C, pressure_kPa, wind_avg_m_s …
+const UNITS = [['_C', '°C'], ['_F', '°F'], ['_kPa', 'kPa'], ['_hPa', 'hPa'], ['_PSI', 'psi'], ['_mm_h', 'mm/h'], ['_mm', 'mm'],
+  ['_m_s', 'm/s'], ['_km_h', 'km/h'], ['_deg', '°'], ['_kWh', 'kWh'], ['_W', 'W'], ['_V', 'V'], ['_A', 'A'], ['_lux', 'lx'],
+  ['_m3', 'm³'], ['_dB', 'dB'], ['_ppm', 'ppm']];
+function unitOf(k) {
+  if (k === 'humidity' || k === 'moisture' || k.endsWith('_pct')) return '%';
+  return (UNITS.find(([s]) => k.endsWith(s)) || [])[1] || '';
+}
+const NAMES = { uv: 'UV', wind_avg_m_s: 'Wind', wind_max_m_s: 'Gust', wind_dir_deg: 'Wind direction', rain_mm: 'Rain',
+  rain_rate_mm_h: 'Rain rate', battery_ok: 'Battery', contact_open: 'Contact', light_lux: 'Light', current_A: 'Current', power_W: 'Power' };
+function label(k) {
+  if (NAMES[k]) return NAMES[k];
+  const u = UNITS.find(([s]) => k.endsWith(s) && k.length > s.length);
+  const s = (u ? k.slice(0, -u[0].length) : k).replace(/_/g, ' ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+const num = v => Math.abs(v - Math.trunc(v)) > 1e-9 ? v.toFixed(1) : String(v);
+const batteryLow = v => typeof v.battery_ok === 'number' ? v.battery_ok < 0.2 : v.battery_ok === false;
+// Yes-or-no states that rtl_433 writes as 0 or 1.
+const FLAGS = new Set(['tamper', 'alarm', 'motion', 'learn', 'heartbeat', 'event_tamper']);
+const fmtVal = (k, v) => k === 'battery_ok' ? (batteryLow({ battery_ok: v }) ? 'low' : 'ok')
+  : k === 'contact_open' ? (v ? 'open' : 'closed')
+  : FLAGS.has(k) && (v === 0 || v === 1) ? (v ? 'yes' : 'no')
+  : typeof v === 'number' ? `${num(v)}${unitOf(k) ? (unitOf(k) === '°' || unitOf(k) === '%' ? '' : ' ') + unitOf(k) : ''}`
+  : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v);
+// Values that are measurements over time (charted); the rest are states or labels.
+const STATEISH = new Set(['button', 'cmd', 'command', 'event', 'alarm', 'tamper', 'contact_open', 'motion', 'state', 'code', 'channel']);
+const HIDE = new Set(['type', 'subtype']);
+const charted = (k, v) => typeof v === 'number' && k !== 'battery_ok' && !STATEISH.has(k);
+// The value a card leads with, by kind of device.
+const MAIN = { weather: ['temperature_C', 'humidity', 'wind_avg_m_s', 'rain_mm', 'pressure_hPa', 'light_lux'],
+  tyre: ['pressure_kPa', 'pressure_PSI', 'temperature_C'], energy: ['power_W', 'energy_kWh', 'current_A', 'voltage_V', 'volume_m3'],
+  security: ['contact_open', 'alarm', 'motion', 'button', 'cmd', 'event', 'state', 'code'] };
+function mainKey(s) {
+  const v = s.values || {};
+  return (MAIN[s.category] || []).find(k => k in v) || Object.keys(v).find(k => charted(k, v[k])) || Object.keys(v).find(k => !HIDE.has(k) && k !== 'battery_ok');
+}
+function mainHTML(k, v) {
+  if (k == null) return '–';
+  if (k === 'contact_open') return v ? 'Open' : 'Closed';
+  if (typeof v !== 'number') return `${esc(label(k))} <small>${esc(fmtVal(k, v))}</small>`;
+  const u = unitOf(k);
+  return `${esc(num(v))}<small>${esc(u)}</small>`;
+}
+const CATS = [['weather', 'Weather'], ['tyre', 'Tyres'], ['energy', 'Meters'], ['security', 'Remotes & alarms'], ['other', 'Other']];
+const CAT_DESC = { weather: 'Weather sensor', tyre: 'Tyre pressure sensor (TPMS)', energy: 'Energy or utility meter',
+  security: 'Remote, door, motion or alarm sensor', other: 'Device' };
+const BATT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M6 10v4"/></svg>';
+
+// ---------------------------------------------------------------- state
+let LIVE = { sensors: [], radios: [], stats: {} };
+let KNOWN = null;           // /api/sensors rows, on the Known tab
+let tab = 'live', cat = '', selected = null;
+let tabPicked = false;      // until someone picks a tab, Known shows while nothing is live
+let failures = 0, RADIOS = [];
+try { $('opt-stray').checked = localStorage.getItem('sensors.stray') === '1'; } catch {}
+
+const matches = (s, q) => !q || [s.model, s.id, s.channel, s.key, s.name].some(x => x && String(x).toUpperCase().includes(q));
+const fresh = s => Date.now() - new Date(s.last_seen) < Math.max(5 * 60e3, 3 * (s.interval || 0) * 1000);
+
+async function poll() {
+  try { LIVE = await getJSON('api/live'); failures = 0; }
+  catch { if (++failures === 3) { $('live-pill').className = 'pill bad'; $('live-pill').children[1].textContent = 'not reachable'; $('live-pill').hidden = false; } return; }
+  const st = LIVE.stats || {};
+  $('live-pill').className = 'pill ' + (LIVE.radios.length ? 'ok' : 'warn');
+  $('live-pill').children[1].textContent = LIVE.radios.length ? 'live' : 'no radio';
+  $('live-pill').hidden = !LIVE.radios.length; // the radios pill beside it says "no radio"
+  $('s-sensors').textContent = st.sensors ?? 0;
+  $('s-rate').textContent = Math.round(st.msg_rate ?? 0);
+  $('s-new').textContent = st.new_today ?? 0;
+  $('s-known').textContent = (st.known ?? 0).toLocaleString();
+  const want = !tabPicked && (LIVE.sensors.some(s => s.counted || $('opt-stray').checked) ? 'live' : 'known');
+  if (want && want !== tab) showTab(want);
+  else if (tab === 'live') render();
+  if (selected && !DETAIL_BUSY) renderDetail(); // the live values and "ago"
+}
+
+function pool() {
+  return tab === 'live' ? LIVE.sensors.filter(s => s.counted || $('opt-stray').checked) : (KNOWN || []);
+}
+function renderCats(list) {
+  const n = {}; for (const s of list) n[s.category] = (n[s.category] || 0) + 1;
+  $('cats').innerHTML = [['', 'All', list.length], ...CATS.map(([c, l]) => [c, l, n[c] || 0])]
+    .filter(([c, , k]) => !c || k || c === cat)
+    .map(([c, l, k]) => `<button type="button" data-cat="${c}" aria-pressed="${c === cat}">${esc(l)}<span class="n">${k}</span></button>`).join('');
+}
+
+function render() {
+  const q = $('q').value.trim().toUpperCase();
+  const all = pool();
+  renderCats(all);
+  const list = all.filter(s => (!cat || s.category === cat) && matches(s, q));
+  if (tab === 'live') renderCards(all, list); else renderTable(list);
+}
+
+function renderCards(all, list) {
+  const box = $('list');
+  if (!list.length) { box.innerHTML = emptyHTML(all.length > 0); return; }
+  box.innerHTML = CATS.filter(([c]) => list.some(s => s.category === c)).map(([c, l]) => {
+    const g = list.filter(s => s.category === c);
+    return `<h2 class="group">${esc(l)} <span class="n">${g.length}</span></h2><div class="cards">${g.map(card).join('')}</div>`;
+  }).join('');
+}
+function card(s) {
+  const v = s.values || {}, mk = mainKey(s);
+  const rest = Object.keys(v).filter(k => k !== mk && !HIDE.has(k) && k !== 'battery_ok').slice(0, 3)
+    .map(k => typeof v[k] === 'number' && unitOf(k) ? fmtVal(k, v[k]) : `${label(k).toLowerCase()} ${fmtVal(k, v[k])}`);
+  const meta = [ago(s.last_seen), every(s.interval), s.snr != null ? `SNR ${Math.round(s.snr)} dB` : ''].filter(Boolean);
+  return `<button type="button" class="card${s.counted ? '' : ' stray'}" data-key="${esc(s.key)}" aria-pressed="${s.key === selected}"
+      title="${esc(s.key)}${s.counted ? '' : ' · heard once so far'}">
+    <span class="c-top"><span class="c-name">${esc(s.name)}</span>${s.channel ? `<span class="c-ch">ch ${esc(s.channel)}</span>` : ''}
+      <span class="sdot ${fresh(s) ? 'decoding' : ''}" aria-hidden="true"></span></span>
+    <span class="c-main">${mainHTML(mk, v[mk])}</span>
+    <span class="c-sub">${esc(rest.join(' · '))}</span>
+    <span class="c-meta">${s.battery_low ? `<span class="batt">${BATT}Battery low</span>` : ''}<span>${esc(meta.join(' · '))}</span></span>
+  </button>`;
+}
+function emptyHTML(filtered) {
+  if (filtered) return '<p class="hint">No sensors match the filter.</p>';
+  if (LIVE.radios.length) return '<p class="hint">Listening… no sensor heard in the last 30 minutes. Weather stations send every 30 s to a few minutes; tyre sensors only while the car moves.</p>';
+  const w = RADIOS.find(r => r.state === 'waiting' || r.state === 'backoff' || r.state === 'starting');
+  return `<div class="empty">${w ? `Radio <b>${esc(w.name)}</b>: ${esc(w.state === 'starting' ? 'starting rtl_433…' : w.error || w.state)}`
+    : 'No radio is listening for sensors. Press <b>R</b> to open the radios and set <b>Used by → Sensors</b> on a radio with an antenna for 433 MHz (or 868/915 MHz). Any radio works: RTL-SDR, HackRF, or others through SoapySDR.'}</div>`;
+}
+
+function renderTable(list) {
+  if (KNOWN == null) { $('list').innerHTML = '<p class="hint">Loading…</p>'; return; }
+  if (!list.length) {
+    // Nothing kept and no radio: say how to get one, as the Live tab does.
+    $('list').innerHTML = KNOWN.length ? '<p class="hint">No sensors match the filter.</p>'
+      : LIVE && !LIVE.radios.length ? emptyHTML(false) : '<p class="hint">No sensors kept in this period yet.</p>';
+    return;
+  }
+  $('list').innerHTML = `<table><thead><tr><th>Sensor</th><th>Kind</th><th>Last values</th><th>Last heard</th><th class="num">Heard</th></tr></thead><tbody>${list.map(s => {
+    const v = s.values || {};
+    const vals = Object.keys(v).filter(k => !HIDE.has(k)).slice(0, 4).map(k => typeof v[k] === 'number' && unitOf(k) ? fmtVal(k, v[k]) : `${label(k).toLowerCase()} ${fmtVal(k, v[k])}`);
+    return `<tr class="row${s.key === selected ? ' sel' : ''}" data-key="${esc(s.key)}" tabindex="0">
+      <td><span class="cs">${esc(s.name)}</span>${s.channel ? ` <span class="sub">ch ${esc(s.channel)}</span>` : ''}</td>
+      <td>${esc((CATS.find(c => c[0] === s.category) || [, ''])[1])}</td>
+      <td class="vals">${esc(vals.join(' · '))}</td><td>${esc(fmtTime(s.last_seen))}</td><td class="num">${(s.messages || 0).toLocaleString()}</td></tr>`;
+  }).join('')}</tbody></table>`;
+}
+async function loadKnown() {
+  try { KNOWN = (await getJSON(`api/sensors?hours=${$('k-hours').value}`)).sensors; } catch (e) { KNOWN = []; }
+  if (tab === 'known') render();
+}
+
+// ---------------------------------------------------------------- detail
+let DETAIL = null, DETAIL_BUSY = false, hours = 24, detailTimer = null;
+async function select(key) {
+  selected = key;
+  const u = new URL(location.href); u.searchParams.set('key', key); history.replaceState(null, '', u);
+  $('side').hidden = false;
+  render();
+  await loadDetail();
+  clearInterval(detailTimer);
+  detailTimer = setInterval(loadDetail, 30000);
+}
+function unselect() {
+  selected = null; DETAIL = null; clearInterval(detailTimer);
+  const u = new URL(location.href); u.searchParams.delete('key'); history.replaceState(null, '', u);
+  $('side').hidden = true;
+  render();
+}
+async function loadDetail() {
+  if (!selected) return;
+  DETAIL_BUSY = true;
+  try { DETAIL = await getJSON(`api/sensor?key=${encodeURIComponent(selected)}&hours=${hours}`); }
+  catch (e) { DETAIL = { error: e.message }; }
+  DETAIL_BUSY = false;
+  renderDetail();
+}
+
+function renderDetail() {
+  const box = $('detail');
+  if (!selected) return;
+  if (!DETAIL) { box.innerHTML = '<p class="hint">Loading…</p>'; return; }
+  if (DETAIL.error) { box.innerHTML = `<div class="d-top"><h2>${esc(selected)}</h2><button id="d-close" aria-label="Close" title="Close (Esc)">✕</button></div><p class="d-note">${esc(DETAIL.error)}</p>`; return; }
+  const live = LIVE.sensors.find(s => s.key === selected) || DETAIL.live;
+  const stored = DETAIL.sensor || {};
+  const s = { ...stored, ...(live || {}) };
+  s.values = live?.values || stored.values || {};
+  const v = s.values;
+  const cells = [
+    ['Model', s.model || '–'], ['Id', s.id || '–'], ['Channel', s.channel || '–'],
+    ['Frequency', fmtMHz(s.freq_hz)], ['Sends', every(s.interval) || '–'], ['SNR', s.snr != null ? `${num(s.snr)} dB` : '–'],
+    ['Last heard', s.last_seen ? ago(s.last_seen) : '–'], ['First heard', stored.first_seen ? fmtTime(stored.first_seen) : '–'],
+    ['Heard', `${(stored.messages || s.messages || 0).toLocaleString()} times`],
+  ];
+  const vals = Object.keys(v).filter(k => !HIDE.has(k)).sort();
+  const series = seriesOf(DETAIL.readings || []);
+  const changes = changesOf(DETAIL.readings || []);
+  box.innerHTML = `<div class="d-top"><h2 title="${esc(s.key)}">${esc(s.name || selected)}</h2>
+      <button id="d-close" aria-label="Close" title="Close (Esc)">✕</button></div>
+    <div class="d-desc">${esc(CAT_DESC[s.category] || 'Device')}${v.type ? ` · ${esc(v.type)}` : ''}${batteryLow(v) ? ` · <span class="batt">${BATT}Battery low</span>` : ''}</div>
+    <dl class="d-grid">${cells.map(([k, x]) => `<div><dt>${esc(k)}</dt><dd title="${esc(x)}">${esc(x)}</dd></div>`).join('')}</dl>
+    <div class="d-sec"><h3>Now</h3></div>
+    ${vals.length ? `<table class="vals-t"><tbody>${vals.map(k => `<tr><td>${esc(label(k))}</td><td>${esc(fmtVal(k, v[k]))}</td></tr>`).join('')}</tbody></table>` : '<p class="d-note">No values.</p>'}
+    <div class="d-sec"><h3>Over time</h3>
+      <div class="seg" role="group" aria-label="Period">${[[6, '6 h'], [24, '24 h'], [168, '7 d'], [720, '30 d']].map(([h, l]) =>
+        `<button type="button" data-hours="${h}" aria-pressed="${h === hours}">${l}</button>`).join('')}</div></div>
+    ${series.length ? series.map(([k], i) => `<div class="chart" data-i="${i}"></div>`).join('') : `<p class="d-note">${(DETAIL.readings || []).length ? 'Nothing to chart: this device reports states, not measurements.' : 'No readings kept in this period yet.'}</p>`}
+    ${changes.length ? `<div class="d-sec"><h3>Changes</h3></div><ul class="changes">${changes.slice(0, 30).map(c =>
+      `<li><time>${esc(fmtTime(c.t))}</time><span>${esc(c.what)}</span></li>`).join('')}</ul>` : ''}
+    <p class="d-note">${(DETAIL.total || 0).toLocaleString()} reading${DETAIL.total === 1 ? '' : 's'} kept in this period${DETAIL.total > (DETAIL.readings || []).length ? `, ${(DETAIL.readings || []).length.toLocaleString()} shown` : ''}.
+      ${live?.radios?.length ? `Heard by ${esc(live.radios.join(', '))}.` : stored.radios ? `Heard by ${esc(stored.radios.replace(/,/g, ', '))}.` : ''}
+      Its entry in the <a href="/logbook/?q=${encodeURIComponent(s.name || '')}" style="color:var(--primary)">Logbook</a>.</p>`;
+  box.querySelectorAll('.chart').forEach(el => drawChart(el, series[+el.dataset.i]));
+}
+
+// Each measured value as its own series of [time, value], newest last.
+function seriesOf(readings) {
+  const m = new Map();
+  for (const r of readings) {
+    const t = +new Date(r.time);
+    for (const [k, x] of Object.entries(r.values || {})) {
+      if (!charted(k, x)) continue;
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push([t, x]);
+    }
+  }
+  const order = k => { const i = ['temperature_C', 'humidity', 'pressure_kPa', 'pressure_hPa', 'power_W', 'energy_kWh'].indexOf(k); return i < 0 ? 99 : i; };
+  return [...m.entries()].filter(([, p]) => p.length).sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0]));
+}
+// When a state (button, door, alarm, a text value) changed.
+function changesOf(readings) {
+  const out = []; let prev = null;
+  for (const r of readings) {
+    const v = r.values || {};
+    const st = Object.keys(v).filter(k => !HIDE.has(k) && (typeof v[k] !== 'number' || STATEISH.has(k))).sort()
+      .map(k => k === 'contact_open' ? fmtVal(k, v[k]) : `${label(k).toLowerCase()} ${fmtVal(k, v[k])}`).join(' · ');
+    if (st && st !== prev) out.push({ t: r.time, what: st });
+    prev = st;
+  }
+  return out.reverse();
+}
+
+// One measured value: a line in Trace Cyan (the data colour), min and max on the
+// left, the period's ends below, a crosshair and tooltip on hover. A silence
+// longer than 4× the usual gap breaks the line.
+const W = 400, H = 96, PL = 40, PR = 6, PT = 6, PB = 18;
+function drawChart(el, [k, pts]) {
+  const u = unitOf(k);
+  const t1 = Date.now(), t0 = t1 - hours * 3600e3;
+  let lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1]));
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * .08; lo -= pad; hi += pad;
+  const x = t => PL + (t - t0) / (t1 - t0) * (W - PL - PR), y = val => PT + (1 - (val - lo) / (hi - lo)) * (H - PT - PB);
+  const gaps = pts.slice(1).map((p, i) => p[0] - pts[i][0]).sort((a, b) => a - b);
+  const breakAfter = Math.max(4 * (gaps[gaps.length >> 1] || 0), 10 * 60e3);
+  let d = '', dots = '';
+  const joined = i => i > 0 && i < pts.length && pts[i][0] - pts[i - 1][0] <= breakAfter; // pts[i] continues from pts[i-1]
+  pts.forEach((p, i) => {
+    d += `${joined(i) ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`;
+    if (!joined(i) && !joined(i + 1)) dots += `<path class="pt" d="M${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}h0.01" vector-effect="non-scaling-stroke"/>`; // a reading on its own
+  });
+  const last = pts[pts.length - 1];
+  const fmtAx = val => num(Math.round(val * 10) / 10);
+  const tick = t => new Date(t).toLocaleString([], hours > 24 ? { month: 'short', day: 'numeric' } : { hour: '2-digit', minute: '2-digit' });
+  el.innerHTML = `<div class="chart-head"><b>${esc(label(k))}</b><span>${esc(fmtVal(k, last[1]))}</span>
+      <span class="rng">${esc(fmtVal(k, Math.min(...pts.map(p => p[1]))))} – ${esc(fmtVal(k, Math.max(...pts.map(p => p[1]))))}</span></div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label(k))} over the last ${hours} hours, from ${esc(fmtVal(k, Math.min(...pts.map(p => p[1]))))} to ${esc(fmtVal(k, Math.max(...pts.map(p => p[1]))))}">
+      <line class="grid" x1="${PL}" x2="${W - PR}" y1="${PT}" y2="${PT}"/><line class="grid" x1="${PL}" x2="${W - PR}" y1="${H - PB}" y2="${H - PB}"/>
+      <text class="ax" x="${PL - 6}" y="${PT + 4}" text-anchor="end">${esc(fmtAx(hi - pad))}</text>
+      <text class="ax" x="${PL - 6}" y="${H - PB}" text-anchor="end">${esc(fmtAx(lo + pad))}</text>
+      <text class="ax" x="${PL}" y="${H - 4}">${esc(tick(t0))}</text><text class="ax" x="${W - PR}" y="${H - 4}" text-anchor="end">now</text>
+      <path class="ln" d="${d}" vector-effect="non-scaling-stroke"/>${dots}
+      <line class="xh" y1="${PT}" y2="${H - PB}" visibility="hidden" vector-effect="non-scaling-stroke"/>
+      <rect x="${PL}" y="0" width="${W - PL - PR}" height="${H}" fill="transparent"/>
+    </svg>`;
+  const svg = el.querySelector('svg'), xh = el.querySelector('.xh'), tip = $('tip');
+  const move = e => {
+    const r = svg.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * W;
+    const t = t0 + (sx - PL) / (W - PL - PR) * (t1 - t0);
+    let best = pts[0]; for (const p of pts) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+    const px = x(best[0]);
+    xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
+    tip.hidden = false;
+    tip.innerHTML = `<b>${esc(fmtVal(k, best[1]))}</b> · ${esc(new Date(best[0]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}`;
+    const left = r.left + px / W * r.width;
+    tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, left - tip.offsetWidth / 2)) + 'px';
+    tip.style.top = (r.top - tip.offsetHeight - 6) + 'px';
+  };
+  svg.addEventListener('pointermove', move);
+  svg.addEventListener('pointerleave', () => { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; });
+}
+
+$('detail').addEventListener('click', e => {
+  if (e.target.closest('#d-close')) return unselect();
+  const b = e.target.closest('button[data-hours]');
+  if (b) { hours = +b.dataset.hours; loadDetail(); }
+});
+
+// ---------------------------------------------------------------- controls
+function showTab(t) {
+  tab = t;
+  $('tab-live').setAttribute('aria-pressed', String(t === 'live'));
+  $('tab-known').setAttribute('aria-pressed', String(t === 'known'));
+  $('k-hours').hidden = t !== 'known';
+  if (t === 'known') loadKnown();
+  render();
+}
+$('tab-live').onclick = () => { tabPicked = true; showTab('live'); };
+$('tab-known').onclick = () => { tabPicked = true; showTab('known'); };
+$('k-hours').onchange = loadKnown;
+$('q').addEventListener('input', render);
+$('opt-stray').onchange = () => { try { localStorage.setItem('sensors.stray', $('opt-stray').checked ? '1' : '0'); } catch {} render(); };
+$('cats').addEventListener('click', e => { const b = e.target.closest('button[data-cat]'); if (b) { cat = b.dataset.cat; render(); } });
+$('list').addEventListener('click', e => {
+  const el = e.target.closest('[data-key]');
+  if (el) el.dataset.key === selected ? unselect() : select(el.dataset.key);
+});
+$('list').addEventListener('keydown', e => {
+  const tr = e.target.closest('tr[data-key]');
+  if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tr.click(); }
+});
+
+// ---------------------------------------------------------------- radios dropdown
+const radioPill = $('radio-pill'), radioPop = $('radio-pop');
+async function loadRadios() {
+  try { RADIOS = (await getJSON('api/radios')).radios; } catch { return; }
+  Diphy.radioPill(radioPill, RADIOS.map(r => ({ name: r.name, on: r.state === 'decoding', state: r.state })), 'decoding');
+  $('radio-list').innerHTML = RADIOS.length ? RADIOS.map(r => {
+    const facts = [
+      ['State', r.state + (r.restarts ? ` · ${r.restarts} restart${r.restarts === 1 ? '' : 's'}` : '')],
+      ['Messages', (r.rows || 0).toLocaleString()],
+      r.frequencies ? ['Frequencies', r.frequencies.replace(/,/g, ', ') + (r.hop ? ` · ${r.hop} s each` : '')] : null,
+      r.sample_rate ? ['Sample rate', `${(r.sample_rate / 1e6).toLocaleString(undefined, { maximumFractionDigits: 3 })} MS/s`] : null,
+    ].filter(Boolean);
+    return `<div class="dev" style="margin-bottom:6px"><div class="dev-top"><span class="sdot ${esc(r.state)}"></span><b title="${esc(r.name)}">${esc(Diphy.radioName(r.name))}</b>
+        ${r.kind ? `<span class="tag">${esc(r.kind)}</span>` : ''}</div>
+      <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      ${r.error ? `<div class="derr">${esc(r.error)}</div>` : ''}
+      ${r.command ? `<details><summary>Command</summary><code>${esc(r.command)}</code></details>` : ''}</div>`;
+  }).join('') : '<span class="hint" style="padding:0">No radio assigned to Sensors.</span>';
+  if (tab === 'live' && !LIVE.radios.length) render();
+}
+function toggleRadios(open) {
+  open ??= radioPop.hidden;
+  radioPop.hidden = !open;
+  radioPill.setAttribute('aria-expanded', String(open));
+  if (open) loadRadios();
+}
+radioPill.addEventListener('click', e => { e.stopPropagation(); toggleRadios(); });
+document.addEventListener('click', e => { if (!radioPop.hidden && !radioPop.contains(e.target)) toggleRadios(false); });
+document.addEventListener('keydown', e => {
+  if (e.target.closest('.howto')) return; // the guide handles its own keys
+  if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === 'Escape') { if (!radioPop.hidden) toggleRadios(false); else if (selected) unselect(); }
+  else if (e.key === '/') { e.preventDefault(); $('q').focus(); }
+});
+Diphy.onTheme(() => { if (selected) renderDetail(); });
+
+// Poll while the page is visible.
+let pollTimer = null, radioTimer = null;
+function startPolling() {
+  if (pollTimer) return;
+  poll(); loadRadios();
+  pollTimer = setInterval(poll, 3000);
+  radioTimer = setInterval(loadRadios, 5000);
+}
+function stopPolling() { clearInterval(pollTimer); clearInterval(radioTimer); pollTimer = radioTimer = null; }
+document.addEventListener('visibilitychange', () => document.hidden ? stopPolling() : startPolling());
+startPolling();
+const linked = new URL(location.href).searchParams.get('key'); // from the Logbook
+if (linked) select(linked);
+</script>
+</body>
+</html>

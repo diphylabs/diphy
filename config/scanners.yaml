@@ -1,0 +1,72 @@
+# Scanner definitions. ${VAR} and ${VAR:-default} are expanded from the environment.
+#
+# With Diphy Labs, real radios are not configured here: they are served by a radio
+# host (SoapySDRServer) and assigned to the Observatory in Labs (Radios menu), with
+# their ranges, bin width and gain set there. In the Observatory container only the
+# simulator below is used (SIMULATOR=true). rtl-0 and hackrf-0 remain for
+# `observatory agent`, which drives USB radios directly on the machine it runs on.
+#
+# Each scanner runs its segments in turn (spending `dwell` on each) and restarts
+# the tool with backoff when it fails, e.g. while the dongle is unplugged.
+# Frequencies accept k / M / G suffixes.
+#
+# Drivers:
+#   rtlsdr     rtl_power      (rtl-sdr-blog driver: V3, V4 and generic RTL2832U dongles)
+#   hackrf     hackrf_sweep   (HackRF One, 1 MHz – 6 GHz)
+#   simulator  synthetic emitters, for trying the system without hardware
+#
+# IQ identification: a scanner can pause its sweep for a second, record one
+# signal with rtl_sdr / hackrf_transfer and measure its modulation fingerprint
+# (class, symbol rate, FSK shift, OFDM symbol). "Identify" in the UI does this on
+# request for any RTL-SDR / HackRF scanner; iq_identify: true also does it
+# automatically for new or unidentified signals (one capture per IDENTIFY_INTERVAL).
+
+scanners:
+  - name: rtl-0
+    driver: rtlsdr
+    enabled: ${RTLSDR_ENABLED:-true}
+    device: "${RTLSDR_DEVICE:-0}"   # index or serial number (see `rtl_test` / GET /api/hardware)
+    gain: "${RTLSDR_GAIN:-}"        # dB; empty = automatic gain
+    ppm: 0
+    crop: "20%"                     # discard hop edges where the dongle's filter rolls off
+    integration: "1"                # seconds per sweep (a full sweep may take longer)
+    threshold_db: 10
+    iq_identify: true               # HF signals are narrow: a 1.5 s capture at 240 kS/s fingerprints them well
+    capture_seconds: 1.5
+    segments:
+      # MF/HF on the magnetic loop antenna. The loop is the only antenna on this
+      # dongle, so the RTL-SDR stays on HF continuously; VHF/UHF is the HackRF's job.
+      # RTL-SDR Blog V4: receives HF through its built-in upconverter, leave false.
+      # RTL-SDR Blog V3 / generic: set RTLSDR_DIRECT_SAMPLING=true (Q-branch direct sampling).
+      - range: 500k-24M
+        bin: 1k                     # resolves SSB (2.7 kHz) and AM (9–10 kHz) channels
+        direct_sampling: ${RTLSDR_DIRECT_SAMPLING:-false}
+
+  - name: hackrf-0
+    driver: hackrf
+    enabled: ${HACKRF_ENABLED:-true}
+    device: "${HACKRF_SERIAL:-}"    # serial; empty = first HackRF found
+    # Moonraker Skyscan Desktop: wideband VHF/UHF discone-style receive antenna,
+    # deaf at HF, so the HackRF starts where the magnetic loop on the RTL-SDR stops.
+    lna_gain: 32                    # 0–40 dB, 8 dB steps
+    vga_gain: 20                    # 0–62 dB, 2 dB steps
+    amp: false                      # +14 dB RF amp; try true if weak signals vanish, off near strong transmitters
+    antenna_power: false            # passive antenna: no bias voltage on the port
+    threshold_db: 12                # hackrf_sweep averages less than rtl_power: noisier floor
+    iq_identify: false              # on request only ("Identify" in the UI): each capture pauses the 24-2000 MHz sweep
+    capture_seconds: 0.5
+    segments:
+      - range: 24M-2000M
+        bin: 100k
+
+  - name: simulator
+    driver: simulator
+    enabled: ${SIMULATOR:-false}
+    threshold_db: 10
+    segments:
+      - range: 500k-30M
+        bin: 1k
+        dwell: 20s
+      - range: 30M-2000M
+        bin: 25k
+        dwell: 40s

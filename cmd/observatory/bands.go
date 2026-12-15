@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"math"
+	"net/url"
+	"slices"
+	"sync"
+	"time"
+
+	"diphy/internal/core/events"
+	"diphy/tools/observatory/detect"
+	"diphy/tools/observatory/model"
+	"diphy/tools/observatory/recordings"
+)
+
+// Band activity: a band saved in the Logbook (a "band" entry) is heard while any
+// signal in it is on the air, identified or not (band.active), and each signal that
+// comes on the air in it, new or back after going quiet, is reported on it
+// (band.signal): a watch on the band alerts on each one, and when the band goes
+// quiet. The signals themselves are not logged. The bands are the Logbook's: one
+// stays followed, as a locked band is, after its lock is removed, until it leaves
+// the Logbook.
+const (
+	bandEvery   = time.Minute      // while a signal stays on the air, the band is heard this often
+	bandAtMost  = 10 * time.Second // and never more often than this
+	bandsReread = 10 * time.Second // the logged bands are read again after this
+	bandGone    = 2 * time.Minute  // a band taken out of the Logbook here is left out of what Labs lists for this long
+)
+
+type bandActivity struct {
+	fetch func(context.Context) ([]events.Entity, error) // the bands in the Logbook, from Labs
+	tr    *detect.Tracker
+	emit  func(events.Event)
+
+	mu    sync.Mutex
+	bands []model.Lock         // the logged bands; ID is the Logbook entry's
+	gone  map[string]time.Time // band key → when it was taken out of the Logbook here
+	sent  map[uint]time.Time   // entry id → when its band was last heard
+}
+
+func newBandActivity(fetch func(context.Context) ([]events.Entity, error), tr *detect.Tracker, emit func(events.Event)) *bandActivity {
+	return &bandActivity{fetch: fetch, tr: tr, emit: emit, gone: map[string]time.Time{}, sent: map[uint]time.Time{}}
+}
+
+// logged returns the bands saved in the Logbook.
+func (b *bandActivity) logged() []model.Lock {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.bands
+}
+
+// read reads the logged bands from Labs, and follows them in the tracker.
+func (b *bandActivity) read(ctx context.Context) {
+	ents, err := b.fetch(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Debug("logged bands", "err", err)
+		}
+		return
+	}
+	b.mu.Lock()
+	ls := make([]model.Lock, 0, len(ents))
+	for _, e := range ents {
+		var a struct {
+			Lo float64 `json:"lo_hz"`
+			Hi float64 `json:"hi_hz"`
+		}
+		if e.Kind != "band" || json.Unmarshal([]byte(e.Attrs), &a) != nil || a.Hi <= a.Lo {
+			continue
+		}
+		if t, ok := b.gone[e.Key]; ok && time.Since(t) < bandGone {
+			continue // Labs has not taken it out yet
+		}
+		ls = append(ls, model.Lock{ID: e.ID, Lo: a.Lo, Hi: a.Hi, Name: e.Name, Logged: true})
+	}
+	for k, t := range b.gone {
+		if time.Since(t) >= bandGone {
+			delete(b.gone, k)
+		}
+	}
+	b.bands = ls
+	b.mu.Unlock()
+	ranges := make([][2]float64, len(ls))
+	for i, l := range ls {
+		ranges[i] = [2]float64{l.Lo, l.Hi}
+	}
+	b.tr.SetBands(ranges)
+}
+
+// unlogged drops a band taken out of the Logbook (by its key) at once: nothing more is
+// reported on it, which would bring the entry back.
+func (b *bandActivity) unlogged(key string) {
+	b.mu.Lock()
+	b.gone[key] = time.Now()
+	b.bands = slices.DeleteFunc(slices.Clone(b.bands), func(l model.Lock) bool { return model.BandKey(l.Lo, l.Hi) == key })
+	b.mu.Unlock()
+}
+
+// signal is a signal coming on the air (signal.new, or signal.active after going
+// quiet): it is reported on each logged band it is in, which is heard now.
+func (b *bandActivity) signal(kind string, s model.Signal, at time.Time) {
+	sig := fmt.Sprintf("%.4f MHz", s.CenterHz/1e6)
+	if s.Label != "" {
+		sig = s.Label + " on " + sig
+	}
+	// summary for the timeline; what follows the band's name in a watch's alert.
+	summary, what := "New signal: "+sig, "has a new signal: "+sig
+	if kind != "signal.new" {
+		summary, what = "Back on the air: "+sig, "has a signal back on the air: "+sig
+	}
+	for _, l := range b.logged() {
+		if s.CenterHz < l.Lo || s.CenterHz > l.Hi {
+			continue
+		}
+		b.mu.Lock()
+		b.sent[l.ID] = at // heard now: the next band.active can wait
+		b.mu.Unlock()
+		b.emit(events.Event{
+			Time: at, Kind: "band.signal", Source: "observatory", FreqHz: s.CenterHz, LevelDb: s.SNRDb,
+			Summary: truncate(summary, 255),
+			Data:    events.JSON(map[string]any{"what": what, "signal_id": s.ID, "freq_hz": s.CenterHz, "label": s.Label, "new": kind == "signal.new"}),
+			Entity:  b.entity(l, at),
+		})
+	}
+}
+
+func (b *bandActivity) entity(l model.Lock, at time.Time) *events.Entity {
+	name := l.Name
+	if name == "" {
+		name = fmt.Sprintf("%.4f – %.4f MHz", l.Lo/1e6, l.Hi/1e6)
+	}
+	return &events.Entity{Kind: "band", Key: model.BandKey(l.Lo, l.Hi), Name: truncate(name, 128), Source: "observatory",
+		FreqHz: (l.Lo + l.Hi) / 2, Attrs: model.BandAttrs(l.Lo, l.Hi), FirstSeen: at, LastSeen: at}
+}
+
+// recording puts an IQ recording of signal s, made for a watch on the band lo–hi,
+// on that band's Logbook entry (when the band is still in the Logbook).
+func (b *bandActivity) recording(s model.Signal, in recordings.Info, band [2]float64) (events.Event, bool) {
+	for _, l := range b.logged() {
+		if math.Round(l.Lo) != math.Round(band[0]) || math.Round(l.Hi) != math.Round(band[1]) {
+			continue
+		}
+		ev := recordingEvent(s, in)
+		sig := fmt.Sprintf("%.4f MHz", s.CenterHz/1e6)
+		if s.Label != "" {
+			sig = s.Label + " on " + sig
+		}
+		ev.Summary = truncate(fmt.Sprintf("IQ recording of %s, %.1f s", sig, in.Seconds), 255)
+		ev.Entity = b.entity(l, in.Start)
+		return ev, true
+	}
+	return events.Event{}, false
+}
+
+// run reads the logged bands every bandsReread, and hears each one that has a signal
+// on the air every bandEvery, until ctx is done.
+func (b *bandActivity) run(ctx context.Context) {
+	b.read(ctx)
+	rd := time.NewTicker(bandsReread)
+	defer rd.Stop()
+	tk := time.NewTicker(bandEvery)
+	defer tk.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-rd.C:
+			b.read(ctx)
+			continue
+		case <-tk.C:
+		}
+		live, _ := b.tr.Live()
+		for _, l := range b.logged() {
+			n, best := 0, -1
+			for i, s := range live {
+				if s.Active && s.Fc >= l.Lo && s.Fc <= l.Hi {
+					n++
+					if best < 0 || s.SNR > live[best].SNR {
+						best = i
+					}
+				}
+			}
+			if n > 0 {
+				b.heard(l, live[best].Fc, live[best].Label, n, time.Now())
+			}
+		}
+	}
+}
+
+func (b *bandActivity) heard(l model.Lock, fc float64, label string, n int, at time.Time) {
+	b.mu.Lock()
+	if at.Sub(b.sent[l.ID]) < bandAtMost {
+		b.mu.Unlock()
+		return
+	}
+	b.sent[l.ID] = at
+	b.mu.Unlock()
+	what := fmt.Sprintf("%.4f MHz", fc/1e6)
+	if label != "" {
+		what = label + " on " + what
+	}
+	if n > 1 {
+		what += fmt.Sprintf(" and %d more", n-1)
+	}
+	b.emit(events.Event{
+		Time: at, Kind: "band.active", Source: "observatory", FreqHz: fc, Summary: truncate("Active: "+what, 255),
+		Data:   events.JSON(map[string]any{"signals": n, "freq_hz": fc, "label": label}),
+		Entity: b.entity(l, at),
+	})
+}
+
+func loggedBands(entities func(context.Context, url.Values) ([]events.Entity, error)) func(context.Context) ([]events.Entity, error) {
+	return func(ctx context.Context) ([]events.Entity, error) {
+		return entities(ctx, url.Values{"kind": {"band"}, "source": {"observatory"}, "limit": {"1000"}})
+	}
+}

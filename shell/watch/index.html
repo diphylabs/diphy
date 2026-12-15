@@ -1,0 +1,853 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Watchlist · Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<script src="/ui/heard.js"></script>
+<script src="/ui/howto.js"></script>
+<style>
+  /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 var(--font); }
+  header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px 14px; padding: 8px 16px;
+    border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  .stat { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .stat b { color: var(--strong); font-weight: 600; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 9px; min-height: 28px; }
+  select, input { border-color: var(--field-line); caret-color: var(--accent2); }
+  input[type="checkbox"] { min-height: 0; width: 15px; height: 15px; margin: 2px 0 0; padding: 0; cursor: pointer; flex: none; }
+  input.num { width: 70px; text-align: right; font-variant-numeric: tabular-nums; }
+  ::placeholder { color: var(--muted); opacity: 1; }
+  ::selection { background: var(--sel-bg); color: var(--strong); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--line-hi); }
+  button:disabled { cursor: default; opacity: .55; }
+  button.primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); font-weight: 600; }
+  button.primary:hover { border-color: var(--primary); }
+  button.small { min-height: 24px; padding: 1px 8px; font-size: 12px; }
+  button[aria-pressed="true"] { background: var(--seg-on); }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  .muted { color: var(--muted); }
+  a { color: var(--text); }
+  a:hover { color: var(--primary); }
+  #notify { display: inline-flex; align-items: center; gap: 6px; }
+  /* Quiet inline actions: soft text, the primary colour on hover, no fill or underline. */
+  .act { all: unset; cursor: pointer; color: var(--text-soft); font-size: 12px; min-height: 24px; display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
+  .act:hover { color: var(--primary); }
+  .act.del:hover { color: var(--err-soft); }
+  .act:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border-radius: 4px; }
+  .h { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+
+  main { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; padding: 18px 16px; max-width: 1440px; margin: 0 auto; align-items: start; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+
+  /* ---------------------------------------------------------------- the list of watches */
+  .list { position: sticky; top: 64px; max-height: calc(100vh - 82px); display: flex; flex-direction: column; overflow: hidden; }
+  .list-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px; }
+  .list-head .h { flex: 1; }
+  .list-tools { display: grid; gap: 8px; padding: 0 14px 10px; border-bottom: 1px solid var(--line); }
+  .list-tools[hidden] { display: none; }
+  .list-tools input { width: 100%; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 2px 10px; min-height: 24px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); }
+  .seg button:focus-visible { outline-offset: -2px; }
+  .seg.full { display: flex; } .seg.full button { flex: 1; }
+  .rows { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
+  .rows li + li { margin-top: 2px; }
+  .row { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 1px 8px; align-items: center;
+    padding: 7px 8px; border-radius: 6px; }
+  .row:hover { background: var(--row-hover); }
+  .row:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
+  .row[aria-current="true"] { background: var(--seg-on); }
+  .row .nm { font-weight: 600; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .n { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .row .n b { color: var(--text); font-weight: 600; }
+  .row .sub { grid-column: 2 / 4; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row.paused .nm { color: var(--muted); font-weight: 400; }
+  .row .ic { display: grid; place-items: center; color: var(--muted); }
+  .rows .sep { height: 1px; background: var(--row-line); margin: 6px 8px; }
+  .sdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--dot-off); justify-self: center; }
+  .sdot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .sdot.paused { background: transparent; border: 1.5px solid var(--dot-off); }
+  .none { color: var(--muted); padding: 10px 8px; }
+  .first { padding: 4px 8px 10px; color: var(--text-soft); }
+  .first p { margin: 0 0 10px; }
+
+  /* ---------------------------------------------------------------- the right pane */
+  .pane { padding: 16px 18px 18px; }
+  .pane-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .pane-head .t { flex: 1; min-width: 0; }
+  h2.title { margin: 0; font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--strong); overflow-wrap: anywhere; }
+  .state { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+  .sentence { margin: 12px 0 0; color: var(--text); max-width: 75ch; }
+  .sentence b { color: var(--strong); font-weight: 600; }
+  .facts { margin: 6px 0 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 12px; }
+  .acts .sp { flex: 1; }
+  .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line-hi); border-radius: 8px; color: var(--text-soft); }
+  .confirm span { flex: 1 1 260px; }
+  .divider { border: 0; border-top: 1px solid var(--line); margin: 16px 0 12px; }
+
+  /* Alerts: filter chips by what happened, newest first */
+  .a-head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 6px; }
+  .a-head .note { color: var(--muted); font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; background: transparent; color: var(--muted); padding: 1px 10px; min-height: 24px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .chip[aria-pressed="true"] { background: var(--seg-on); border-color: var(--seg-on); color: var(--text); }
+  .chip .k { margin: 0; }
+  ol.alerts { list-style: none; margin: 0; padding: 0; }
+  ol.alerts li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; padding: 8px 4px; border-top: 1px solid var(--row-line); }
+  ol.alerts li:first-child { border-top: 0; }
+  ol.alerts li.empty { display: block; padding: 14px 4px; color: var(--muted); }
+  ol.alerts li.fresh { background: linear-gradient(90deg, color-mix(in srgb, var(--accent2) 14%, transparent), transparent 60%); }
+  .k { width: 8px; height: 8px; border-radius: 50%; align-self: center; background: var(--dot-off); flex: none; }
+  .k-appeared { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .k-changed { background: var(--warn); }
+  .k-identified { background: var(--accent2); }
+  .k-still { background: var(--ok); }
+  ol.alerts .s { overflow-wrap: anywhere; }
+  ol.alerts .s .w { color: var(--muted); }
+  ol.alerts time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  ol.alerts .f { grid-column: 2 / 4; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  ol.alerts .f .act { min-height: 20px; }
+
+  /* ---------------------------------------------------------------- the editor */
+  form.edit { display: grid; gap: 0; }
+  form.edit fieldset { border: 0; margin: 0; padding: 16px 0; border-top: 1px solid var(--line); min-width: 0; display: grid; gap: 10px; }
+  form.edit fieldset > *, form.edit > .pane-head { max-width: 760px; }
+  form.edit fieldset:first-of-type { border-top: 0; padding-top: 4px; }
+  form.edit legend { float: left; width: 100%; padding: 0; margin-bottom: 2px; }
+  form.edit legend + * { clear: both; }
+  form.edit .lede { margin: 0; color: var(--text-soft); max-width: 70ch; }
+  label.f { display: grid; gap: 4px; color: var(--muted); font-size: 12px; min-width: 0; }
+  label.f input { width: 100%; }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; }
+  .grid2.even { grid-template-columns: 1fr 1fr; max-width: 360px; }
+  .kinds .chip[aria-checked="true"] { background: var(--seg-on); border-color: var(--seg-on); color: var(--text); }
+  .toks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .tok { display: inline-flex; align-items: center; gap: 4px; background: var(--chip); border-radius: 5px; padding: 1px 2px 1px 8px; font-size: 12px; color: var(--text); max-width: 100%; }
+  .tok span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tok button { all: unset; cursor: pointer; width: 20px; height: 20px; display: grid; place-items: center; color: var(--muted); border-radius: 4px; }
+  .tok button:hover { color: var(--text); background: var(--row-hover); }
+  .tok button:focus-visible { outline: 2px solid var(--accent2); }
+  .hint { margin: 0; color: var(--muted); font-size: 12px; }
+  .ent-facts { flex-basis: 100%; margin: 2px 0 0; color: var(--text-soft); font-size: 12px; }
+  /* What the filters let through now, from the Logbook */
+  .preview { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--card); display: grid; gap: 6px; }
+  .preview .big { color: var(--text); font-variant-numeric: tabular-nums; }
+  .preview .big b { color: var(--strong); font-weight: 600; }
+  .preview .warn { color: var(--warn); font-size: 12px; }
+  .preview .names { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+  .preview .names span { font-size: 12px; color: var(--text-soft); background: var(--chip); border-radius: 5px; padding: 1px 7px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .preview.loading .big { color: var(--muted); }
+  /* When to alert: each choice with its own setting under it, shown when ticked */
+  .whens { display: grid; gap: 2px; }
+  .when { border-radius: 6px; padding: 6px 8px; }
+  .when:has(input:checked) { background: var(--sel-bg); }
+  .when > label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  .when .lb { color: var(--text); }
+  .when small { display: block; color: var(--muted); font-size: 12px; }
+  .when .more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 2px 25px; color: var(--text-soft); font-size: 12px; }
+  .when .more[hidden] { display: none; }
+  .inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-soft); font-size: 12px; }
+  .foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 -18px -18px; padding: 12px 18px;
+    border-top: 1px solid var(--line); background: var(--panel); border-radius: 0 0 10px 10px; }
+  .foot .sum { flex: 1 1 300px; color: var(--text-soft); font-size: 12px; }
+  .foot .sum b { color: var(--text); font-weight: 600; }
+  .foot .btns { display: flex; align-items: center; gap: 14px; }
+  .err { color: var(--err-soft); font-size: 12px; flex-basis: 100%; }
+  .err:empty { display: none; }
+
+  @media (max-width: 900px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    .list { position: static; max-height: none; }
+    .rows { max-height: 46vh; }
+  }
+  @media (max-width: 640px) {
+    main { padding: 14px 16px; gap: 14px; }
+    .pane { padding: 14px; }
+    .foot { margin: 0 -14px -14px; padding: 12px 14px; }
+    .grid2 { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Watchlist</h1>
+  <span class="stat" id="stat"></span>
+  <span style="flex:1"></span>
+  <button type="button" id="notify" aria-pressed="false" hidden>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>
+    <span id="notify-t">Notify me</span></button>
+  <div class="hbtns"><span id="howto-mount"></span><span id="view-mount"></span></div>
+</header>
+
+<main>
+  <nav class="panel list" aria-labelledby="w-h">
+    <div class="list-head"><h2 class="h" id="w-h">Watches</h2><button type="button" class="primary small" id="new">New watch</button></div>
+    <div class="list-tools" id="tools" hidden>
+      <input type="search" id="find" placeholder="Find a watch" aria-label="Find a watch by name or what it watches" autocomplete="off" spellcheck="false" />
+      <div class="seg full" id="show" role="group" aria-label="Which watches to list"></div>
+    </div>
+    <ul class="rows" id="rows"></ul>
+  </nav>
+
+  <section class="panel pane" id="pane" aria-live="polite"></section>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const getJSON = async url => { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status + ' ' + url); return r.json(); };
+const send = async (method, url, body) => {
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  const j = r.status === 204 ? {} : await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+};
+const fmtF = Heard.fmtF;
+function ago(t) {
+  const s = (Date.now() - new Date(t).getTime()) / 1000;
+  if (!(s >= 0)) return '';
+  return s < 60 ? 'just now' : s < 3600 ? `${(s / 60) | 0} min ago` : s < 86400 ? `${(s / 3600) | 0} h ago` : `${(s / 86400) | 0} d ago`;
+}
+const minutes = n => (n % 1440 === 0 ? `${n / 1440} ${n === 1440 ? 'day' : 'days'}` : n % 60 === 0 ? `${n / 60} h` : `${n} min`);
+const seconds = n => (n % 60 === 0 ? minutes(n / 60) : `${n} s`);
+const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+// "a, b or c"
+const orList = xs => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`);
+const X = '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+const BELL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>';
+
+// The Logbook's words for its filters, to say what a watch lets through.
+const KIND = { 'rf.signal': 'Signals', aircraft: 'Aircraft', station: 'Stations', vessel: 'Vessels', pager: 'Pagers', sensor: 'Sensors',
+  channel: 'Channels', measurement: 'Measurements', drone: 'Drones', satellite: 'Satellites', wildlife: 'Animal tags', band: 'Bands' };
+const KIND_LC = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [k, v.toLowerCase()]));
+const APP = { aero: 'Aeronautical', broadcast: 'Broadcast', amateur: 'Amateur', maritime: 'Maritime', mobile: 'Cellular',
+  land: 'Land mobile / PMR', satellite: 'Satellite / GNSS', ism: 'ISM / SRD', science: 'Science / protected', pager: 'Pagers', aprs: 'APRS', wildlife: 'Wildlife telemetry', none: 'Unidentified' };
+const MOD = { wfm: 'FM, wide', nfm: 'FM, narrow', am: 'AM', ssb: 'SSB', cw: 'Morse (CW)', fsk: 'FSK and data', ofdm: 'OFDM and wideband digital',
+  pulse: 'Pulses', other: 'Other', none: 'Unknown' };
+const TOOL_NAME = { observatory: 'Observatory', aircraft: 'Aircraft', vessels: 'Vessels', sensors: 'Sensors', receiver: 'Receiver',
+  exposure: 'Exposure', science: 'Science', drones: 'Drones', satellites: 'Satellites', wildlife: 'Wildlife' };
+const list = v => (v || '').split(',').map(x => x.trim()).filter(Boolean);
+const span = d => ({ '1h': 'the last hour', '24h': 'the last day', '168h': 'the last week', '720h': 'the last 30 days' }[d] || `the last ${d}`);
+// "Aircraft or Vessels, not Pagers"
+function oneOf(values, names, prefix = '') {
+  const inn = values.filter(v => !v.startsWith('!')), out = values.filter(v => v.startsWith('!')).map(v => v.slice(1));
+  const nm = v => prefix + (names[v] || v);
+  return [orList(inn.map(nm)), out.length ? 'not ' + orList(out.map(nm)) : ''].filter(Boolean).join(', ');
+}
+let ENTITIES = new Map(); // entries watched by id: their names
+const entName = id => { const e = ENTITIES.get(String(id)); return e ? (e.label || e.name || e.key) : `entry ${id}`; };
+// What a set of filters lets through, one part per filter. keys: the parameters it comes from, to take it out.
+function parts(query) {
+  const p = new URLSearchParams(query), out = [];
+  const add = (keys, t) => out.push({ keys, t });
+  const ids = list(p.get('entity'));
+  if (ids.length) { const n = ids.map(entName); add(['entity'], n.length > 3 ? `${n.slice(0, 3).join(', ')} and ${n.length - 3} more` : orList(n)); }
+  if (p.get('kind')) add(['kind'], oneOf(list(p.get('kind')), KIND_LC));
+  if (p.get('q')) add(['q'], `matching “${p.get('q')}”`);
+  const lo = +p.get('lo') || 0, hi = +p.get('hi') || 0;
+  if (lo && hi) add(['lo', 'hi'], `from ${fmtF(lo)} to ${fmtF(hi)}`); else if (lo) add(['lo'], `above ${fmtF(lo)}`); else if (hi) add(['hi'], `below ${fmtF(hi)}`);
+  const bl = +p.get('bw_lo') || 0, bh = +p.get('bw_hi') || 0;
+  if (bl || bh) add(['bw_lo', 'bw_hi'], `${bl && bh ? `${fmtF(bl)} to ${fmtF(bh)}` : bl ? `over ${fmtF(bl)}` : `under ${fmtF(bh)}`} wide`);
+  if (p.get('app')) add(['app'], oneOf(list(p.get('app')), APP));
+  if (p.get('mod')) add(['mod'], oneOf(list(p.get('mod')), MOD));
+  if (p.get('source')) add(['source'], 'heard by ' + oneOf(list(p.get('source')), TOOL_NAME));
+  const tags = list(p.get('tag')).concat(list(p.get('hide')).map(t => '!' + t));
+  if (tags.length) add(['tag', 'hide'], 'tagged ' + oneOf(tags, { favorite: 'Favorite' }, '#').replace('not #', 'not tagged #'));
+  if (p.get('ident') === 'yes') add(['ident'], 'identified'); else if (p.get('ident') === 'no') add(['ident'], 'not identified yet');
+  if (p.get('note') === 'yes') add(['note'], 'with a note'); else if (p.get('note') === 'no') add(['note'], 'without a note');
+  if (p.get('watched') === 'yes') add(['watched'], 'with a watch on it'); else if (p.get('watched') === 'no') add(['watched'], 'with no watch on it');
+  if (+p.get('min_heard') > 1) add(['min_heard'], `heard at least ${p.get('min_heard')} times`);
+  if (p.get('since')) add(['since'], `heard in ${span(p.get('since'))}`);
+  if (p.get('first_since')) add(['first_since'], `first heard in ${span(p.get('first_since'))}`);
+  return out;
+}
+const describe = query => parts(query).map(x => x.t).join(', ') || 'everything any tool hears';
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+// When a watch alerts, in words: "comes on the air or goes quiet for 15 min".
+function whens(w) {
+  return [w.appears && 'comes on the air', w.identified && 'is identified', w.changes && 'changes',
+    w.remind_sec && `stays on the air (a reminder every ${seconds(w.remind_sec)})`, w.quiet && `goes quiet for ${minutes(w.quiet_min)}`].filter(Boolean);
+}
+// "Watches aircraft, matching “PH-”. Alerts when one comes on the air or goes quiet for 15 min."
+function sentence(w) {
+  const ws = whens(w);
+  return `Watches <b>${esc(describe(w.query))}</b>. ` + (ws.length ? `Alerts when one ${esc(orList(ws))}.` : 'It raises no alerts.') +
+    (w.record ? ` Records the IQ of each one, at most ${w.record_per_hour} an hour.` : '');
+}
+// The same filters as a Logbook address (it writes ranges as from-to).
+function logbookHref(query) {
+  const p = new URLSearchParams(query), ids = list(p.get('entity'));
+  if (ids.length === 1) return `/logbook/?id=${encodeURIComponent(ids[0])}`;
+  if (ids.length) return '';
+  const out = new URLSearchParams();
+  for (const [k, v] of p) {
+    if (k === 'lo' || k === 'hi' || k === 'bw_lo' || k === 'bw_hi') continue;
+    out.set({ first_since: 'first', min_heard: 'minh' }[k] || k, v);
+  }
+  if (p.get('lo') || p.get('hi')) out.set('f', `${p.get('lo') || 0}-${p.get('hi') || 0}`);
+  if (p.get('bw_lo') || p.get('bw_hi')) out.set('bw', `${p.get('bw_lo') || 0}-${p.get('bw_hi') || 0}`);
+  return '/logbook/?' + out;
+}
+
+// ---------------------------------------------------------------- state
+// PICK: the watch shown on the right ('all' for every watch's alerts). MODE: 'view' or 'edit'.
+let WATCHES = [], PICK = 'all', MODE = 'view', EDIT = null, ASK = false, SHOW = 'all', FIND = '', KINDF = '';
+function remember() {
+  // A new watch from another page (?new=… or ?key=…) keeps its address, so a reload opens the same form.
+  const was = new URLSearchParams(location.search);
+  if (MODE === 'edit' && !EDIT && (was.get('new') || was.has('key'))) return;
+  const p = new URLSearchParams();
+  if (MODE === 'edit') p.set(EDIT ? 'edit' : 'new', EDIT ? EDIT.id : '');
+  else if (PICK !== 'all') p.set('w', PICK);
+  const s = p.toString().replace(/=$/, '');
+  history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
+}
+const picked = () => WATCHES.find(w => w.id === PICK);
+
+async function loadWatches() {
+  try { const j = await getJSON('/api/labs/watches'); WATCHES = j.watches || []; }
+  catch (err) { $('rows').innerHTML = `<li class="none">Could not load the watches: ${esc(err.message)}</li>`; return; }
+  const ids = [...new Set(WATCHES.flatMap(w => list(new URLSearchParams(w.query).get('entity'))))].filter(id => !ENTITIES.has(id));
+  if (ids.length) await loadEntities(ids);
+  if (PICK !== 'all' && !picked()) { PICK = 'all'; if (MODE === 'view') remember(); }
+  renderList(); renderStat();
+  if (MODE === 'view' && !ASK) renderHead();
+}
+async function loadEntities(ids) {
+  try {
+    const j = await getJSON(`/api/labs/entities?entity=${ids.join(',')}&limit=1000`);
+    for (const e of j.entities) ENTITIES.set(String(e.id), { ...e, label: j.notes?.[e.id]?.label || '' });
+  } catch { /* named by id */ }
+}
+
+// ---------------------------------------------------------------- the list
+function renderStat() {
+  const n = WATCHES.length, today = WATCHES.reduce((a, w) => a + w.alerts_24h, 0);
+  $('stat').innerHTML = n ? `<b>${n}</b> ${n === 1 ? 'watch' : 'watches'}, <b>${today.toLocaleString()}</b> ${today === 1 ? 'alert' : 'alerts'} today` : '';
+}
+function renderList() {
+  const n = WATCHES.length;
+  $('tools').hidden = n < 2;
+  const live = WATCHES.filter(w => !w.paused && w.on_air).length, paused = WATCHES.filter(w => w.paused).length;
+  $('show').innerHTML = [['all', 'All', n], ['air', 'On the air', live], ['paused', 'Paused', paused]]
+    .map(([k, l, c]) => `<button type="button" data-show="${k}" aria-pressed="${SHOW === k}">${l} ${c}</button>`).join('');
+  $('find').hidden = n < 6;
+  if (!n) {
+    $('rows').innerHTML = `<li class="first"><p>A watch tells you when something you care about comes on the air, changes or goes quiet, so you don't have to keep a tool open.</p>
+      <p>Press <b>New watch</b> to pick what to watch here. Or start in the <a href="/logbook/">Logbook</a>, where every filter is: filter it down and press <b>Watch</b> under Views, or press the glasses on one entry.</p></li>`;
+    return;
+  }
+  const f = FIND.toLowerCase();
+  const shown = WATCHES.filter(w => (SHOW === 'all' || (SHOW === 'air' ? !w.paused && w.on_air : w.paused)) &&
+    (!f || w.name.toLowerCase().includes(f) || describe(w.query).toLowerCase().includes(f)));
+  const today = WATCHES.reduce((a, w) => a + w.alerts_24h, 0);
+  const cur = id => String(MODE === 'view' && PICK === id);
+  $('rows').innerHTML = `<li><button type="button" class="row" data-pick="all" aria-current="${cur('all')}">
+      <span class="ic">${BELL}</span><span class="nm">All alerts</span><span class="n">${today ? `<b>${today.toLocaleString()}</b> today` : ''}</span></button></li>
+    <li class="sep" role="presentation"></li>` +
+    (shown.map(w => {
+      const st = w.paused ? 'Paused' : w.on_air ? `${w.on_air.toLocaleString()} on the air` : 'Quiet';
+      return `<li><button type="button" class="row${w.paused ? ' paused' : ''}" data-pick="${w.id}" aria-current="${cur(w.id)}">
+        <span class="sdot${w.paused ? ' paused' : w.on_air ? ' on' : ''}" role="img" aria-label="${st}"></span>
+        <span class="nm">${esc(w.name)}</span>
+        <span class="n" title="Alerts in the last 24 hours">${w.alerts_24h ? `<b>${w.alerts_24h.toLocaleString()}</b> today` : ''}</span>
+        <span class="sub">${esc(w.paused ? 'Paused. ' + cap(describe(w.query)) : cap(describe(w.query)))}</span></button></li>`;
+    }).join('') || `<li class="none">No watch ${f ? `matches “${esc(FIND)}”` : SHOW === 'air' ? 'has anything on the air now' : 'is paused'}.</li>`);
+}
+$('rows').addEventListener('click', e => {
+  const b = e.target.closest('[data-pick]'); if (!b) return;
+  pick(b.dataset.pick === 'all' ? 'all' : +b.dataset.pick);
+});
+$('show').addEventListener('click', e => { const b = e.target.closest('[data-show]'); if (b) { SHOW = b.dataset.show; renderList(); } });
+$('find').addEventListener('input', e => { FIND = e.target.value.trim(); renderList(); });
+function pick(id) {
+  if (MODE === 'edit' && formDirty() && !confirm('Leave without saving the watch?')) return;
+  MODE = 'view'; EDIT = null; ASK = false; PICK = id; KINDF = '';
+  remember(); renderList(); renderView(); loadAlerts();
+  if (matchMedia('(max-width: 900px)').matches) $('pane').scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+// ---------------------------------------------------------------- the right pane: one watch, or all alerts
+function renderView() {
+  $('pane').innerHTML = `<div id="head"></div><div id="alerts-box">
+    <div class="a-head"><h3 class="h" id="a-h"${PICK === 'all' ? ' hidden' : ''}>Alerts</h3><span class="note" id="a-note"></span></div>
+    <div class="chips" id="a-chips" role="group" aria-label="Show alerts of one kind" style="margin-bottom:6px"></div>
+    <ol class="alerts" id="alerts" aria-labelledby="a-h"></ol></div>`;
+  renderHead();
+}
+function renderHead() {
+  const head = $('head'); if (!head) return;
+  const w = picked();
+  if ($('alerts-box')) $('alerts-box').hidden = !WATCHES.length;
+  if (!w && !WATCHES.length) {
+    head.innerHTML = `<div class="pane-head"><div class="t"><h2 class="title">Nothing is watched yet</h2>
+      <p class="sentence" style="margin-top:6px">Make a watch and its alerts show here, on the timeline and behind the bell in the header of every page.</p>
+      <div class="acts"><button type="button" class="primary" data-new>New watch</button><a class="act" href="/logbook/">Start in the Logbook →</a></div></div></div>`;
+    return;
+  }
+  if (!w) {
+    head.innerHTML = `<div class="pane-head"><div class="t"><h2 class="title">All alerts</h2>
+      <div class="state">${WATCHES.length ? `From ${plural(WATCHES.length, 'watch', 'watches')}, newest first.` : 'Alerts from your watches appear here.'}</div></div></div><div style="height:14px"></div>`;
+    return;
+  }
+  const lb = logbookHref(w.query);
+  const st = w.paused ? 'Paused. It raises no alerts until you resume it.' : w.on_air ? `${plural(w.on_air, 'entry', 'entries')} on the air now` : 'Nothing it watches is on the air now';
+  const facts = [`${plural(w.alerts_24h, 'alert', 'alerts')} in the last 24 hours`, w.last_alert && `the last one ${ago(w.last_alert)}`].filter(Boolean).join(', ') + '.' +
+    (w.created_by ? ` Made by ${esc(w.created_by)}.` : '');
+  head.innerHTML = `<div class="pane-head"><div class="t"><h2 class="title">${esc(w.name)}</h2>
+      <div class="state"><span class="sdot${w.paused ? ' paused' : w.on_air ? ' on' : ''}" aria-hidden="true"></span>${st}</div></div></div>
+    <p class="sentence">${sentence(w)}</p>
+    <p class="facts">${facts}</p>
+    ${ASK ? `<div class="confirm" role="alertdialog" aria-label="Delete the watch"><span>Delete “${esc(w.name)}” for everyone? Its alerts stay on the timeline.</span>
+        <button type="button" class="small" data-yes>Delete</button><button type="button" class="act" data-no>Keep it</button></div>` :
+      `<div class="acts"><button type="button" class="act" data-edit>Change</button>
+        <button type="button" class="act" data-pause>${w.paused ? 'Resume' : 'Pause'}</button>
+        ${lb ? `<a class="act" href="${esc(lb)}">Show in the Logbook →</a>` : ''}<span class="sp"></span>
+        <button type="button" class="act del" data-del>Delete</button></div>`}
+    <hr class="divider" />`;
+  if (ASK) head.querySelector('[data-no]').focus();
+}
+$('pane').addEventListener('click', async e => {
+  if (MODE !== 'view') return;
+  if (e.target.closest('[data-new]')) { openForm(null); return; }
+  const w = picked();
+  const chip = e.target.closest('[data-kf]');
+  if (chip) { KINDF = chip.dataset.kf; renderAlerts(); return; }
+  if (!w) return;
+  if (e.target.closest('[data-edit]')) openForm(w);
+  else if (e.target.closest('[data-del]')) { ASK = true; renderHead(); }
+  else if (e.target.closest('[data-no]')) { ASK = false; renderHead(); $('head').querySelector('[data-del]')?.focus(); }
+  else if (e.target.closest('[data-yes]')) {
+    ASK = false;
+    try { await send('DELETE', `/api/labs/watches/${w.id}`); PICK = 'all'; remember(); renderView(); }
+    catch (err) { renderHead(); alertNote(`Could not delete the watch: ${err.message}`); }
+    await loadWatches(); loadAlerts();
+  } else if (e.target.closest('[data-pause]')) {
+    try { await send('PATCH', `/api/labs/watches/${w.id}`, { paused: !w.paused }); } catch (err) { alertNote(`Could not change the watch: ${err.message}`); }
+    await loadWatches();
+    $('head').querySelector('[data-pause]')?.focus();
+  }
+});
+
+// ---------------------------------------------------------------- alerts
+const WORD = { 'watch.appeared': 'On the air', 'watch.identified': 'Identified', 'watch.changed': 'Changed', 'watch.still': 'Still on the air', 'watch.quiet': 'Went quiet' };
+let TOOLS = [], SEEN_TOP = 0, NOTE = '', EVS = [], BEFORE = 0;
+const running = id => TOOLS.find(t => t.id === id)?.status === 'available';
+function alertNote(m) { NOTE = m; const n = $('a-note'); if (n) n.textContent = m; }
+async function loadAlerts() {
+  if (MODE !== 'view') return;
+  const pick = PICK;
+  let evs;
+  try { evs = (await getJSON(`/api/labs/events?source=watch&limit=200${pick !== 'all' ? '&watch=' + pick : ''}`)).events || []; }
+  catch (err) { if ($('alerts')) $('alerts').innerHTML = `<li class="empty">Could not load the alerts: ${esc(err.message)}</li>`; return; }
+  if (pick !== PICK || MODE !== 'view') return;
+  const top = evs[0]?.id || 0;
+  BEFORE = SEEN_TOP;
+  if (pick === 'all') SEEN_TOP = Math.max(SEEN_TOP, top);
+  EVS = evs;
+  renderAlerts();
+  document.title = (document.hidden && SEEN_TOP > LOOKED ? '• ' : '') + 'Watchlist · Diphy Labs';
+}
+function renderAlerts() {
+  if (!$('alerts')) return;
+  const n = {}; for (const v of EVS) n[v.kind] = (n[v.kind] || 0) + 1;
+  if (KINDF && !n[KINDF]) KINDF = '';
+  const kinds = Object.keys(WORD).filter(k => n[k]);
+  $('a-chips').hidden = kinds.length < 2;
+  $('a-chips').innerHTML = `<button type="button" class="chip" data-kf="" aria-pressed="${!KINDF}">All ${EVS.length.toLocaleString()}</button>` +
+    kinds.map(k => `<button type="button" class="chip" data-kf="${k}" aria-pressed="${KINDF === k}"><i class="k k-${k.split('.').pop()}" aria-hidden="true"></i>${WORD[k]} ${n[k].toLocaleString()}</button>`).join('');
+  $('a-note').textContent = NOTE || (EVS.length >= 200 ? 'the latest 200' : '');
+  const one = PICK !== 'all';
+  const shown = KINDF ? EVS.filter(v => v.kind === KINDF) : EVS;
+  $('alerts').innerHTML = shown.map(v => {
+    const kind = v.kind.split('.').pop(), e = v.entity, act = e && Heard.action(e, running);
+    // The summary starts with the watch's name: shown quieter with all watches, left out under one.
+    const m = /^“([^”]*)”: (.*)$/.exec(v.summary || '');
+    const s = m ? (one ? esc(m[2]) : `<span class="w">${esc(m[1])}:</span> ${esc(m[2])}`) : esc(v.summary);
+    return `<li class="${BEFORE && v.id > BEFORE ? 'fresh' : ''}"><i class="k k-${esc(kind)}" role="img" aria-label="${esc(WORD[v.kind] || v.kind)}"></i>
+      <span class="s">${s}</span>
+      <time datetime="${esc(v.time)}" title="${esc(new Date(v.time).toLocaleString())}">${ago(v.time)}</time>
+      <span class="f">${v.freq_hz ? `<span>${fmtF(v.freq_hz)}</span>` : ''}${e ? `<a class="act" href="/logbook/?id=${e.id}">In the Logbook</a>` : ''}
+        ${act ? `<a class="act" href="${esc(act.href)}" title="${esc(act.title)}">${esc(act.label)}</a>` : ''}</span></li>`;
+  }).join('') || `<li class="empty">${!WATCHES.length ? 'Alerts from your watches appear here.' :
+    one && picked()?.paused ? 'No alerts. The watch is paused.' : 'No alerts yet. They appear here as soon as a watch sees something.'}</li>`;
+}
+let LOOKED = 0; // the newest alert seen while the page was in view (for the dot in the tab's title)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { LOOKED = SEEN_TOP; document.title = 'Watchlist · Diphy Labs'; } });
+
+// ---------------------------------------------------------------- the editor
+// What to watch: the Logbook's simplest filters as fields (kind, words, frequencies, tag); the
+// others a watch came with (from the Logbook) are kept, each as a token that can be taken out.
+const QUICK = ['kind', 'q', 'lo', 'hi', 'tag'];
+let BASE = new URLSearchParams(), FACETS = null, START = '', PREVIEW_SEQ = 0, SIMPLE = { kind: true, tag: true };
+const formEl = () => $('form');
+function openForm(w, preset = {}) {
+  MODE = 'edit'; EDIT = w || null; ASK = false;
+  BASE = new URLSearchParams(w ? w.query : preset.query || '');
+  const kinds = list(BASE.get('kind')), tags = list(BASE.get('tag'));
+  SIMPLE = { kind: kinds.length <= 1 && !kinds.some(k => k.startsWith('!')), tag: tags.length <= 1 && !BASE.get('hide') };
+  const every = w?.remind_sec || 600, unit = every % 3600 === 0 ? 3600 : every % 60 === 0 ? 60 : 1;
+  const one = list(BASE.get('entity')).length > 0;
+  const mhz = v => (v ? String(+(v / 1e6).toFixed(6)) : '');
+  const v = (k, def) => (w ? w[k] : def);
+  const chk = b => (b ? 'checked' : '');
+  $('pane').innerHTML = `<form class="edit" id="form" novalidate>
+    <div class="pane-head" style="margin-bottom:12px"><div class="t"><h2 class="title">${w ? `Change “${esc(w.name)}”` : 'New watch'}</h2>
+      <div class="state">${w ? 'Changing what it watches starts it afresh.' : 'Pick what to watch, then when to be told.'}</div></div></div>
+
+    <fieldset aria-describedby="what-l">
+      <legend class="h">What to watch</legend>
+      ${one ? `<p class="lede" id="what-l">These entries from the Logbook:</p><div class="toks" id="ents"></div>` : `
+      <div><div class="f muted" style="font-size:12px;margin-bottom:4px" id="kind-l">Kind</div>
+        ${SIMPLE.kind ? `<div class="chips kinds" id="kinds" role="radiogroup" aria-labelledby="kind-l"></div>` : '<p class="hint">Several kinds, from the Logbook. They are listed below.</p>'}</div>
+      <div class="grid2">
+        <label class="f">Name, callsign or note contains<input id="f-q" autocomplete="off" spellcheck="false" placeholder="PH-, PI3UTR, 4CA2D1…" value="${esc(BASE.get('q') || '')}" /></label>
+        ${SIMPLE.tag ? `<label class="f">Tag<input id="f-tag" maxlength="32" autocomplete="off" placeholder="Any tag" list="tag-list" value="${esc(BASE.get('tag') || '')}" /></label><datalist id="tag-list"></datalist>` : '<span></span>'}
+      </div>
+      <div><div class="muted" style="font-size:12px;margin-bottom:4px" id="freq-l">Frequency, in MHz</div>
+        <div class="grid2 even" role="group" aria-labelledby="freq-l">
+          <label class="f">From<input id="f-lo" inputmode="decimal" autocomplete="off" placeholder="Lowest" value="${esc(mhz(BASE.get('lo')))}" /></label>
+          <label class="f">To<input id="f-hi" inputmode="decimal" autocomplete="off" placeholder="Highest" value="${esc(mhz(BASE.get('hi')))}" /></label></div></div>`}
+      <div id="rest"></div>
+      <div class="preview loading" id="preview" aria-live="polite"><div class="big">Looking in the Logbook…</div></div>
+      ${one ? '' : '<p class="hint">Every other filter is in the <a href="/logbook/">Logbook</a>. Filter it there, then press <b>Watch</b> under Views.</p>'}
+    </fieldset>
+
+    <fieldset>
+      <legend class="h">When to alert</legend>
+      <div class="whens">
+        <div class="when"><label><input type="checkbox" id="f-appears" ${chk(v('appears', true))} /><span><span class="lb">It comes on the air</span>
+          <small>Heard for the first time, or heard again after being off the air.</small></span></label></div>
+        <div class="when"><label><input type="checkbox" id="f-identified" ${chk(v('identified', !!preset.identified))} /><span><span class="lb">It is identified</span>
+          <small>Once, when someone in the Logbook, or the tool that heard it, says what it is.</small></span></label></div>
+        <div class="when"><label><input type="checkbox" id="f-changes" ${chk(v('changes', false))} /><span><span class="lb">It changes</span>
+          <small>What it is identified as, its name, frequency, application or modulation.</small></span></label></div>
+        <div class="when"><label><input type="checkbox" id="f-still" ${chk(!!w?.remind_sec)} /><span><span class="lb">It stays on the air</span>
+          <small>A reminder now and then while it is still heard, such as a station that never stops.</small></span></label>
+          <div class="more" data-for="f-still">Remind me every
+            <input class="num" id="f-every" type="number" min="1" step="1" value="${every / unit}" inputmode="numeric" aria-label="How often to remind" />
+            <select id="f-every-u" aria-label="Unit"><option value="1">seconds</option><option value="60">minutes</option><option value="3600">hours</option></select></div></div>
+        <div class="when"><label><input type="checkbox" id="f-quiet" ${chk(v('quiet', !!preset.quiet))} /><span><span class="lb">It goes quiet</span>
+          <small>Not heard for as long as the time below.</small></span></label></div>
+      </div>
+      <div class="inline">An entry counts as off the air after
+        <span style="white-space:nowrap"><input class="num" id="f-min" type="number" min="2" max="10080" step="1" value="${v('quiet_min', 15)}" inputmode="numeric" aria-label="Minutes unheard before an entry counts as off the air" />
+        minutes unheard.</span></div>
+      <p class="hint" style="margin-top:-4px">Make it a little longer than the gap between its transmissions, or a beacon will keep coming and going.</p>
+      <div class="when" id="rec-row"><label><input type="checkbox" id="f-record" ${chk(v('record', false))} /><span><span class="lb">Also record its IQ</span>
+        <small>The Observatory records a few seconds of each of its signals the moment it comes on the air. The recordings go on the entries, as SigMF.</small></span></label>
+        <div class="more" data-for="f-record">At most
+          <input class="num" id="f-per" type="number" min="1" max="60" step="1" value="${w ? w.record_per_hour || 6 : 6}" inputmode="numeric" aria-label="Recordings an hour at most" />
+          recordings an hour</div></div>
+    </fieldset>
+
+    <fieldset>
+      <legend class="h">Name</legend>
+      <label class="f">What to call it<input id="f-name" maxlength="64" autocomplete="off" value="${esc(w ? w.name : preset.name || '')}" /></label>
+      <p class="hint" id="name-h"></p>
+    </fieldset>
+
+    <div class="foot"><div class="sum" id="sum"></div>
+      <div class="btns"><button type="button" class="act" id="f-cancel">Cancel</button><button type="submit" class="primary" id="f-save">${w ? 'Save changes' : 'Start watching'}</button></div>
+      <div class="err" id="f-err" role="alert"></div></div>
+  </form>`;
+  $('f-every-u').value = String(unit);
+  renderRest(); renderKinds(); syncForm();
+  remember(); renderList();
+  START = snapshot();
+  loadFacets();
+  if (one) renderEnts();
+  $('pane').scrollIntoView({ block: 'start', behavior: matchMedia('(max-width: 900px)').matches ? 'smooth' : 'auto' });
+  (one ? $('f-appears') : SIMPLE.kind ? $('kinds').querySelector('[aria-checked="true"]') || $('f-q') : $('f-q'))?.focus({ preventScroll: true });
+}
+function closeForm() {
+  PENDING = null;
+  const back = EDIT ? EDIT.id : PICK;
+  MODE = 'view'; EDIT = null;
+  PICK = WATCHES.some(w => w.id === back) ? back : 'all';
+  remember(); renderList(); renderView(); loadAlerts();
+}
+// Kinds as chips, the ones the Logbook has first, with how many it holds.
+function renderKinds() {
+  const box = $('kinds'); if (!box) return;
+  const cur = BASE.get('kind') || '';
+  const n = new Map((FACETS?.kind || []).map(x => [x.value, x.n]));
+  const keys = Object.keys(KIND).filter(k => !FACETS || n.get(k) || k === cur).sort((a, b) => (n.get(b) || 0) - (n.get(a) || 0));
+  const chip = (k, l) => `<button type="button" class="chip" role="radio" data-kind="${k}" aria-checked="${cur === k}" tabindex="${cur === k ? 0 : -1}">${esc(l)}${
+    n.get(k) ? ` <span class="muted">${n.get(k).toLocaleString()}</span>` : ''}</button>`;
+  box.innerHTML = chip('', 'Anything') + keys.map(k => chip(k, KIND[k])).join('');
+}
+// The filters the fields do not cover, each a token to take out.
+function renderRest() {
+  const rest = new URLSearchParams([...BASE].filter(([k]) => !QUICK.includes(k) || (k === 'kind' && !SIMPLE.kind) || (k === 'tag' && !SIMPLE.tag)));
+  rest.delete('entity');
+  const ps = parts(rest.toString());
+  $('rest').innerHTML = ps.length ? `<p class="hint" style="margin-bottom:6px">Also from the Logbook:</p><div class="toks">${ps.map(x =>
+    `<span class="tok"><span>${esc(x.t)}</span><button type="button" data-drop="${x.keys.join(',')}" aria-label="Take out: ${esc(x.t)}" title="Take this filter out">${X}</button></span>`).join('')}</div>` : '';
+}
+// What is known about an entry, in a line: "Signal, 98.400 MHz, 200 kHz wide, FM, heard by the Observatory 2 min ago".
+function entFacts(e) {
+  if (!e) return '';
+  const a = Heard.attrsOf(e), lo = +a.lo || 0, hi = +a.hi || 0;
+  const f = lo && hi ? `${fmtF(lo)} to ${fmtF(hi)}` : e.freq_hz ? fmtF(e.freq_hz) : '';
+  const heard = [e.source && `heard by the ${TOOL_NAME[e.source] || e.source}`, e.last_seen && ago(e.last_seen)].filter(Boolean).join(' ');
+  return [KIND[e.kind] ? KIND[e.kind].replace(/s$/, '') : '', f, a.bandwidth_hz > 0 && `${fmtF(a.bandwidth_hz)} wide`,
+    a.modulation, a.band, APP[a.service] || '', heard].filter(Boolean).join(', ');
+}
+function renderEnts() {
+  const ids = list(BASE.get('entity'));
+  const facts = ids.length === 1 ? entFacts(ENTITIES.get(String(ids[0]))) : '';
+  $('ents').innerHTML = ids.map(id => `<span class="tok"><span>${esc(entName(id))}</span>${ids.length > 1 ?
+    `<button type="button" data-ent="${esc(id)}" aria-label="Stop watching ${esc(entName(id))}" title="Take it out">${X}</button>` : ''}</span>`).join('') +
+    (facts ? `<p class="ent-facts">${esc(cap(facts))}</p>` : '');
+}
+async function loadFacets() {
+  const ids = list(BASE.get('entity')).filter(id => !ENTITIES.has(id));
+  if (ids.length) { await loadEntities(ids); if (MODE === 'edit' && $('ents')) { renderEnts(); syncForm(); } }
+  if (!FACETS) { try { FACETS = await getJSON('/api/labs/entities/facets'); } catch { FACETS = null; } }
+  if (MODE !== 'edit') return;
+  renderKinds();
+  if ($('tag-list') && FACETS?.all_tags) $('tag-list').innerHTML = FACETS.all_tags.slice(0, 100).map(t => `<option value="${esc(t.value)}">`).join('');
+}
+// The filters as the form has them now. Throws on a frequency that can't be read.
+function whatQuery() {
+  const p = new URLSearchParams(BASE);
+  if (list(p.get('entity')).length) return p.toString();
+  const val = id => $(id)?.value.trim() ?? null;
+  const put = (k, v) => { if (v == null) return; if (v) p.set(k, v); else p.delete(k); };
+  put('tag', val('f-tag')?.replace(/^#/, '').toLowerCase());
+  put('q', val('f-q'));
+  for (const k of ['lo', 'hi']) {
+    const v = val('f-' + k);
+    if (v == null) continue;
+    const hz = parseFloat(v.replace(',', '.')) * 1e6;
+    if (v && !(hz > 0)) throw new Error('Type the frequencies in MHz, such as 145.5.');
+    put(k, v ? String(Math.round(hz)) : '');
+  }
+  if (+p.get('lo') && +p.get('hi') && +p.get('lo') >= +p.get('hi')) throw new Error('The frequency range must end above where it starts.');
+  return p.toString();
+}
+function formBody() {
+  const num = id => Math.round(+$(id).value);
+  return { appears: $('f-appears').checked, identified: $('f-identified').checked, changes: $('f-changes').checked, quiet: $('f-quiet').checked,
+    quiet_min: num('f-min'), record: $('f-record').checked && !$('rec-row').hidden, record_per_hour: num('f-per') || 6,
+    remind_sec: $('f-still').checked ? Math.round(+$('f-every').value * +$('f-every-u').value) : 0 };
+}
+// Recording IQ is for the Observatory's signals and bands: offered when the filters can let them through.
+function canRecord(q) {
+  const ids = list(new URLSearchParams(q).get('entity'));
+  if (ids.length) return ids.some(id => ENTITIES.get(String(id))?.source === 'observatory');
+  const p = new URLSearchParams(q), k = list(p.get('kind')).filter(x => !x.startsWith('!')), src = list(p.get('source')).filter(x => !x.startsWith('!'));
+  return (!k.length || k.includes('rf.signal') || k.includes('band')) && (!src.length || src.includes('observatory'));
+}
+// A name from the first two filters, cut at a word to fit.
+function suggestName(q) {
+  let n = cap(parts(q).slice(0, 2).map(x => x.t).join(', ') || 'everything');
+  while (n.length > 48 && n.includes(' ')) n = n.slice(0, n.lastIndexOf(' ')).replace(/[,\s]+$/, '');
+  return n;
+}
+const snapshot = () => { try { return JSON.stringify([whatQuery(), formBody(), $('f-name').value]); } catch { return '?'; } };
+const formDirty = () => MODE === 'edit' && $('form') && snapshot() !== START;
+// Brings what depends on the fields up to date: the settings under each choice, the name it
+// suggests, the sentence at the bottom and the preview.
+function syncForm() {
+  for (const m of formEl().querySelectorAll('.more[data-for]')) m.hidden = !$(m.dataset.for).checked;
+  let q = null; try { q = whatQuery(); } catch { /* the error shows on save */ }
+  const qq = q ?? BASE.toString();
+  $('rec-row').hidden = !canRecord(qq) && !EDIT?.record;
+  const sug = suggestName(qq);
+  $('f-name').placeholder = sug;
+  $('name-h').textContent = $('f-name').value.trim() ? 'Everyone using Labs sees this name.' : `Leave it empty to call it “${sug}”.`;
+  const b = formBody(), ws = whens(b);
+  $('sum').innerHTML = ws.length || b.record ? sentence({ ...b, query: qq }) : `Watches <b>${esc(describe(qq))}</b>. Tick at least one choice under <b>When to alert</b>.`;
+  if (q != null) preview(q);
+}
+let previewTimer = 0;
+const hourOf = p => { const h = new URLSearchParams(p); h.set('since', '1h'); return h; };
+function preview(q) {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(async () => {
+    const mine = ++PREVIEW_SEQ, box = $('preview'); if (!box) return;
+    box.classList.add('loading');
+    const p = new URLSearchParams(q);
+    if (p.get('entity') === 'pending') { box.classList.remove('loading'); box.innerHTML = `<div class="big">It is not in the Logbook yet. <b>Start watching</b> logs it there first.</div><div class="hint">Cancel, and nothing is logged.</div>`; return; }
+    let all, hour;
+    try {
+      [all, hour] = await Promise.all([getJSON(`/api/labs/entities?${p}&limit=5&sort=last`),
+        getJSON(`/api/labs/entities?${hourOf(p)}&limit=1`)]);
+    } catch { if (mine === PREVIEW_SEQ) { box.classList.remove('loading'); box.innerHTML = '<div class="big muted">Could not look in the Logbook just now.</div>'; } return; }
+    if (mine !== PREVIEW_SEQ || !$('preview')) return;
+    box.classList.remove('loading');
+    const none = !p.toString(), lb = logbookHref(q);
+    const names = (all.entities || []).map(e => all.notes?.[e.id]?.label || e.name || e.key).filter(Boolean);
+    const ents = list(p.get('entity')).length;
+    if (p.get('entity') === 'pending') {
+      box.classList.remove('loading');
+      box.innerHTML = `<div class="big">It is not in the Logbook yet. <b>Start watching</b> logs it there first.</div><div class="hint">Cancel, and nothing is logged.</div>`;
+      return;
+    }
+    if (ents) {
+      box.innerHTML = `<div class="big">${ents === 1 ? (hour.total ? 'It was heard in the last hour.' : 'It was not heard in the last hour.') :
+        `<b>${hour.total.toLocaleString()}</b> of these ${ents.toLocaleString()} entries were heard in the last hour.`}</div>`;
+      return;
+    }
+    box.innerHTML = all.total
+      ? `<div class="big">The Logbook holds <b>${plural(all.total, 'entry', 'entries')}</b> like this, <b>${hour.total.toLocaleString()}</b> of them heard in the last hour.</div>
+        ${names.length ? `<div class="names">${names.map(n => `<span title="${esc(n)}">${esc(n)}</span>`).join('')}${all.total > names.length ? `<span class="muted" style="background:none">and ${(all.total - names.length).toLocaleString()} more</span>` : ''}</div>` : ''}
+        ${none ? '<div class="warn">With no filters it watches everything every tool hears, which can mean a great many alerts.</div>' : ''}
+        ${lb ? `<div><a class="act" href="${esc(lb)}" target="_blank" rel="noopener">See them in the Logbook →</a></div>` : ''}`
+      : `<div class="big">Nothing in the Logbook is like this yet.</div><div class="hint">That's fine: the watch alerts as soon as something like it is heard. Check the spelling if you expected a match.</div>`;
+  }, 250);
+}
+$('pane').addEventListener('input', e => { if (MODE === 'edit' && e.target.closest('#form')) { $('f-err').textContent = ''; syncForm(); } });
+$('pane').addEventListener('change', e => { if (MODE === 'edit' && e.target.closest('#form')) syncForm(); });
+$('pane').addEventListener('click', e => {
+  if (MODE !== 'edit') return;
+  const k = e.target.closest('[data-kind]');
+  if (k) { if (k.dataset.kind) BASE.set('kind', k.dataset.kind); else BASE.delete('kind'); renderKinds(); $('kinds').querySelector('[aria-checked="true"]').focus(); syncForm(); return; }
+  const d = e.target.closest('[data-drop]');
+  if (d) { for (const key of d.dataset.drop.split(',')) BASE.delete(key); renderRest(); syncForm(); ($('rest').querySelector('[data-drop]') || $('f-q') || $('f-appears')).focus(); return; }
+  const en = e.target.closest('[data-ent]');
+  if (en) { BASE.set('entity', list(BASE.get('entity')).filter(id => id !== en.dataset.ent).join(',')); renderEnts(); syncForm(); ($('ents').querySelector('[data-ent]') || $('f-appears')).focus(); return; }
+  if (e.target.closest('#f-cancel')) { if (!formDirty() || confirm('Leave without saving the watch?')) closeForm(); }
+});
+// Arrow keys move along the kinds, as in a radio group.
+$('pane').addEventListener('keydown', e => {
+  if (MODE !== 'edit') return;
+  if (e.key === 'Escape') { e.stopPropagation(); if (!formDirty() || confirm('Leave without saving the watch?')) closeForm(); return; }
+  const k = e.target.closest('[data-kind]');
+  if (k && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+    e.preventDefault();
+    const all = [...$('kinds').querySelectorAll('[data-kind]')], i = all.indexOf(k) + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1);
+    all[(i + all.length) % all.length].click();
+  }
+});
+$('pane').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = m => { $('f-err').textContent = m; };
+  let query;
+  try { query = whatQuery(); } catch (x) { err(x.message); return; }
+  if (list(new URLSearchParams(query).get('entity')).length === 0 && new URLSearchParams(query).has('entity')) { err('Keep at least one entry to watch.'); return; }
+  const body = { ...formBody(), query, name: $('f-name').value.trim() || suggestName(query) };
+  if (!whens(body).length && !body.record) { err('Tick at least one choice under When to alert.'); $('f-appears').focus(); return; }
+  $('f-save').disabled = true;
+  try {
+    if (PENDING && body.query === 'entity=pending') {
+      $('f-save').textContent = 'Logging it…';
+      const [method, url, data] = PENDING.log;
+      try { await send(method, url, data); } catch (x) { throw new Error(`Could not log it in the Observatory: ${x.message}`); }
+      const e = await entryOf(PENDING.key, PENDING.kind, 30);
+      if (!e) throw new Error('It was logged, but has not reached the Logbook within half a minute. Press Start watching again.');
+      body.query = 'entity=' + e.id;
+      $('f-save').textContent = 'Start watching';
+    }
+    const w = EDIT ? await send('PATCH', `/api/labs/watches/${EDIT.id}`, body) : await send('POST', '/api/labs/watches', body);
+    EDIT = w; await loadWatches(); closeForm();
+  } catch (x) { err(x.message); $('f-save').disabled = false; $('f-save').textContent = EDIT ? 'Save changes' : 'Start watching'; }
+});
+addEventListener('beforeunload', e => { if (formDirty()) e.preventDefault(); });
+
+// A watch on what the Observatory shows (its Watch, on a band or a signal), which may not be
+// in the Logbook yet. Nothing is logged until the watch is made: Start watching logs it first
+// (PENDING), with the Observatory's own request, which is built here from the band's range or
+// the signal's id alone, so an address cannot make this page send anything else.
+let PENDING = null; // { key, kind, name, log: [method, url, body] }
+function logRequest(p) {
+  const lo = Math.round(+p.get('lo')), hi = Math.round(+p.get('hi')), sig = p.get('signal') || '';
+  if (p.get('kind') === 'band' && lo > 0 && hi > lo)
+    return { key: `observatory/band/${lo}-${hi}`, log: ['POST', '/tools/observatory/api/bands/log', { lo, hi, name: p.get('name') || '', lock: +p.get('lock') || 0 }] };
+  if (p.get('kind') === 'rf.signal' && /^\d+$/.test(sig))
+    return { key: `observatory/signal/${sig}`, log: ['PATCH', `/tools/observatory/api/signals/${sig}`, { logged: true }] };
+  return null;
+}
+// The Logbook entry of a key, waiting for it up to tries seconds (a tool sends what it logs every few seconds).
+async function entryOf(key, kind, tries = 1) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const e = ((await getJSON(`/api/labs/entities?${new URLSearchParams({ kind, q: key, limit: 10 })}`)).entities || []).find(x => x.key === key);
+      if (e) return e;
+    } catch { /* tried again */ }
+    if (i < tries - 1) await new Promise(r => setTimeout(r, 1000));
+  }
+  return null;
+}
+async function watchKey(p) {
+  const req = logRequest(p), kind = p.get('kind') || '', name = p.get('name') || '', identified = p.get('identified') === '1';
+  const key = req?.key || p.get('key') || '';
+  const e = await entryOf(key, kind);
+  if (e) { // logged already: the watch on it, or the form on it
+    const w = WATCHES.find(x => list(new URLSearchParams(x.query).get('entity')).includes(String(e.id)));
+    if (w) { pick(w.id); return; }
+    ENTITIES.set(String(e.id), e);
+    openForm(null, { query: 'entity=' + e.id, name, quiet: true, identified });
+    return;
+  }
+  if (!req) {
+    $('pane').innerHTML = `<div class="pane-head"><div class="t"><h2 class="title">It is not in the Logbook</h2>
+      <p class="sentence" style="margin-top:6px">“${esc(name || key)}” is not in the Logbook, so there is nothing to watch yet.</p></div></div>`;
+    return;
+  }
+  PENDING = { key, kind, name, log: req.log };
+  // Not logged yet, so what is known comes from the Observatory: the band's range, or the signal itself.
+  const pend = { name: name || key, source: 'observatory', kind, attrs: {} };
+  if (kind === 'band') pend.attrs = { lo: +p.get('lo'), hi: +p.get('hi') };
+  else try {
+    const s = await getJSON(`/tools/observatory/api/signals/${encodeURIComponent(p.get('signal'))}`);
+    Object.assign(pend, { freq_hz: s.center_hz, last_seen: s.last_seen, attrs: { bandwidth_hz: s.bandwidth_hz, modulation: s.modulation, band: s.band, service: s.service } });
+  } catch { /* named only */ }
+  ENTITIES.set('pending', pend);
+  openForm(null, { query: 'entity=pending', name, quiet: true, identified });
+}
+
+// ---------------------------------------------------------------- browser notifications
+// The UI kit shows them on any open Labs page once asked for here (Diphy.watchNotify).
+function renderNotify() {
+  const b = $('notify'), st = Diphy.watchNotify.state();
+  b.hidden = st === 'unsupported';
+  b.setAttribute('aria-pressed', String(st === 'on'));
+  b.disabled = st === 'blocked' || st === 'insecure';
+  $('notify-t').textContent = st === 'on' ? 'Notifying' : 'Notify me';
+  b.title = { on: 'Alerts show as notifications while a Labs page is open in this browser. Click to stop.',
+    off: 'Show alerts as notifications while a Labs page is open in this browser',
+    blocked: 'This browser blocks notifications from Labs: allow them in the site settings.',
+    insecure: 'Browsers only notify from https addresses (or localhost).' }[st] || '';
+}
+$('notify').onclick = async () => { await Diphy.watchNotify.toggle(); renderNotify(); };
+
+// ---------------------------------------------------------------- start
+Diphy.view({ mount: $('view-mount') });
+Howto.button('watch', $('howto-mount'));
+renderNotify();
+$('new').onclick = () => { if (MODE !== 'edit' || !formDirty() || confirm('Leave without saving the watch?')) openForm(null); };
+getJSON('/api/labs/tools').then(j => { TOOLS = j.tools; }).catch(() => {});
+renderView();
+loadWatches().then(() => {
+  // From the Logbook: /watch/?new=<filters>&name=<a name>[&identified=1]
+  // From the Observatory: ?key=<Logbook key>&kind=<kind>&name=…, for what it is logging now.
+  // From a link or a reload: ?w=<id> shows one watch, ?edit=<id> changes it.
+  const p = new URLSearchParams(location.search);
+  if (p.has('key')) { watchKey(p); return; }
+  if (p.has('new')) {
+    const q = p.get('new'), one = list(new URLSearchParams(q).get('entity')).length === 1;
+    openForm(null, { query: q, name: p.get('name') || '', quiet: one, identified: p.get('identified') === '1' });
+    return;
+  }
+  const w = WATCHES.find(x => x.id === +(p.get('edit') || p.get('w')));
+  if (w && p.has('edit')) { PICK = w.id; openForm(w); return; }
+  if (w) { PICK = w.id; renderList(); renderView(); }
+  loadAlerts().then(() => { LOOKED = SEEN_TOP; });
+});
+setInterval(() => { loadWatches(); loadAlerts(); }, 10000);
+</script>
+</body>
+</html>

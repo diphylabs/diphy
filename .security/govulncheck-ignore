@@ -1,0 +1,4 @@
+# Go vulnerabilities govulncheck may find reachable without failing CI, one per line:
+#   <GO-YYYY-NNNN>  <review-by YYYY-MM-DD>  <why it is not exploitable here, and who accepted it>
+# CI fails once the date has passed, until the line is renewed or removed.
+# See .security/README.md.

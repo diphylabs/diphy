@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Assistant · Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<script src="/ui/howto.js"></script>
+<script src="/ui/handbook.js"></script>
+<script src="/ui/ask.js"></script>
+<style>
+  /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css.
+     The conversation is the page: one reading column, the question field docked under it.
+     The model and its settings live in the header's model pill, like any other pill on the bench. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 var(--font); }
+  body { min-height: 100vh; display: flex; flex-direction: column; }
+  header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px 14px; padding: 8px 16px;
+    border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  button, input, textarea { font: inherit; color: var(--text); }
+  /* The bench's buttons, as on every page: the header's bell and View take this look. */
+  button { cursor: pointer; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; min-height: 28px; }
+  button:hover { border-color: var(--line-hi); }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  ::selection { background: var(--seg-on); color: var(--strong); }
+  a { color: var(--text); }
+  a:hover { color: var(--primary); }
+  code { font: 12px/1.5 var(--font-mono); background: var(--chip); border-radius: 5px; padding: 1px 5px; overflow-wrap: anywhere; }
+  button.primary { background: var(--primary-bg); border: 1px solid var(--primary-line); color: var(--primary-text); font-weight: 600;
+    border-radius: 6px; padding: 4px 12px; min-height: 30px; }
+  button.primary:hover { border-color: var(--primary); }
+  button.primary:disabled { opacity: .5; cursor: default; border-color: var(--primary-line); }
+  /* Quiet actions: soft text that turns the primary colour on hover, no fill and no underline. */
+  .act { background: none; border: 0; padding: 0; min-height: 24px; color: var(--text-soft); text-decoration: none; cursor: pointer; font: inherit; }
+  .act:hover { color: var(--primary); }
+  .act:disabled { opacity: .5; cursor: default; }
+  .act:disabled:hover { color: var(--text-soft); }
+
+  /* ---- the conversation */
+  .col { width: min(720px, 100%); margin: 0 auto; padding: 0 16px; }
+  main { flex: 1; padding: 28px 0 12px; }
+  .notice { margin-bottom: 18px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--primary-line); background: var(--primary-bg); color: var(--primary-text); }
+  .notice[hidden] { display: none; }
+  .thread { display: grid; gap: 30px; }
+  .ex { display: grid; gap: 10px; }
+  .q { justify-self: end; max-width: min(85%, 56ch); padding: 7px 12px; border-radius: 10px; background: var(--panel2);
+    color: var(--strong); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .q.cmd { font-family: var(--font-mono); font-size: 12.5px; }
+  .a { overflow-wrap: anywhere; max-width: 68ch; }
+  .a .body p { margin: 0 0 8px; }
+  .a .body p:last-child, .a .body ol:last-child, .a .body ul:last-child { margin-bottom: 0; }
+  .a .body ol, .a .body ul { margin: 0 0 8px; padding-left: 20px; }
+  .a .body li { margin: 3px 0; }
+  .a .body li::marker { color: var(--muted); }
+  .a .body b { color: var(--strong); font-weight: 600; }
+  .a .cite { font-size: 11px; vertical-align: super; line-height: 0; color: var(--accent2); text-decoration: none; padding: 0 1px; }
+  .a .cite:hover { color: var(--primary); }
+  .a .err { color: var(--err-soft); }
+  .a .wait { color: var(--muted); animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { .a .wait { animation: none; } }
+
+  /* Sources: one quiet line each under the answer, the number it cites, the page, what it opens. */
+  .a .body .src { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 3px; }
+  .a .body .src li { margin: 0; }
+  .src li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 6px; align-items: baseline; font-size: 12px; }
+  .src .n { color: var(--accent2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .src .s { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; min-width: 0; }
+  .src a { text-decoration: none; }
+  .src a.title { color: var(--muted); }
+  .src a.title:hover { color: var(--primary); }
+  .src a.go { color: var(--strong); font-weight: 600; }
+  .src a.go:hover { color: var(--primary); }
+
+  /* Empty state: what it knows, and questions to start from. */
+  .empty { padding: 8vh 0 0; color: var(--text-soft); max-width: 60ch; }
+  .empty h2 { font: 600 20px/1.3 var(--font-display); color: var(--strong); margin: 0 0 8px; }
+  .empty p { margin: 0 0 16px; }
+  .empty .by-line { margin-top: -8px; color: var(--muted); font-size: 12px; }
+  .empty .by-line .act { font-size: 12px; min-height: 0; color: var(--text-soft); }
+  .ideas { display: flex; flex-wrap: wrap; gap: 8px; }
+  /* Suggestions are proposals of the bench: a dashed outline that turns solid on hover. */
+  .ideas button { background: none; border: 1px dashed var(--line-hi); border-radius: 999px; padding: 4px 12px; min-height: 28px; color: var(--text-soft); }
+  .ideas button:hover { border-style: solid; color: var(--text); }
+  .ideas button:disabled { opacity: .5; cursor: default; }
+
+  /* ---- the question field, docked under the conversation */
+  .dock { position: sticky; bottom: 0; z-index: 5; padding: 10px 0 14px; background: var(--bg); }
+  .dock::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 24px; pointer-events: none;
+    background: linear-gradient(to bottom, transparent, var(--bg)); }
+  .field { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 12px; background: var(--panel); border: 1px solid var(--field-line); border-radius: 10px; }
+  .field:focus-within { border-color: var(--accent2); }
+  .field textarea { flex: 1; resize: none; border: 0; background: none; outline: none; padding: 5px 0; min-height: 30px; max-height: 160px;
+    line-height: 1.45; caret-color: var(--accent2); }
+  .field textarea::placeholder { color: var(--muted); opacity: 1; }
+  .field textarea:disabled { cursor: not-allowed; }
+  .field #stop { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; min-height: 30px; }
+  .field #stop:hover { border-color: var(--line-hi); }
+  .dock .hint { display: flex; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; margin-top: 6px; color: var(--muted); font-size: 11.5px; }
+  .dock .hint .act { font-size: 11.5px; min-height: 0; }
+  kbd { font: 11px var(--font-mono); background: var(--kbd); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; color: var(--text); }
+
+  /* ---- the model pill and its panel */
+  .pop.set { width: 360px; }
+  .pop .sub { margin: 2px 0 6px; color: var(--muted); font-size: 11.5px; }
+  .pop form { display: grid; gap: 8px; margin-bottom: 8px; }
+  .pop label.f { display: grid; gap: 3px; font-size: 11.5px; color: var(--muted); }
+  .pop input:not([type="radio"]), .pop select { font: 12.5px var(--font); color: var(--text); background: var(--panel2); border: 1px solid var(--field-line);
+    border-radius: 6px; padding: 4px 8px; min-height: 28px; caret-color: var(--accent2); min-width: 0; }
+  .pop input::placeholder { color: var(--muted); opacity: 1; }
+  .pop select:disabled { opacity: .6; }
+  .pop .row { display: flex; align-items: center; gap: 14px; }
+  .pop .row .act { font-size: 12px; }
+  .pop button.small { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; min-height: 26px; color: var(--text); font-size: 12px; }
+  .pop button.small:hover { border-color: var(--line-hi); }
+  .pop .msg { font-size: 11.5px; color: var(--muted); min-height: 0; }
+  .pop .msg.bad { color: var(--err-soft); }
+  .swrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; background: none; border: 0; padding: 4px 0;
+    min-height: 30px; color: var(--strong); font-weight: 600; text-align: left; }
+  .swrow .sw { position: relative; flex: none; width: 28px; height: 16px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line-hi);
+    transition: background .18s, border-color .18s; }
+  .swrow .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted);
+    transition: transform .18s ease-out, background .18s; }
+  .swrow[aria-checked="true"] .sw { background: var(--primary-bg); border-color: var(--primary-line); }
+  .swrow[aria-checked="true"] .sw::after { transform: translateX(12px); background: var(--primary); }
+  @media (prefers-reduced-motion: reduce) { .swrow .sw, .swrow .sw::after { transition: none; } }
+  .state { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 2px 8px; align-items: baseline; margin-top: 4px; font-size: 12px; }
+  .state .t { color: var(--text); }
+  .state .x { grid-column: 2; color: var(--muted); font-size: 11.5px; }
+  .sdot { width: 7px; height: 7px; border-radius: 50%; background: var(--dot-off); align-self: center; }
+  .sdot.ok { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .sdot.wait { background: var(--warn); }
+  .sdot.bad { background: var(--err); }
+
+  .pop details { margin-top: 8px; font-size: 12px; color: var(--text-soft); }
+  .pop details summary { cursor: pointer; color: var(--muted); font-size: 11.5px; min-height: 24px; display: inline-flex; align-items: center; }
+  .pop details summary:hover { color: var(--primary); }
+  .pop details p, .pop details ol { margin: 6px 0 0; }
+  .pop details ol { padding-left: 18px; }
+  .pop details li { margin: 4px 0; }
+  .pop h2 { display: flex; align-items: baseline; gap: 8px; }
+  .pop h2 .act { margin-left: auto; font-size: 11.5px; font-weight: 400; text-transform: none; letter-spacing: 0; min-height: 0; }
+  .missed { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 180px; overflow-y: auto; }
+  .missed li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 3px 0; font-size: 12px; }
+  .missed .when { color: var(--muted); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .missed .none { color: var(--muted); grid-template-columns: 1fr; }
+  #set-pill { min-height: 24px; }
+  #set-pill b { color: var(--text); font-weight: 600; }
+  @media (max-width: 640px) {
+    main { padding-top: 18px; }
+    .empty { padding-top: 4vh; }
+    .q { max-width: 92%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Assistant</h1>
+  <span style="flex:1"></span>
+  <div class="hbtns">
+    <div class="pop-wrap">
+      <button type="button" class="pill" id="set-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="set-pop"
+        title="The model and its settings"><i></i><span>Loading…</span> ▾</button>
+      <div class="pop set" id="set-pop" role="dialog" aria-label="The Assistant's language model" hidden>
+        <section>
+          <button type="button" class="swrow" id="enabled" role="switch" aria-checked="false">Answers written by a language model<span class="sw" aria-hidden="true"></span></button>
+          <p class="sub">The answers come from the Handbook and the station either way. A model writes them more fully: what the figures mean and what to do next.</p>
+          <div class="state" id="state"><span class="sdot"></span><span class="t">Loading…</span></div>
+        </section>
+        <section>
+          <h2>Model server</h2>
+          <form id="srv-form" autocomplete="off">
+            <label class="f">Address<input name="url" spellcheck="false" placeholder="http://host.docker.internal:11434" /></label>
+            <label class="f">Key, if it asks for one<input name="key" type="password" spellcheck="false" /></label>
+            <div class="row"><button type="submit" class="small">Connect</button><button type="button" class="act" id="srv-check">Check again</button></div>
+          </form>
+          <label class="f">Model<select id="srv-model"></select></label>
+          <details>
+            <summary>How to serve a model with Ollama</summary>
+            <ol>
+              <li>Install Ollama on the station's computer, or on another one on the network.</li>
+              <li>Pull a model: <code>ollama pull qwen3.5:2b</code>. Any model it serves will do.</li>
+              <li>On Linux, let it listen beyond its own computer: <code>OLLAMA_HOST=0.0.0.0</code> in its service.</li>
+              <li>Give its address above. On the same computer that is <code>http://host.docker.internal:11434</code>.</li>
+            </ol>
+            <p>LM Studio, llama.cpp's server and vLLM work the same way, at their own address.</p>
+          </details>
+          <p class="msg" id="set-msg"></p>
+        </section>
+        <section>
+          <h2>Questions it could not answer<button type="button" class="act" id="miss-clear" hidden>Clear</button></h2>
+          <ul class="missed" id="missed"><li class="none">None yet.</li></ul>
+        </section>
+      </div>
+    </div>
+    <span id="howto-mount"></span>
+    <span id="view-mount"></span>
+  </div>
+</header>
+
+<main>
+  <div class="col">
+    <div class="notice" id="load-msg" hidden></div>
+    <div class="thread" id="thread" aria-live="polite"></div>
+  </div>
+</main>
+
+<form class="dock" id="ask" autocomplete="off">
+  <div class="col">
+    <div class="field">
+      <textarea id="question" data-ask-here rows="1" maxlength="600" placeholder="Ask how to do something, or type /help" aria-label="Your question"></textarea>
+      <button type="submit" class="primary" id="send">Ask</button><button type="button" id="stop" hidden>Stop</button>
+    </div>
+    <div class="hint"><span>Answers come from the Handbook and the station's own pages, and can be wrong. Check the pages they link.</span>
+      <button type="button" class="act" id="clear" hidden>Start over</button></div>
+  </div>
+</form>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------------------------------------------------------------- the conversation
+// The Handbook search, the answer's HTML and the stream are the UI kit's (ui/ask.js), shared with
+// the C key's quick question on every page. The conversation is kept for this tab, with those.
+let CHAT = Ask.chat(), docsReady = false;
+const keep = () => Ask.keep(CHAT);
+let S = null, busy = null;
+
+const IDEAS = ['How do I give a radio to a tool?', 'How many alerts were there today?', 'Which radios are connected now?',
+  '/listen 145.5', 'How do I get an alert when a signal comes back?'];
+
+function emptyHTML() {
+  if (!S) return '';
+  const written = S.settings.enabled && S.server.state === 'ready', by = S.settings.server.model;
+  return `<div class="empty"><h2>Ask about the station</h2>
+    <p>It answers from every tool's guide and every band's page, and tells you what the station is doing now. Type <kbd>/</kbd> for the
+      commands, or <kbd>${Diphy.askKey}</kbd> on any page to ask from there.</p>
+    <p class="by-line">${written ? `${esc(by)} writes the answers.`
+      : 'The answers come straight from the Handbook and the station. A language model can write them more fully. <button type="button" class="act" id="open-set">Set one up</button>'}</p>
+    <div class="ideas">${IDEAS.map(q => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>`;
+}
+
+function renderThread() {
+  const t = $('thread');
+  const atEnd = innerHeight + scrollY >= document.body.scrollHeight - 80;
+  if (!CHAT.length) { t.innerHTML = emptyHTML(); $('clear').hidden = true; return; }
+  const out = [];
+  for (let i = 0; i < CHAT.length; i++) {
+    const m = CHAT[i];
+    if (m.role !== 'user') continue;
+    const a = CHAT[i + 1]?.role === 'assistant' ? CHAT[i + 1] : null;
+    let ans = '';
+    if (a) {
+      ans = `<div class="a"><div class="body">${Ask.answerBlockHTML(a, m.content)}</div></div>`;
+    }
+    out.push(`<article class="ex"><div class="q${m.content.startsWith('/') ? ' cmd' : ''}">${esc(m.content)}</div>${ans}</article>`);
+  }
+  t.innerHTML = out.join('');
+  $('clear').hidden = !!busy;
+  if (atEnd) scrollTo({ top: document.body.scrollHeight });
+}
+
+async function ask(q) {
+  q = q.trim();
+  if (!q || busy || !docsReady) return;
+  const prevQ = [...CHAT].reverse().find(m => m.role === 'user')?.content || '';
+  const srcs = Ask.search(q, prevQ, '').map(s => ({ title: s.title, text: s.text, page: s.page, links: s.links }));
+  const history = CHAT.filter(m => m.done !== false && !m.error).slice(-4).map(m => ({ role: m.role, content: Ask.said(m) }));
+  CHAT.push({ role: 'user', content: q });
+  const a = { role: 'assistant', content: '', srcs, done: false };
+  CHAT.push(a);
+  busy = new AbortController();
+  $('question').value = '';
+  fit();
+  setBusy(true);
+  renderThread();
+  scrollTo({ top: document.body.scrollHeight });
+  try {
+    await Ask.send(q, { srcs, history, signal: busy.signal, onSources: (n, replace) => { if (replace) srcs.length = 0; srcs.push(...n); renderThread(); },
+      onDraft: (d, by) => { a.draft = d; a.by = by; renderThread(); }, onText: t => { a.content += t; renderThread(); } });
+  } catch (e) {
+    if (e.name === 'AbortError') { if (!a.content) a.error = 'Stopped.'; }
+    else a.error = e.message || 'The Assistant did not answer.';
+  }
+  a.done = true;
+  if (!a.content && a.draft) { a.content = a.draft; a.by = undefined; } // the model did not write: the instant answer stands
+  busy = null;
+  keep();
+  setBusy(false);
+  renderThread();
+  if (a.content.startsWith(Ask.UNKNOWN)) loadMissed();
+}
+
+function setBusy(on) {
+  $('send').hidden = on;
+  $('stop').hidden = !on;
+  canAsk();
+}
+// It answers with or without a language model: a model writes the answers more fully.
+function canAsk() {
+  $('send').disabled = !docsReady || !!busy;
+}
+const fit = () => { const t = $('question'); t.style.height = 'auto'; t.style.height = Math.min(160, t.scrollHeight) + 'px'; };
+
+$('ask').addEventListener('submit', e => { e.preventDefault(); if (!$('send').disabled) ask($('question').value); });
+$('question').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!$('send').disabled) ask($('question').value); }
+});
+$('question').addEventListener('input', () => { fit(); canAsk(); });
+$('stop').addEventListener('click', () => busy?.abort());
+$('clear').addEventListener('click', () => { CHAT = []; keep(); renderThread(); $('question').focus(); });
+$('thread').addEventListener('click', e => {
+  const b = e.target.closest('[data-q]');
+  if (b && !b.disabled) ask(b.dataset.q);
+  if (e.target.closest('#open-set')) { e.stopPropagation(); togglePop(true); }
+});
+
+// ---------------------------------------------------------------- the model pill
+// How the model is: [dot, pill text, line, more]. The answers need no model either way.
+function stateOf() {
+  const set = S.settings, srv = S.server, name = set.server.model;
+  if (!set.enabled) return ['', 'No model', 'Off', name ? `Turn it on to have ${name} write the answers.` : 'Connect to a model server and choose a model.'];
+  if (srv.state === 'unreachable') return ['bad', name, 'The model server does not answer', srv.error || ''];
+  if (srv.state === 'nomodel') return ['bad', name || 'No model', name ? `The server has no ${name}` : 'Choose a model', 'Pick one of its models below.'];
+  if (srv.state === 'ready') return ['ok', name, `Answers written by ${name}`, `On ${set.server.url}`];
+  return ['wait', name, 'Connecting', ''];
+}
+
+let srvFilled = false;
+function renderSettings() {
+  const [cls, pill, t, x] = stateOf();
+  const p = $('set-pill');
+  p.className = 'pill' + (cls === 'ok' ? ' ok' : cls === 'wait' ? ' warn' : cls === 'bad' ? ' bad' : '');
+  p.innerHTML = `<i></i><span>${cls ? `<b>${esc(pill)}</b>` : esc(pill)}</span> ▾`;
+  $('enabled').setAttribute('aria-checked', String(!!S.settings.enabled));
+  $('state').innerHTML = `<span class="sdot ${cls}"></span><span class="t">${esc(t)}</span>${x ? `<span class="x">${esc(x)}</span>` : ''}`;
+
+  // The server: its address and key as saved (the key's ends only), and the models it has.
+  const f = $('srv-form');
+  if (!srvFilled && !f.contains(document.activeElement)) {
+    f.url.value = S.settings.server.url || '';
+    f.key.value = '';
+    f.key.placeholder = S.settings.server.key ? `Saved as ${S.settings.server.key}` : 'None';
+    srvFilled = true;
+  }
+  const sel = $('srv-model'), have = S.server.models || [], want = S.settings.server.model;
+  if (document.activeElement !== sel) {
+    const opts = have.map(m => [m, m]);
+    if (want && !have.includes(want)) opts.unshift([want, `${want} (not on the server now)`]);
+    if (!want) opts.unshift(['', have.length ? 'Choose a model' : 'No models yet']);
+    sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}"${v === want ? ' selected' : ''}>${esc(l)}</option>`).join('');
+    sel.disabled = !have.length && !want;
+  }
+}
+
+// focus: move into the panel (opened from the keyboard or the pill), not when a link opened it.
+function togglePop(open, focus = true) {
+  const pop = $('set-pop');
+  open ??= pop.hidden;
+  pop.hidden = !open;
+  $('set-pill').setAttribute('aria-expanded', String(open));
+  if (open) { $('set-msg').textContent = ''; srvFilled = false; if (S) renderSettings(); loadMissed(); if (focus) $('enabled').focus(); }
+}
+$('set-pill').addEventListener('click', e => { e.stopPropagation(); togglePop(); });
+document.addEventListener('click', e => { if (!$('set-pop').hidden && !e.target.closest('#set-pop, #set-pill')) togglePop(false); });
+$('set-pop').addEventListener('keydown', e => { if (e.key === 'Escape') { togglePop(false); $('set-pill').focus(); } });
+
+async function load() {
+  try {
+    const r = await fetch('api/status', { cache: 'no-store' });
+    S = await r.json();
+    $('load-msg').hidden = true;
+    renderSettings();
+    if (!CHAT.length) renderThread();
+    canAsk();
+  } catch (e) {
+    $('load-msg').hidden = false;
+    $('load-msg').textContent = 'The Assistant does not answer. Is its service running?';
+  }
+}
+
+async function call(method, url, body) {
+  const msg = $('set-msg');
+  const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { msg.className = 'msg bad'; msg.textContent = j.error || 'That did not work.'; return false; }
+  msg.className = 'msg'; msg.textContent = '';
+  await load();
+  if (!CHAT.length) renderThread();
+  return true;
+}
+// The settings as they are, with a change: the key goes back masked, which keeps the stored one.
+const save = change => call('PUT', 'api/settings', { ...S.settings, ...change, server: { ...S.settings.server, ...(change.server || {}) } });
+
+// Switching and choosing apply at once: there is nothing to save.
+$('enabled').addEventListener('click', () => save({ enabled: !S.settings.enabled }));
+$('srv-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target;
+  if (await save({ server: { url: f.url.value.trim(), key: f.key.value.trim() } })) { srvFilled = false; setTimeout(load, 1500); }
+});
+$('srv-check').addEventListener('click', async () => { await fetch('api/server/check', { method: 'POST' }); load(); });
+$('srv-model').addEventListener('change', e => save({ server: { model: e.target.value } }));
+
+// ---------------------------------------------------------------- what the Handbook missed
+async function loadMissed() {
+  try {
+    const { missed = [] } = await (await fetch('api/missed', { cache: 'no-store' })).json();
+    $('missed').innerHTML = missed.length ? missed.slice(0, 30).map(m => `<li><span>${esc(m.question)}</span>
+      <span class="when">${new Date(m.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></li>`).join('')
+      : '<li class="none">None yet. They show what the Handbook still lacks.</li>';
+    $('miss-clear').hidden = !missed.length;
+  } catch { /* shown on the next opening */ }
+}
+$('miss-clear').addEventListener('click', async () => {
+  if (confirm('Clear the questions it could not answer?')) { await call('DELETE', 'api/missed'); loadMissed(); }
+});
+
+// ---------------------------------------------------------------- start
+Diphy.view({ mount: $('view-mount') });
+Howto.button('assistant', $('howto-mount'));
+Ask.ready().then(() => { docsReady = true; canAsk(); });
+renderThread();
+// The C field's settings button comes here with #settings: the model pill opens.
+load().then(() => { if (location.hash === '#settings') { togglePop(true, false); history.replaceState(null, '', location.pathname); } });
+setInterval(load, 3000);
+</script>
+</body>
+</html>

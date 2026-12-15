@@ -1,0 +1,73 @@
+# The images CI builds, scans and publishes, and the files each is made from.
+# .github/scripts/changed-images.sh picks the images a pull request builds and scans: those whose
+# files it changes, leaving out changes to code alone (see code below). A v* tag, the weekly run
+# and manual runs build every image; only a v* tag publishes them.
+#
+# A path ending in / is a directory (everything under it); any other path is one file.
+# @name stands for the paths listed under groups.name.
+#
+# When the Dockerfile COPYs something new into an image, add it here: CI fails when a COPY
+# source in the Dockerfile belongs to no image and is not listed under unpublished.
+
+# A change to any of these builds every image.
+always:
+  - Dockerfile
+  - .github/images.yaml
+  - .github/workflows/ci.yml
+  - .github/scripts/changed-images.sh
+  - .github/scripts/bake-file.sh
+  - .github/scripts/scan-images.sh
+  - .github/scripts/trivy.sh
+  - .github/scripts/trivy-gate.sh
+  - .security/trivy-ignore.yaml
+  - LICENSE
+  - THIRD_PARTY_NOTICES.md
+
+# On a pull request, a change to these paths alone builds no image: go build, go vet and go test
+# # compile and test the code, Semgrep and Trivy (go.mod) scan it, and every image is built and
+# scanned before a release is published. A change to anything else an image is made from (the
+# Dockerfile, the SoapySDR pieces, the CI files above) still builds it on the pull request.
+code:
+  - go.mod
+  - go.sum
+  - cmd/
+  - internal/
+  - tools/
+  - ui/
+  - shell/
+  - config/
+
+groups:
+  go: [go.mod, go.sum, internal/]
+  soapy-client: [radios/diphy-soapy]
+  soapyremote: [radios/soapyremote-client-gone.patch]
+  map-vendor: [tools/aircraft/web/vendor/]
+
+images:
+  db: []
+  labs: ["@go", "@soapy-client", cmd/diphy/, shell/, ui/]
+  observatory: ["@go", "@soapy-client", cmd/observatory/, tools/observatory/, ui/, config/]
+  aircraft: ["@go", "@soapyremote", cmd/aircraft/, tools/aircraft/, ui/]
+  vessels: ["@go", "@soapyremote", "@map-vendor", cmd/vessels/, tools/vessels/, ui/]
+  sensors: ["@go", "@soapyremote", cmd/sensors/, tools/sensors/, ui/]
+  exposure: ["@go", cmd/exposure/, tools/exposure/, ui/]
+  science: ["@go", "@soapy-client", cmd/science/, tools/science/, ui/]
+  drones: ["@go", "@soapy-client", "@map-vendor", cmd/drones/, tools/drones/, ui/]
+  satellites: ["@go", "@soapy-client", "@map-vendor", cmd/satellites/, tools/satellites/, ui/]
+  wildlife: ["@go", "@soapy-client", cmd/wildlife/, tools/wildlife/, ui/]
+  flight-feeds: ["@go", cmd/flightfeeds/, tools/flightfeeds/, ui/]
+  ship-feeds: ["@go", cmd/shipfeeds/, tools/shipfeeds/, ui/]
+  assistant: ["@go", cmd/assistant/, tools/assistant/, ui/]
+  receiver: ["@go", cmd/receiver/, tools/receiver/, ui/]
+  radios: ["@soapyremote", radios/simdevice/]
+
+# Also built for linux/arm64 and published as <tag>-arm64 (receiver:latest-arm64 ...): the
+# Receiver runs natively on Apple Silicon (docker-compose.mac.yml), since OpenWebRX+'s radio
+# connector crashes under Rosetta.
+arm64: [receiver]
+
+# In the Dockerfile but not published as part of Diphy: relay is a trial.
+unpublished:
+  - cmd/relay/
+  - tools/relay/
+  - firmware/relay/

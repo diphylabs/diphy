@@ -1,0 +1,1928 @@
+#!/usr/bin/env python3
+"""diphy-soapy: SoapySDR helper for Diphy Labs (works with SoapyRemote radios).
+
+  diphy-soapy find --remote HOST:PORT
+      List the radios a SoapySDRServer offers, as JSON.
+
+  diphy-soapy sweep --args ARGS --range LO:HI:BIN [options]
+      Sweep LO..HI forever, printing rtl_power-style CSV rows
+      ("date, time, hz_low, hz_high, hz_step, samples, dB, ...").
+
+  diphy-soapy sweep --args ARGS --plan JSON [options]
+      Run a scan plan: several layers, each a range with its own bin width,
+      in one process (see cmd_plan). Rows are tagged with their layer.
+
+  diphy-soapy capture --args ARGS --freq HZ --rate HZ --samples N [options]
+      Record N samples and write them to stdout as signed 8-bit I/Q.
+
+  diphy-soapy fm --args ARGS --freq HZ --rate HZ --decim1 N --decim2 M [options]
+      Receive one narrow FM channel and write its audio to stdout, forever, as
+      signed 16-bit mono at RATE / N / M samples per second (for a packet
+      decoder such as Direwolf).
+
+  diphy-soapy settle --args ARGS [--a HZ --b HZ] [options]
+      Measure how long the radio takes to deliver samples from a new frequency
+      after a retune: what --settle (the Observatory's "Settle time") should be.
+
+  diphy-soapy hline --args ARGS [--freq HZ --rate HZ --integrate S --switch HZ] [options]
+      Integrate the spectrum around the 21 cm hydrogen line, frequency switched,
+      and print one calibrated spectrum per integration as a JSON line.
+
+  diphy-soapy meteors --args ARGS --freq HZ [--rate HZ] [options]
+      Watch a distant transmitter's carrier (GRAVES on 143.050 MHz) for meteor
+      echoes, and print each echo as a JSON line.
+
+  diphy-soapy doppler --args ARGS --carriers HZ[,HZ...] [--ref HZ] [options]
+      Track the frequency and level of carriers heard by the ionosphere (time
+      signal stations), once a second, as JSON lines.
+
+  diphy-soapy pulses --args ARGS --band LO:HI [--band LO:HI ...] [--snr DB] [options]
+      Watch bands for pulses of carrier (radio tags on animals: Motus coded tags,
+      collar beacons) and print each pulse as a JSON line: time, frequency, width, SNR.
+
+  diphy-soapy ble --args ARGS [--channels 37,38,39 --dwell S --all] [options]
+      Receive Bluetooth LE advertising (1M PHY, legacy advertisements) on the
+      advertising channels and print every packet with a good CRC as a JSON
+      line; without --all only those carrying drone Remote ID (ASTM F3411).
+
+  diphy-soapy satrec --args ARGS --freq HZ --rate HZ --out-rate HZ --out FILE --until UNIX [--mode baseband|audio --doppler JSON] [options]
+      Record a satellite's downlink through a pass, the Doppler shift taken out:
+      baseband (cs16, for SatDump) or FM audio (16-bit PCM), until UNIX time.
+
+ARGS is a SoapySDR device string such as
+  driver=remote,remote=tcp://host.docker.internal:55132,remote:driver=hackrf,serial=...
+Streams use TCP (remote:prot=tcp): UDP needs the server to reach the client,
+which fails through Docker's NAT.
+"""
+import argparse
+import datetime
+import json
+import math
+import queue
+import random
+import signal
+import sys
+import threading
+import time
+
+import numpy as np
+import SoapySDR
+from SoapySDR import SOAPY_SDR_RX, SOAPY_SDR_CF32, SOAPY_SDR_TIMEOUT
+
+# Per radio kind: sample rate for sweeping, and how long to discard after a retune
+# (samples already queued in the radio's USB buffers were taken at the old frequency).
+KINDS = {
+    "hackrf": {"rate": 20e6, "settle": 0.03, "stream": {}},
+    "rtlsdr": {"rate": 2.4e6, "settle": 0.05, "stream": {"buffers": "4", "bufflen": "32768"}},
+    # The simulator follows a retune at once; what SoapyRemote already queued at the
+    # old frequency is drained (`diphy-soapy settle` measures 0 ms after the drain).
+    "diphysim": {"rate": 2.4e6, "settle": 0.002, "stream": {}},
+}
+
+
+def kwargs_from(s):
+    out = {}
+    for part in s.split(","):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def log(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+def open_device(args, gain=None, settings=(), direct_sampling=False):
+    kw = kwargs_from(args)
+    if kw.get("driver") == "remote" or "remote" in kw:
+        kw.setdefault("remote:prot", "tcp")
+    try:
+        # A device string, not a dict: the Python bindings' dict conversion fails to match remote devices.
+        dev = SoapySDR.Device(",".join(f"{k}={v}" for k, v in kw.items()))
+    except Exception as e:  # noqa: BLE001 - surface the module's message
+        raise SystemExit(f"error: cannot open radio ({args}): {e}")
+    kind = (kw.get("remote:driver") or kw.get("driver") or dev.getDriverKey()).lower()
+    if kind == "remote":
+        kind = dev.getDriverKey().lower()
+    if direct_sampling:
+        try:
+            dev.writeSetting("direct_samp", "2")
+        except Exception as e:  # noqa: BLE001
+            log(f"warning: direct sampling not supported: {e}")
+    for s in settings:
+        k, _, v = s.partition("=")
+        dev.writeSetting(k, v)
+    if gain in (None, "", "auto"):
+        if dev.hasGainMode(SOAPY_SDR_RX, 0):
+            dev.setGainMode(SOAPY_SDR_RX, 0, True)
+    elif "=" in gain:  # per element: LNA=32,VGA=20,AMP=0
+        for k, v in kwargs_from(gain).items():
+            dev.setGain(SOAPY_SDR_RX, 0, k, float(v))
+    else:
+        dev.setGain(SOAPY_SDR_RX, 0, float(gain))
+    return dev, KINDS.get(kind, KINDS["rtlsdr"]), kind
+
+
+class Reader:
+    def __init__(self, dev, stream_args):
+        self.dev = dev
+        self.st = dev.setupStream(SOAPY_SDR_RX, SOAPY_SDR_CF32, [0], stream_args)
+        dev.activateStream(self.st)
+        self.buf = np.empty(1 << 16, np.complex64)
+        self.tuned = (None, 0.0)  # the frequency last tuned to, and when
+
+    def drain(self):
+        """Throw away whatever is already queued (non-blocking reads)."""
+        for _ in range(10000):
+            r = self.dev.readStream(self.st, [self.buf], len(self.buf), timeoutUs=0)
+            if r.ret <= 0:
+                return
+
+    def read(self, n, timeout=5.0):
+        out = np.empty(n, np.complex64)
+        got, deadline = 0, time.monotonic() + timeout
+        while got < n:
+            want = min(len(self.buf), n - got)
+            r = self.dev.readStream(self.st, [self.buf], want, timeoutUs=200000)
+            if r.ret > 0:
+                out[got:got + r.ret] = self.buf[:r.ret]
+                got += r.ret
+            elif r.ret == SOAPY_SDR_TIMEOUT:
+                if time.monotonic() > deadline:
+                    raise SystemExit("error: radio stopped streaming (timeout)")
+            elif r.ret < 0 and r.ret != -4:  # -4: overflow, samples were dropped; keep going
+                raise SystemExit(f"error: readStream failed ({SoapySDR.errToStr(r.ret)})")
+        return out
+
+    def tune(self, hz):
+        self.dev.setFrequency(SOAPY_SDR_RX, 0, hz)
+        self.tuned = (hz, time.monotonic())
+
+    def settle_at(self, hz, settle, rate):
+        """Be on hz with only samples from hz to come: retune unless already tuned there
+        (early, while the last hop was processed), drop what is queued, and discard
+        what is left of the settle time since the retune."""
+        if self.tuned[0] != hz:
+            self.tune(hz)
+        self.drain()
+        left = settle - (time.monotonic() - self.tuned[1])
+        if left > 0:
+            self.read(int(left * rate))
+
+    def close(self):
+        try:
+            self.dev.deactivateStream(self.st)
+            self.dev.closeStream(self.st)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def cmd_find(a):
+    host = a.remote if "://" in a.remote else "tcp://" + a.remote
+    found = SoapySDR.Device.enumerate({"driver": "remote", "remote": host, "remote:timeout": "2000000"})
+    out = []
+    for d in found:
+        d = {k: d[k] for k in d.keys()}
+        kind = d.get("remote:driver") or d.get("driver", "")
+        args = {k: v for k, v in d.items() if k in ("remote", "remote:driver", "serial", "device_id", "label")}
+        args["driver"] = "remote"
+        out.append({
+            "kind": kind,
+            "serial": d.get("serial", ""),
+            "label": d.get("label", ""),
+            "args": ",".join(f"{k}={v}" for k, v in args.items() if k != "label" and "," not in v),
+        })
+    json.dump(out, sys.stdout)
+    print()
+
+
+def window(n):
+    w = np.hanning(n).astype(np.float32)
+    return w, float(np.sum(w ** 2))
+
+
+def cmd_sweep(a):
+    lo, hi, bin_hz = (float(parse_hz(x)) for x in a.range.split(":"))
+    dev, kind, kname = open_device(a.args, a.gain, a.setting, a.direct_sampling)
+    rate = parse_hz(a.rate) if a.rate else kind["rate"]
+    dev.setSampleRate(SOAPY_SDR_RX, 0, rate)
+    rate = dev.getSampleRate(SOAPY_SDR_RX, 0)
+    n = 1 << max(6, math.ceil(math.log2(rate / max(bin_hz, 1))))
+    step = rate / n
+    crop = min(0.6, max(0.0, a.crop))
+    keep_lo, keep_hi = int(n * crop / 2), n - int(n * crop / 2)
+    usable = (keep_hi - keep_lo) * step
+    settle = kind["settle"] if a.settle is None else a.settle
+    frames = max(1, min(a.max_frames, int(a.integration * rate / n)))
+    w, wsum = window(n)
+    hops = []
+    c = lo + (n / 2 - keep_lo) * step  # first hop centre: its usable part starts at lo
+    while True:
+        hops.append(c)
+        if c - (n / 2) * step + keep_hi * step >= hi:
+            break
+        c += usable
+    log(f"sweep {kname}: {lo:.0f}-{hi:.0f} Hz, rate {rate:.0f}, fft {n} ({step:.1f} Hz bins), "
+        f"{len(hops)} hops, settle {settle * 1e3:.0f} ms, {frames} frames/hop")
+    rd = Reader(dev, kind["stream"])
+    dc = 2 if kname != "rtlsdr" or not a.direct_sampling else 0
+    try:
+        while True:
+            for i, c in enumerate(hops):
+                rd.settle_at(c, settle, rate)
+                x = rd.read(frames * n).reshape(frames, n)
+                rd.tune(hops[(i + 1) % len(hops)])  # the next hop settles while this one is worked out
+                spec = np.fft.fftshift(np.fft.fft(x * w, axis=1), axes=1)
+                p = np.mean(np.abs(spec) ** 2, axis=0) / wsum
+                if dc:  # the DC spike of zero-IF radios: replace with its neighbours
+                    m = n // 2
+                    p[m - dc:m + dc + 1] = (p[m - dc - 1] + p[m + dc + 1]) / 2
+                db = 10 * np.log10(np.maximum(p, 1e-20))
+                seg = db[keep_lo:keep_hi]
+                f0 = c - (n / 2) * step + keep_lo * step
+                t = datetime.datetime.now()
+                sys.stdout.write("%s, %s, %.0f, %.0f, %.2f, %d, %s\n" % (
+                    t.strftime("%Y-%m-%d"), t.strftime("%H:%M:%S.%f"), f0, f0 + len(seg) * step, step,
+                    frames * n, ", ".join("%.2f" % v for v in seg)))
+            sys.stdout.flush()
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        rd.close()
+
+
+def fft_size(rate, bin_hz):
+    return 1 << max(6, math.ceil(math.log2(rate / max(bin_hz, 1))))
+
+
+def hop_grid(lo, hi, n, step, keep_lo, keep_hi, offset=0.0):
+    """Hop centres whose usable parts cover lo..hi, the grid shifted down by offset."""
+    usable = (keep_hi - keep_lo) * step
+    c = lo + (n / 2 - keep_lo) * step - offset  # first hop: its usable part starts at lo - offset
+    hops = []
+    while True:
+        hops.append(c)
+        if c - (n / 2) * step + keep_hi * step >= hi:
+            return hops
+        c += usable
+
+
+class Layer:
+    """One range of a scan plan, at its own resolution. Its passes use two hop
+    grids half a hop apart (chosen at random each pass), so the DC residue, IQ
+    images and hop-edge steps (which follow the grid) land on different
+    frequencies while real signals stay put."""
+
+    def __init__(self, idx, spec, rate, crop, integration, max_frames):
+        self.idx = idx
+        self.lo, self.hi = float(spec["lo"]), float(spec["hi"])
+        self.revisit = float(spec.get("revisit", 0))
+        self.n = n = fft_size(rate, float(spec["bin"]))
+        self.step = rate / n
+        self.keep_lo, self.keep_hi = int(n * crop / 2), n - int(n * crop / 2)
+        self.usable = (self.keep_hi - self.keep_lo) * self.step
+        # Averaging beyond a few dozen frames hardly steadies a bin, but costs dwell time
+        # that revisits put to better use (fine bins have fewer frames anyway).
+        self.frames = max(1, min(max_frames, int(integration * rate / n)))
+        self.w, self.wsum = window(n)
+        self.grids = [hop_grid(self.lo, self.hi, n, self.step, self.keep_lo, self.keep_hi, off)
+                      for off in (0.0, self.usable / 2)]
+        self.phase = 0
+        self.due = 0.0
+
+    def covers(self, hz):
+        return self.lo <= hz <= self.hi
+
+
+class Planner:
+    """Interleaves the layers of a plan on one radio. Layers without a revisit
+    time (the survey) are swept continuously; between their hops, a band layer
+    whose revisit time is up gets a full pass, as long as band layers take less
+    than BAND_SHARE of the time. Revisit requests (a frequency on stdin) are
+    served first: one hop of the layer owning it, centred a quarter of a hop
+    away so the frequency is neither at DC nor at an edge."""
+
+    BAND_SHARE = 0.5
+    REVISITS_PER_S = 4
+
+    def __init__(self, dev, rd, rate, settle, dc, layers):
+        self.dev, self.rd, self.rate, self.settle, self.dc = dev, rd, rate, settle, dc
+        self.layers = layers
+        self.base = [L for L in layers if L.revisit <= 0]
+        self.bands = [L for L in layers if L.revisit > 0]
+        self.band_t = self.total_t = 0.0
+        self.requests = queue.Queue()
+        self.recent = []  # (time, layer, hz) of served revisits
+
+    def look(self, L, c, nxt=None):
+        self.rd.settle_at(c, self.settle, self.rate)
+        x = self.rd.read(L.frames * L.n).reshape(L.frames, L.n)
+        if nxt is not None:  # the next hop settles while this one is worked out (a revisit in between retunes again)
+            self.rd.tune(nxt)
+        pw = np.abs(np.fft.fftshift(np.fft.fft(x * L.w, axis=1), axes=1)) ** 2 / L.wsum
+        mean, peak = pw.mean(axis=0), pw.max(axis=0)
+        if self.dc:  # the DC spike of zero-IF radios: replace with its neighbours
+            m, d = L.n // 2, self.dc
+            for p in (mean, peak):
+                p[m - d:m + d + 1] = (p[m - d - 1] + p[m + d + 1]) / 2
+        return [10 * np.log10(np.maximum(p, 1e-20))[L.keep_lo:L.keep_hi] for p in (mean, peak)]
+
+    def emit(self, L, phase, c, nxt=None):
+        mean, peak = self.look(L, c, nxt)
+        f0 = c - (L.n / 2) * L.step + L.keep_lo * L.step
+        t = datetime.datetime.now()
+        sys.stdout.write("@%d/%d/%d, %s, %s, %.0f, %.0f, %.2f, %d, %s, |, %s\n" % (
+            L.idx, phase, L.frames, t.strftime("%Y-%m-%d"), t.strftime("%H:%M:%S.%f"), f0, f0 + len(mean) * L.step,
+            L.step, L.frames * L.n, ", ".join("%.2f" % v for v in mean), ", ".join("%.2f" % v for v in peak)))
+
+    def end(self, L, phase):
+        sys.stdout.write("@%d/%d/%d, end\n" % (L.idx, phase, L.frames))
+        sys.stdout.flush()
+
+    def timed(self, band, fn):
+        t0 = time.monotonic()
+        fn()
+        dt = time.monotonic() - t0
+        self.band_t, self.total_t = self.band_t * 0.99 + (dt if band else 0), self.total_t * 0.99 + dt
+
+    def read_requests(self):
+        for line in sys.stdin:
+            parts = line.split()
+            if len(parts) == 2 and parts[0] == "revisit":
+                try:
+                    self.requests.put(float(parts[1]))
+                except ValueError:
+                    pass
+
+    def revisit(self):
+        now = time.monotonic()
+        self.recent = [r for r in self.recent if now - r[0] < 1.0]
+        while len(self.recent) < self.REVISITS_PER_S:
+            try:
+                hz = self.requests.get_nowait()
+            except queue.Empty:
+                return
+            L = next((L for L in self.bands if L.covers(hz)), None) or next((L for L in self.base if L.covers(hz)), None)
+            if L is None or any(r[1] is L and abs(r[2] - hz) < L.usable / 4 for r in self.recent):
+                continue
+            self.recent.append((now, L, hz))
+            self.timed(True, lambda: (self.emit(L, 2, hz + L.usable / 4), self.end(L, 2)))
+
+    def band_pass(self):
+        now = time.monotonic()
+        due = [L for L in self.bands if L.due <= now]
+        if not due or (self.base and self.total_t > 0 and self.band_t / self.total_t >= self.BAND_SHARE):
+            return
+        if random.random() < 0.3:  # irregular timing even while the time share paces the passes
+            return
+        L = min(due, key=lambda L: L.due)
+        self.layer_pass(L, band=True)
+        # Jittered, so passes cannot lock to a periodic transmitter and always
+        # come round while it is off.
+        L.due = time.monotonic() + L.revisit * random.uniform(0.75, 1.25)
+
+    def layer_pass(self, L, between=None, band=False):
+        grid = L.grids[L.phase]
+        for i, c in enumerate(grid):
+            nxt = grid[i + 1] if i + 1 < len(grid) else None
+            self.timed(band, lambda: self.emit(L, L.phase, c, nxt))
+            if between:
+                sys.stdout.flush()
+                between()
+        self.end(L, L.phase)
+        # The next grid is drawn at random rather than alternated: a pass
+        # period that happens to be half a periodic transmitter's would
+        # otherwise always show it on one grid and never on the other.
+        L.phase = random.randrange(2)
+
+    def between(self):
+        self.revisit()
+        self.band_pass()
+
+    def run(self):
+        threading.Thread(target=self.read_requests, daemon=True).start()
+        while True:
+            for L in self.base or self.bands:
+                self.layer_pass(L, self.between if self.base else self.revisit)
+
+
+def cmd_plan(a):
+    plan = json.loads(a.plan)
+    dev, kind, kname = open_device(a.args, a.gain, a.setting, a.direct_sampling)
+    rate = parse_hz(a.rate) if a.rate else kind["rate"]
+    dev.setSampleRate(SOAPY_SDR_RX, 0, rate)
+    rate = dev.getSampleRate(SOAPY_SDR_RX, 0)
+    crop = min(0.6, max(0.0, a.crop))
+    settle = kind["settle"] if a.settle is None else a.settle
+    layers = [Layer(i, spec, rate, crop, a.integration, a.max_frames) for i, spec in enumerate(plan["layers"])]
+    for L in layers:
+        log(f"layer {L.idx}: {L.lo:.0f}-{L.hi:.0f} Hz, fft {L.n} ({L.step:.1f} Hz bins), {len(L.grids[0])} hops, "
+            f"{L.frames} frames/hop, " + (f"every {L.revisit:g} s" if L.revisit > 0 else "survey"))
+    rd = Reader(dev, kind["stream"])
+    dc = 2 if kname != "rtlsdr" or not a.direct_sampling else 0
+    try:
+        Planner(dev, rd, rate, settle, dc, layers).run()
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        rd.close()
+
+
+def cmd_capture(a):
+    dev, kind, _ = open_device(a.args, a.gain, a.setting, a.direct_sampling)
+    rate = parse_hz(a.rate)
+    dev.setSampleRate(SOAPY_SDR_RX, 0, rate)
+    dev.setFrequency(SOAPY_SDR_RX, 0, parse_hz(a.freq))
+    rd = Reader(dev, kind["stream"])
+    try:
+        rd.drain()
+        settle = kind["settle"] if a.settle is None else a.settle
+        if settle > 0:
+            rd.read(int(settle * rate))
+        x = rd.read(int(a.samples), timeout=10 + a.samples / rate)
+    finally:
+        rd.close()
+    iq = np.empty(2 * len(x), np.int8)
+    iq[0::2] = np.clip(np.round(x.real * 127), -128, 127)
+    iq[1::2] = np.clip(np.round(x.imag * 127), -128, 127)
+    sys.stdout.buffer.write(iq.tobytes())
+    sys.stdout.flush()
+
+
+def lowpass(n, cutoff):
+    """A windowed-sinc low-pass filter of n taps; cutoff as a share of the sample rate."""
+    t = np.arange(n) - (n - 1) / 2
+    h = np.sinc(2 * cutoff * t) * np.hamming(n)
+    return (h / h.sum()).astype(np.float32)
+
+
+def cmd_fm(a):
+    """One FM channel as audio. The radio is tuned off the channel, so its DC spike
+    stays out of it; the channel is mixed down to 0 Hz, averaged down by decim1
+    (a boxcar: its nulls fall where the aliases would land), low-pass filtered to
+    +-12 kHz and decimated by decim2, then FM-demodulated. Audio is 16-bit, about
+    2500 counts per kHz of deviation (full scale at 13 kHz, which leaves room for a
+    radio that is off frequency); Direwolf likes an audio level of about 50.
+
+    With --wide, a broadcast station: the channel is filtered to +-100 kHz and
+    demodulated before any second decimation, then the audio is low-pass filtered
+    to 15 kHz (or under half the audio rate), decimated by decim2 and de-emphasised
+    (--deemph, 50 us in Europe, 75 us in the Americas). Full deviation (75 kHz) is
+    24000 counts. Mono: the stereo pilot and difference signal are filtered away."""
+    if a.wide:
+        return fm_wide(a)
+    dev, kind, _ = open_device(a.args, a.gain, a.setting, a.direct_sampling)
+    rate = parse_hz(a.rate)
+    dev.setSampleRate(SOAPY_SDR_RX, 0, rate)
+    rate = dev.getSampleRate(SOAPY_SDR_RX, 0)
+    if a.ppm:
+        try:
+            dev.setFrequencyCorrection(SOAPY_SDR_RX, 0, float(a.ppm))
+        except Exception as e:  # noqa: BLE001
+            log(f"warning: frequency correction not supported: {e}")
+    d1, d2 = a.decim1, a.decim2
+    mid = rate / d1
+    if mid / d2 < 16000 or mid < 40000:
+        raise SystemExit(f"error: {rate:g} S/s / {d1} / {d2} leaves too little bandwidth for an FM channel")
+    offset = min(rate / 4, 100e3)
+    dev.setFrequency(SOAPY_SDR_RX, 0, parse_hz(a.freq) + offset)
+    taps = lowpass(64, min(12e3, 0.4 * mid / d2) / mid)
+    hist = np.zeros(len(taps) - 1, np.complex64)
+    block = d1 * d2 * max(1, int(0.05 * mid / d2))  # about 50 ms
+    step = np.exp(2j * np.pi * offset / rate * np.arange(block)).astype(np.complex64)  # the channel sits at -offset
+    turn = np.exp(2j * np.pi * offset / rate * block)
+    phase = np.complex64(1)
+    prev = np.complex64(1)
+    gain = mid / d2 / (2 * np.pi) * 2.5  # rad/sample -> Hz -> counts
+    out = sys.stdout.buffer
+    rd = Reader(dev, kind["stream"])
+    log(f"fm: {fmt_hz(parse_hz(a.freq))}, {rate:g} S/s, audio {mid / d2:g} S/s")
+    try:
+        rd.drain()
+        while True:
+            x = rd.read(block) * step * phase
+            phase = np.complex64(phase * turn)
+            phase /= abs(phase)
+            x = x.reshape(-1, d1).mean(axis=1) if d1 > 1 else x
+            y = np.convolve(np.concatenate((hist, x)), taps, "valid")[::d2]
+            hist = x[-len(hist):]
+            z = np.concatenate(([prev], y))
+            prev = y[-1]
+            audio = np.angle(z[1:] * np.conj(z[:-1])) * gain
+            out.write(np.clip(audio, -32767, 32767).astype("<i2").tobytes())
+            out.flush()
+    except BrokenPipeError:
+        pass
+    finally:
+        rd.close()
+
+
+def fm_wide(a):
+    dev, kind, _ = open_device(a.args, a.gain, a.setting, a.direct_sampling)
+    rate = parse_hz(a.rate)
+    dev.setSampleRate(SOAPY_SDR_RX, 0, rate)
+    rate = dev.getSampleRate(SOAPY_SDR_RX, 0)
+    if a.ppm:
+        try:
+            dev.setFrequencyCorrection(SOAPY_SDR_RX, 0, float(a.ppm))
+        except Exception as e:  # noqa: BLE001
+            log(f"warning: frequency correction not supported: {e}")
+    d1, d2 = a.decim1, a.decim2
+    mid = rate / d1
+    out_rate = mid / d2
+    if mid < 200e3 or out_rate < 8000:
+        raise SystemExit(f"error: {rate:g} S/s / {d1} / {d2} leaves too little bandwidth for a broadcast station")
+    # Off the channel by more than its half width, where the rate allows it.
+    offset = min(rate / 4, 250e3)
+    dev.setFrequency(SOAPY_SDR_RX, 0, parse_hz(a.freq) + offset)
+    chan = lowpass(65, min(100e3, 0.45 * mid) / mid)
+    aud = lowpass(65, min(15e3, 0.45 * out_rate) / mid)
+    hist1 = np.zeros(len(chan) - 1, np.complex64)
+    hist2 = np.zeros(len(aud) - 1, np.float32)
+    block = d1 * d2 * max(1, int(0.05 * out_rate))  # about 50 ms
+    step = np.exp(2j * np.pi * offset / rate * np.arange(block)).astype(np.complex64)
+    turn = np.exp(2j * np.pi * offset / rate * block)
+    phase = np.complex64(1)
+    prev = np.complex64(1)
+    gain = mid / (2 * np.pi) / 75e3 * 24000  # rad/sample -> Hz -> counts
+    tau = a.deemph * 1e-6
+    alpha = 1 - math.exp(-1 / (out_rate * tau)) if tau > 0 else 1.0
+    de = 0.0
+    out = sys.stdout.buffer
+    rd = Reader(dev, kind["stream"])
+    log(f"fm: {fmt_hz(parse_hz(a.freq))} broadcast, {rate:g} S/s, audio {out_rate:g} S/s")
+    try:
+        rd.drain()
+        while True:
+            x = rd.read(block) * step * phase
+            phase = np.complex64(phase * turn)
+            phase /= abs(phase)
+            x = x.reshape(-1, d1).mean(axis=1) if d1 > 1 else x
+            y = np.convolve(np.concatenate((hist1, x)), chan, "valid")
+            hist1 = x[-len(hist1):]
+            z = np.concatenate(([prev], y))
+            prev = y[-1]
+            dem = (np.angle(z[1:] * np.conj(z[:-1])) * gain).astype(np.float32)
+            w = np.convolve(np.concatenate((hist2, dem)), aud, "valid")[::d2]
+            hist2 = dem[-len(hist2):]
+            if alpha < 1:  # one pole, at the audio rate (a few hundred samples a block)
+                o = np.empty_like(w)
+                for i, v in enumerate(w):
+                    de += alpha * (v - de)
+                    o[i] = de
+                w = o
+            out.write(np.clip(w, -32767, 32767).astype("<i2").tobytes())
+            out.flush()
+    except BrokenPipeError:
+        pass
+    finally:
+        rd.close()
+
+
+def cmd_settle(a):
+    """Retune between a and b (one with a strong signal, one without) and find, in
+    samples read after the retune, when the spectrum stops looking like the old
+    frequency's: the settle time a sweep must discard. Reports the worst trial."""
+    dev, kind, kname = open_device(a.args, a.gain, a.setting, a.direct_sampling)
+    rate = parse_hz(a.rate) if a.rate else kind["rate"]
+    dev.setSampleRate(SOAPY_SDR_RX, 0, rate)
+    rate = dev.getSampleRate(SOAPY_SDR_RX, 0)
+    fa, fb = parse_hz(a.a), parse_hz(a.b)
+    n = 256
+    w, wsum = window(n)
+    blk = max(1, int(0.0005 * rate / n))  # frames per 0.5 ms block
+    span = 0.25                            # seconds looked at after each retune
+
+    def spectra(x):
+        x = x[: len(x) // (n * blk) * n * blk].reshape(-1, blk, n)
+        return 10 * np.log10(np.mean(np.abs(np.fft.fft(x * w, axis=2)) ** 2, axis=1) / wsum + 1e-20)
+
+    rd = Reader(dev, kind["stream"])
+    try:
+        def steady(hz):
+            rd.tune(hz)
+            time.sleep(0.4)
+            rd.drain()
+            return np.median(spectra(rd.read(int(0.05 * rate))), axis=0)
+
+        ref = {fa: steady(fa), fb: steady(fb)}
+        gap = float(np.mean(np.abs(ref[fa] - ref[fb])))
+        if gap < 3:
+            raise SystemExit(f"error: {a.a} and {a.b} look alike ({gap:.1f} dB apart): pick a frequency with a strong signal for --a")
+        worst = []
+        for t in range(a.trials):
+            frm, to = (fa, fb) if t % 2 == 0 else (fb, fa)
+            rd.tune(frm)
+            time.sleep(0.3)
+            rd.tune(to)
+            rd.drain()
+            s = spectra(rd.read(int(span * rate)))
+            # A block is settled once it looks more like the new frequency than the old one.
+            far = np.mean(np.abs(s - ref[to]), axis=1) >= np.mean(np.abs(s - ref[frm]), axis=1)
+            last = int(np.nonzero(far)[0].max()) + 1 if far.any() else 0
+            worst.append(last * blk * n / rate)
+            log(f"trial {t + 1}: {fmt_hz(frm)} -> {fmt_hz(to)}: settled after {worst[-1] * 1e3:.1f} ms")
+        need = max(worst)
+        print(json.dumps({"radio": kname, "rate": rate, "settle_s": round(need, 4),
+                          "suggested_s": round(need * 1.5 + 0.002, 4), "default_s": kind["settle"]}))
+    finally:
+        rd.close()
+
+
+# ---------------------------------------------------------------- science
+# Measurements for the Science tool. Each prints JSON lines on stdout: one per
+# result (a spectrum, an echo, a carrier reading) and a "status" line now and
+# then, so a quiet sky still shows the radio is working.
+
+C_KMS = 299792.458
+HI_REST = 1420405751.768  # Hz, the 21 cm line of neutral hydrogen
+
+
+def emit(obj):
+    sys.stdout.write(json.dumps(obj, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+def utc(t=None):
+    t = time.time() if t is None else t
+    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def set_ppm(dev, ppm):
+    if ppm:
+        try:
+            dev.setFrequencyCorrection(SOAPY_SDR_RX, 0, float(ppm))
+        except Exception as e:  # noqa: BLE001
+            log(f"warning: frequency correction not supported: {e}")
+
+
+class Mixer:
+    """A phase-continuous oscillator that moves a frequency offset (Hz) to 0 Hz.
+    The phase comes from the sample count in float64, so it does not drift over days.
+    When the offset is a simple fraction of the rate (1 MHz at 4 MS/s), the
+    oscillator repeats every few samples and is read from a table instead."""
+
+    def __init__(self, offset, rate):
+        from fractions import Fraction
+        self.k = offset / rate
+        self.n = 0
+        fr = Fraction(self.k).limit_denominator(4096)
+        self.period = fr.denominator if abs(float(fr) - self.k) < 1e-12 else 0
+        if self.period:
+            self.table = np.exp(-2j * np.pi * (fr.numerator * np.arange(self.period) / self.period % 1.0)).astype(np.complex64)
+            self.tiled = np.zeros(0, np.complex64)
+
+    def __call__(self, x):
+        n0 = self.n
+        self.n += len(x)
+        if self.period:
+            need = len(x) + self.period
+            if len(self.tiled) < need:
+                self.tiled = np.tile(self.table, need // self.period + 1)
+            s = n0 % self.period
+            return x * self.tiled[s:s + len(x)]
+        cyc = (self.k * (n0 + np.arange(len(x)))) % 1.0
+        return x * np.exp(-2j * np.pi * cyc).astype(np.complex64)
+
+
+class Decimator:
+    """Averaging by d1 (a boxcar), then a windowed-sinc low-pass and keeping every
+    d2-th sample: from the radio's rate down to a narrow channel, block by block."""
+
+    def __init__(self, d1, d2, cutoff, taps=129):
+        self.d1, self.d2 = d1, d2
+        self.h = lowpass(taps, cutoff) if d2 > 1 else None
+        self.hist = np.zeros(taps - 1, np.complex64) if d2 > 1 else None
+        self.rest1 = np.zeros(0, np.complex64)
+        self.phase2 = 0
+
+    def __call__(self, x):
+        if self.d1 > 1:
+            x = np.concatenate((self.rest1, x))
+            n = len(x) // self.d1 * self.d1
+            self.rest1 = x[n:]
+            x = x[:n].reshape(-1, self.d1).mean(axis=1)
+        if self.h is None:
+            return x
+        y = np.convolve(np.concatenate((self.hist, x)), self.h, "valid")
+        self.hist = np.concatenate((self.hist, x))[-len(self.hist):]
+        out = y[self.phase2::self.d2]
+        self.phase2 = (self.phase2 - len(y)) % self.d2
+        return out.astype(np.complex64)
+
+
+def hline_coords(lat, lon, height, az, el, t):
+    """Where the antenna points (az/el) at time t, as RA/Dec and Galactic l/b, and
+    the velocity to add to a topocentric radial velocity to make it relative to
+    the local standard of rest (km/s). astropy does the astronomy, as in Virgo;
+    nothing is downloaded (no IERS updates: the server may be offline)."""
+    import warnings
+    import astropy.units as u
+    from astropy.coordinates import AltAz, EarthLocation, FK4, SkyCoord
+    from astropy.time import Time
+    from astropy.utils import iers
+    iers.conf.auto_download = False
+    iers.conf.auto_max_age = None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        loc = EarthLocation(lat=lat * u.deg, lon=lon * u.deg, height=height * u.m)
+        tt = Time(t, format="unix")
+        c = SkyCoord(az=az * u.deg, alt=el * u.deg, frame=AltAz(obstime=tt, location=loc)).icrs
+        c = SkyCoord(ra=c.ra, dec=c.dec, frame="icrs")
+        bary = c.radial_velocity_correction(kind="barycentric", obstime=tt, location=loc).to(u.km / u.s).value
+        # The Sun moves at 20 km/s towards RA 18h, Dec +30° (B1900) relative to the LSR (kinematic, as astropy's LSRK).
+        apex = SkyCoord(ra=270 * u.deg, dec=30 * u.deg, frame=FK4(equinox="B1900")).icrs
+        lsr = 20.0 * math.cos(c.separation(apex).rad)
+        g = c.galactic
+    return {"ra": round(c.ra.hour, 4), "dec": round(c.dec.deg, 3), "l": round(g.l.deg, 3), "b": round(g.b.deg, 3),
+            "vlsr_corr": round(bary + lsr, 3)}
+
+
+def hline_reduce(on, off, f0, df, rest, line_kms, out_bins, order=1):
+    """One calibrated spectrum from averaged ON and OFF power spectra (as in Virgo:
+    ON / OFF, then a baseline fitted outside the line and removed). The ratio is
+    in units of the system temperature: 0.05 is a line 5 % above the noise.
+    Without OFF (no switching), ON is divided by its own smoothed baseline."""
+    n = len(on)
+    f = f0 + df * np.arange(n)
+    v = C_KMS * (rest - f) / rest  # topocentric radial velocity, radio convention
+    base = np.abs(v) > line_kms
+    if off is not None:
+        r = on / np.maximum(off, 1e-30) - 1
+    else:
+        r = on / np.maximum(np.median(on[base]) if base.any() else np.median(on), 1e-30) - 1
+    if base.sum() > order + 2:
+        p = np.polyfit(f[base] - f.mean(), r[base], order)
+        r = r - np.polyval(p, f - f.mean())
+    k = max(1, math.ceil(n / out_bins))
+    m = n // k * k
+    r = r[:m].reshape(-1, k).mean(axis=1)
+    f = f[:m].reshape(-1, k).mean(axis=1)
+    v = C_KMS * (rest - f) / rest
+    base = np.abs(v) > line_kms
+    d = np.diff(r[base]) if base.sum() > 3 else np.diff(r)
+    noise = float(np.std(d) / math.sqrt(2)) if len(d) else 0.0
+    inside = ~base
+    i = int(np.argmax(np.where(inside, r, -np.inf))) if inside.any() else int(np.argmax(r))
+    return {"f0": float(f[0]), "df": float(f[1] - f[0]) if len(f) > 1 else df, "ratio": [round(float(x), 5) for x in r],
+            "noise": round(noise, 6), "peak": round(float(r[i]), 5), "peak_hz": float(f[i]),
+            "snr": round(float(r[i]) / noise, 2) if noise > 0 else 0.0,
+            "area": round(float(np.sum(r[inside]) * abs(C_KMS * (f[1] - f[0]) / rest)) if len(f) > 1 else 0.0, 4)}
+
+
+def cmd_hline(a):
+    """Frequency switching: the radio dwells on the line (ON), then a few MHz away
+    (OFF), over and over. OFF has the same receiver ripple but no hydrogen, so
+    ON / OFF leaves the line on a flat baseline. Each integration prints one
+    spectrum, with where the antenna pointed if its position and pointing are set."""
+    dev, kind, kname = open_device(a.args, a.gain, a.setting, a.direct_sampling)
+    rate = parse_hz(a.rate) if a.rate else kind["rate"]
+    dev.setSampleRate(SOAPY_SDR_RX, 0, rate)
+    rate = dev.getSampleRate(SOAPY_SDR_RX, 0)
+    set_ppm(dev, a.ppm)
+    rest = parse_hz(a.freq)
+    switch = parse_hz(a.switch) if a.switch not in ("0", "", "off") else 0.0
+    n = fft_size(rate, rate / a.bins)
+    step = rate / n
+    keep = int(n * min(0.45, max(0.0, a.crop)) / 2)
+    w, wsum = window(n)
+    settle = kind["settle"] if a.settle is None else a.settle
+    frames = max(1, int(a.dwell * rate / n))
+    coords = None not in (a.lat, a.lon, a.az, a.el)
+    log(f"hline {kname}: {rest:.0f} Hz, rate {rate:.0f}, fft {n} ({step:.0f} Hz bins), "
+        f"{'switching ' + fmt_hz(switch) if switch else 'no switching'}, {a.integrate:g} s per spectrum")
+    rd = Reader(dev, kind["stream"])
+    m = n // 2
+
+    def look(c):
+        rd.settle_at(c, settle, rate)
+        x = rd.read(frames * n).reshape(frames, n)
+        p = np.mean(np.abs(np.fft.fftshift(np.fft.fft(x * w, axis=1), axes=1)) ** 2, axis=0) / wsum
+        p[m - 2:m + 3] = (p[m - 3] + p[m + 3]) / 2  # the DC spike of zero-IF radios
+        return p
+
+    try:
+        last_status = 0.0
+        while True:
+            t0 = time.time()
+            on = np.zeros(n)
+            off = np.zeros(n) if switch else None
+            looks = 0
+            while time.time() - t0 < a.integrate:
+                on += look(rest)
+                if switch:
+                    off += look(rest + switch)
+                looks += 1
+                if time.time() - last_status > 10:
+                    last_status = time.time()
+                    emit({"type": "status", "t": utc(), "progress": round(min(1.0, (time.time() - t0) / a.integrate), 3)})
+            t1 = time.time()
+            on /= looks
+            if switch:
+                off /= looks
+            sl = slice(keep, n - keep)
+            f0 = rest - (n / 2) * step + keep * step
+            res = hline_reduce(on[sl], off[sl] if switch else None, f0, step, rest, a.line_kms, a.out_bins)
+            res.update({"type": "spectrum", "start": utc(t0), "end": utc(t1), "rest": rest, "seconds_on": round(looks * frames * n / rate, 2),
+                        "switched": bool(switch), "power_db": round(10 * math.log10(max(float(np.mean(on[sl])), 1e-30)), 2)})
+            if coords:
+                try:
+                    res["coords"] = hline_coords(a.lat, a.lon, a.height, a.az, a.el, (t0 + t1) / 2)
+                except Exception as e:  # noqa: BLE001 - astropy missing or failing: the spectrum still counts
+                    log(f"warning: coordinates: {e}")
+            emit(res)
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        rd.close()
+
+
+class EchoDetector:
+    """Meteor echoes in a narrow window around a carrier, from power spectra one
+    frame at a time, the way Echoes does it: an echo starts when the strongest bin
+    rises UP dB above the noise and ends once it has stayed under DOWN dB for JOIN
+    seconds. "The noise" is where the strongest bin of a quiet frame usually is
+    (with hundreds of bins, noise alone peaks about 10 dB above their median), so
+    noise alone hardly ever starts an echo; both are followed while no echo is on.
+    An echo's reported strength is its peak against the median bin.
+    Bins that are 15 dB above the median most of the time (a local carrier, a birdie) are
+    masked, so they cannot trigger echoes forever; nothing is detected during the
+    first WARMUP seconds, while the mask settles."""
+
+    WARMUP = 30.0  # seconds
+    OCC_TAU = 30.0  # seconds over which a bin's occupancy is followed
+
+    def __init__(self, nbins, frame_s, df, up, down, join, longest, img_bins=64, img_frames=200):
+        self.nb, self.dt, self.df = nbins, frame_s, df
+        self.up, self.down, self.join, self.longest = up, down, join, longest
+        self.noise = None
+        self.occ = np.zeros(nbins)  # per bin: share of the time above UP
+        self.mask = np.zeros(nbins, bool)
+        self.pre = []     # the last half second of frames before an echo
+        self.cur = None
+        self.img_bins, self.img_frames = img_bins, img_frames
+        self.frames = 0
+
+    def push(self, t, p):
+        """One power spectrum p (linear) at time t; returns a finished echo or None."""
+        self.frames += 1
+        med = float(np.median(p))
+        if self.noise is None:
+            self.noise, self.ref = med, 10 * math.log10(max(float(p.max()), 1e-30))
+        a = min(1.0, self.dt / self.OCC_TAU)
+        self.occ = self.occ * (1 - a) + (p > self.noise * 10 ** 1.5) * a  # 15 dB over the median: never noise alone
+        self.mask = np.convolve(self.occ > 0.5, np.ones(5), "same") > 0  # with the window's main lobe either side
+        q = np.where(self.mask, med, p)
+        i = int(np.argmax(q))
+        top = 10 * math.log10(max(float(q[i]), 1e-30))
+        b = min(1.0, self.dt / 30) if self.frames * self.dt >= self.WARMUP else 0.1
+        if self.frames * self.dt < self.WARMUP:
+            self.noise, self.ref = self.noise * (1 - b) + med * b, self.ref * (1 - b) + top * b
+            return None
+        over = top - self.ref
+        snr = top - 10 * math.log10(max(self.noise, 1e-30))
+        row = 10 * np.log10(np.maximum(q, 1e-30) / max(self.noise, 1e-30))
+        out = None
+        if self.cur is None:
+            if over >= self.up:
+                self.cur = {"start": t, "last": t, "peak": snr, "peak_bin": i, "rows": list(self.pre)}
+            else:
+                self.noise, self.ref = self.noise * (1 - b) + med * b, self.ref * (1 - b) + top * b
+                self.pre.append(row)
+                self.pre = self.pre[-max(1, int(0.5 / self.dt)):]
+        if self.cur is not None:
+            c = self.cur
+            if len(c["rows"]) < self.img_frames:
+                c["rows"].append(row)
+            if over >= self.down:
+                c["last"] = t
+                if snr > c["peak"]:
+                    c["peak"], c["peak_bin"] = snr, i
+            if t - c["last"] > self.join or t - c["start"] > self.longest:
+                out = self.finish(t)
+        return out
+
+    def finish(self, t):
+        c, self.cur = self.cur, None
+        self.pre = []
+        dur = c["last"] - c["start"] + self.dt
+        rows = np.array(c["rows"])
+        k = max(1, self.nb // self.img_bins)
+        rows = rows[:, :rows.shape[1] // k * k].reshape(len(rows), -1, k).max(axis=2)
+        img = np.clip(rows / 40 * 255, 0, 255).astype(np.uint8)  # 0 to 40 dB above the noise
+        import base64
+        return {"start": c["start"], "duration": round(dur, 2), "peak_snr": round(c["peak"], 1),
+                "doppler": round((c["peak_bin"] - self.nb / 2) * self.df, 1), "long": t - c["start"] > self.longest,
+                "img": base64.b64encode(img.tobytes()).decode(), "img_w": int(img.shape[1]), "img_h": int(img.shape[0]),
+                "img_dt": self.dt}
+
+
+def cmd_meteors(a):
+    """Forward scatter: the transmitter is beyond the horizon, so its carrier is
+    only heard when a meteor's ionised trail reflects it for a moment. The radio
+    is tuned off the carrier (its DC spike stays away), the window around the
+    carrier is mixed down and narrowed, and power spectra of about RES Hz go to
+    the detector, two frames per window length."""
+    dev, kind, kname = open_device(a.args, a.gain, a.setting, a.direct_sampling)
+    rate = parse_hz(a.rate)
+    dev.setSampleRate(SOAPY_SDR_RX, 0, rate)
+    rate = dev.getSampleRate(SOAPY_SDR_RX, 0)
+    set_ppm(dev, a.ppm)
+    freq = parse_hz(a.freq)
+    offset = min(rate / 4, 100e3)
+    dev.setFrequency(SOAPY_SDR_RX, 0, freq - offset)  # the carrier sits at +offset
+    span = a.span
+    d1 = max(1, int(rate / (span * 8)))
+    mid = rate / d1
+    d2 = max(1, int(round(mid / (span * 2))))
+    fs = mid / d2
+    n = 1 << max(5, math.ceil(math.log2(fs / a.res)))
+    df = fs / n
+    hop = n // 2
+    nb = int(span / df) // 2 * 2
+    lo = n // 2 - nb // 2
+    mix, dec = Mixer(offset, rate), Decimator(d1, d2, 0.45 * fs / mid)
+    det = EchoDetector(nb, hop / fs, df, a.up, a.down, a.join, a.longest)
+    w, wsum = window(n)
+    log(f"meteors {kname}: {fmt_hz(freq)}, rate {rate:g}, channel {fs:.0f} S/s, {df:.1f} Hz bins, ±{span / 2:.0f} Hz")
+    rd = Reader(dev, kind["stream"])
+    buf = np.zeros(0, np.complex64)
+    t_buf = time.time()
+    last_status = 0.0
+    found = 0
+    try:
+        rd.drain()
+        while True:
+            x = dec(mix(rd.read(int(rate * 0.05))))
+            buf = np.concatenate((buf, x))
+            while len(buf) >= n:
+                p = np.abs(np.fft.fftshift(np.fft.fft(buf[:n] * w))) ** 2 / wsum
+                t = t_buf + n / fs / 2
+                buf, t_buf = buf[hop:], t_buf + hop / fs
+                e = det.push(t, p[lo:lo + nb])
+                if e is not None:
+                    found += 1
+                    e.update({"type": "echo", "start": utc(e["start"]), "freq": freq})
+                    emit(e)
+            # the buffer's clock follows the wall clock (dropped samples, slow reads)
+            t_buf = max(t_buf, time.time() - len(buf) / fs - 1.0)
+            if time.time() - last_status > 10:
+                last_status = time.time()
+                emit({"type": "status", "t": utc(), "noise_db": round(10 * math.log10(max(det.noise or 1e-30, 1e-30)), 2),
+                      "masked": int(det.mask.sum()), "echoes": found, "in_echo": det.cur is not None})
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        rd.close()
+
+
+def carrier_peak(x, fs, search, pad=16):
+    """The strongest line within ±search Hz of 0 in x (complex baseband at fs): its
+    frequency (parabolic interpolation on a zero-padded spectrum, so a fraction of
+    a bin), its level in dB, and how far it stands above the median there."""
+    n = len(x)
+    w = np.hanning(n)
+    nf = 1 << math.ceil(math.log2(n * pad))
+    p = np.abs(np.fft.fftshift(np.fft.fft(x * w, nf))) ** 2 / np.sum(w) ** 2
+    f = (np.arange(nf) - nf // 2) * fs / nf
+    sel = np.nonzero(np.abs(f) <= search)[0]
+    i = sel[int(np.argmax(p[sel]))]
+    off = f[i]
+    if 0 < i < nf - 1:
+        a, b, c = (10 * np.log10(max(p[j], 1e-30)) for j in (i - 1, i, i + 1))
+        den = a - 2 * b + c
+        if den < 0:
+            off += 0.5 * (a - c) / den * fs / nf
+    near = np.abs(f[sel] - f[i]) > 4 * fs / n  # beyond the line's own main lobe
+    floor = float(np.median(p[sel][near])) if near.any() else 1e-30
+    level = 10 * math.log10(max(p[i], 1e-30))
+    return float(off), level, level - 10 * math.log10(max(floor, 1e-30))
+
+
+def cmd_doppler(a):
+    """Carrier Doppler, as HamSCI's Grape does with fldigi's frequency measurement
+    mode: the frequency of a time-signal station's carrier moves by a fraction of a
+    hertz as the layer of the ionosphere that reflects it rises and falls. Each
+    carrier is mixed down, narrowed to about FS Hz, and the last WINDOW seconds are
+    looked at once a second. The radio's own clock error shows in every carrier
+    alike; a ground-wave carrier given as --ref measures it, so it can be taken out."""
+    carriers = [parse_hz(x) for x in a.carriers.split(",") if x.strip()]
+    ref = parse_hz(a.ref) if a.ref else None
+    allf = carriers + ([ref] if ref else [])
+    dev, kind, kname = open_device(a.args, a.gain, a.setting, a.direct_sampling)
+    rate = parse_hz(a.rate)
+    dev.setSampleRate(SOAPY_SDR_RX, 0, rate)
+    rate = dev.getSampleRate(SOAPY_SDR_RX, 0)
+    set_ppm(dev, a.ppm)
+    centre = (min(allf) + max(allf)) / 2
+    if any(abs(f - centre) < 5e3 for f in allf):  # keep every carrier off the DC spike
+        centre -= min(rate / 8, 25e3)
+    if max(abs(f - centre) for f in allf) > 0.4 * rate:
+        raise SystemExit(f"error: the carriers span more than the radio's {rate:g} S/s: set a higher sample rate")
+    dev.setFrequency(SOAPY_SDR_RX, 0, centre)
+    d1 = max(1, int(rate / 2000))
+    mid = rate / d1
+    d2 = max(1, int(round(mid / a.fs)))
+    fs = mid / d2
+    chans = [(f, Mixer(f - centre, rate), Decimator(d1, d2, 0.4 * fs / mid), f == ref) for f in allf]
+    keep = int(a.window * fs)
+    bufs = [np.zeros(0, np.complex64) for _ in chans]
+    log(f"doppler {kname}: {', '.join(fmt_hz(f) for f in carriers)}{' ref ' + fmt_hz(ref) if ref else ''}, "
+        f"centre {fmt_hz(centre)}, rate {rate:g}, channel {fs:.1f} S/s, window {a.window:g} s")
+    rd = Reader(dev, kind["stream"])
+    try:
+        rd.drain()
+        nxt = math.floor(time.time()) + 1
+        while True:
+            x = rd.read(int(rate * 0.1))
+            for k, (f, mix, dec, _) in enumerate(chans):
+                bufs[k] = np.concatenate((bufs[k], dec(mix(x))))[-keep:]
+            now = time.time()
+            if now < nxt:
+                continue
+            nxt = math.floor(now) + 1
+            if len(bufs[0]) < keep // 2:
+                continue
+            for k, (f, _, _, is_ref) in enumerate(chans):
+                off, level, snr = carrier_peak(bufs[k], fs, a.search)
+                emit({"type": "carrier", "t": utc(math.floor(now)), "freq": f, "ref": is_ref, "offset": round(off, 4),
+                      "level_db": round(level, 2), "snr_db": round(snr, 2)})
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        rd.close()
+
+
+# ---------------------------------------------------------------- pulsed tags and beacons
+# For the Wildlife tool: radio tags on animals send short pulses of plain carrier.
+# Motus coded tags (Lotek NanoTags) send bursts of four 2.5 ms pulses whose gaps
+# carry the tag's code; collar beacons send one longer pulse (10 to 60 ms) about
+# once a second. The detector works as SensorGnome's does (lotek-plugins,
+# FindPulseFD): short FFT frames in bins of about 2 kHz, their power averaged over
+# a pulse length and compared with each bin's own noise, so the noise rarely
+# passes a 6 dB threshold; then each pulse's frequency is measured finely from
+# its own samples.
+
+
+class PulseClock:
+    """Wall-clock time of the radio's samples: counted from the first read, moved on
+    when the radio dropped samples (the count falls behind the wall clock)."""
+
+    def __init__(self, rate):
+        self.rate, self.start, self.n = rate, None, 0
+
+    def advance(self, n):
+        now = time.time()
+        if self.start is None:
+            self.start = now - n / self.rate
+        self.n += n
+        lag = now - (self.start + self.n / self.rate)
+        if lag > 1.0:
+            self.start += lag - 0.2
+
+    def at(self, sample):
+        return self.start + sample / self.rate
+
+
+class PulseWindow:
+    """One watched band (lo..hi Hz), mixed to 0 Hz and narrowed, cut into
+    half-overlapping FFT frames. A pulse is a run of frames whose power, averaged
+    over a pulse length, stands SNR above that bin's noise; runs in neighbouring
+    bins are one pulse. Two lengths are looked at: a tag's 2.5 ms, and 10 ms for
+    the longer, weaker pulses of collar beacons (a lower threshold, since the
+    longer average varies less). A run longer than max_s is a carrier: pulses
+    near one are left out while it lasts, and a carrier that stays is the floor."""
+
+    LONG_S = 0.010     # the second averaging length
+    LONG_MIN_S = 0.006  # a pulse from it counts only when at least this wide
+    BUSY_S = 2.0       # pulses within a bin of a carrier are dropped for this long after it
+    FLOOR_S = 30.0     # a carrier there this long is taken as the bin's noise
+
+    def __init__(self, lo, hi, centre, rate, plen, bin_hz, snr_db, max_s):
+        self.lo, self.hi, self.f0 = lo, hi, (lo + hi) / 2
+        width = hi - lo
+        want = max(width * 1.25, 8 * bin_hz)
+        d1 = max(1, int(rate / (want * 8)))
+        mid = rate / d1
+        d2 = max(1, int(mid // want))
+        self.fs = mid / d2
+        self.decim = d1 * d2
+        self.mix = Mixer(self.f0 - centre, rate)
+        self.dec = Decimator(d1, d2, min((width / 2 + bin_hz) / mid, 0.45 * self.fs / mid))
+        self.n = max(8, int(round(self.fs / bin_hz)))
+        self.hop = self.n // 2
+        self.w = np.hanning(self.n).astype(np.float32)
+        self.norm = float(np.sum(self.w)) ** 2  # a full-scale tone is 0 dB
+        f = (np.arange(self.n) - self.n // 2) * self.fs / self.n
+        self.sel = np.nonzero(np.abs(f) <= width / 2 + self.fs / self.n / 2)[0]
+        self.freqs = f[self.sel]
+        nb = len(self.sel)
+        frames = lambda sec: max(1, int(round((sec - self.n / self.fs) / (self.hop / self.fs))) + 1)
+        self.scales = [{"k": frames(plen), "thr": 10 ** (snr_db / 10), "open": {}},
+                       {"k": frames(max(self.LONG_S, plen)), "thr": 10 ** ((snr_db - 3) / 10), "open": {}}]
+        self.kmax = max(sc["k"] for sc in self.scales)
+        self.frames_per_s = self.fs / self.hop
+        self.max_frames = int(max_s * self.frames_per_s)
+        self.keep = self.max_frames + self.kmax + 8  # raw frames kept for measuring a pulse
+        self.hist = np.zeros((self.kmax - 1, nb), np.float32)  # the frames before this block, for the averages
+        self.raw = np.zeros((0, nb), np.float32)
+        self.raw0 = 0  # absolute index of raw[0]
+        self.frame0 = 0  # absolute index of the next frame
+        self.buf = np.zeros(0, np.complex64)
+        self.samples = np.zeros(0, np.complex64)  # the narrowed samples of the kept frames
+        self.samples0 = 0
+        self.noise = None
+        self.pending = []  # short pulses waiting until a long one could have covered them
+        self.longs = []    # recent long pulses: (first frame, frame after, bin)
+        self.pulses = 0
+        self.busy = {}     # bin -> [frame a carrier was first there, frame it was last there]
+
+    def push(self, x):
+        """Takes radio samples; returns the pulses settled by them, as (centre sample
+        at the narrowed rate, width s, Hz, snr dB, level dB, noise dB)."""
+        y = self.dec(self.mix(x))
+        self.buf = np.concatenate((self.buf, y))
+        nf = (len(self.buf) - self.n) // self.hop + 1 if len(self.buf) >= self.n else 0
+        if nf <= 0:
+            return []
+        idx = np.arange(nf)[:, None] * self.hop + np.arange(self.n)[None, :]
+        spec = np.fft.fftshift(np.fft.fft(self.buf[idx] * self.w, axis=1), axes=1)[:, self.sel]
+        p = (np.abs(spec) ** 2 / self.norm).astype(np.float32)
+        used = nf * self.hop
+        self.samples = np.concatenate((self.samples, self.buf[:used]))
+        self.buf = self.buf[used:]
+        first = self.frame0
+        self.frame0 += nf
+        if self.noise is None:
+            self.noise = np.median(p, axis=0) / math.log(2)  # a frame's power in noise is exponential: its median is ln 2 of its mean
+        both = np.vstack((self.hist, p))
+        c = np.cumsum(np.vstack((np.zeros((1, p.shape[1]), np.float32), both)), axis=0)
+        self.hist = both[len(both) - (self.kmax - 1):] if self.kmax > 1 else self.hist
+        self.raw = np.vstack((self.raw, p))
+        quiet = np.ones(p.shape[1], bool)
+        found = []
+        for i, sc in enumerate(self.scales):
+            k = sc["k"]
+            s = (c[len(c) - nf:] - c[len(c) - nf - k:len(c) - k]) / k  # each frame's power, averaged over k frames
+            above = s > sc["thr"] * self.noise
+            quiet &= ~above.any(axis=0)
+            for b in sc["open"]:
+                quiet[b] = False
+            for g in self._merge(self._runs(above, first, sc)):
+                m = self._measure(g, k, 10 * math.log10(sc["thr"]) - 1)
+                if m is not None:
+                    found.append((i,) + m)
+        # The noise follows the bins where nothing is on: a pulse or a carrier does not raise it.
+        med = np.median(p, axis=0) / math.log(2)
+        self.noise[quiet] = 0.95 * self.noise[quiet] + 0.05 * med[quiet]
+        for b, (since, last) in list(self.busy.items()):
+            if last < first - self.BUSY_S * self.frames_per_s:
+                del self.busy[b]
+            elif last - since > self.FLOOR_S * self.frames_per_s:  # it stays: it is the floor now
+                self.noise[b] = max(self.noise[b], med[b])
+                self.busy[b][0] = last
+        out = []
+        for i, fa, fz, b, m in found:
+            if i == 1:
+                if m[1] >= self.LONG_MIN_S:
+                    self.longs.append((fa, fz, b))
+                    out.append((fa, b, m))
+            else:
+                self.pending.append((fa, fz, b, m))
+        settle = self.frame0 - self.scales[1]["k"] - 2
+        keep = []
+        for fa, fz, b, m in self.pending:
+            if fz > settle:
+                keep.append((fa, fz, b, m))
+            elif not any(abs(b - lb) <= 1 and fa < lz and la < fz for la, lz, lb in self.longs):
+                out.append((fa, b, m))
+        self.pending = keep
+        self.longs = [q for q in self.longs if q[1] > settle - self.max_frames]
+        out = [m for fa, b, m in sorted(out, key=lambda q: q[0])
+               if not any(abs(b - cb) <= 1 for cb in self.busy)]
+        cut = max(0, len(self.raw) - self.keep)
+        starts = [st for sc in self.scales for st, long in sc["open"].values() if not long]  # a carrier's run holds nothing
+        if starts:
+            cut = min(cut, min(starts) - self.kmax - self.raw0)
+        cut = max(0, cut)
+        self.raw, self.raw0 = self.raw[cut:], self.raw0 + cut
+        drop = max(0, (self.raw0 * self.hop) - self.samples0)
+        self.samples, self.samples0 = self.samples[drop:], self.samples0 + drop
+        self.pulses += len(out)
+        return out
+
+    def _runs(self, above, first, sc):
+        """The runs of frames above the threshold that ended in this block, per bin,
+        as (bin, first frame, frame after the last). A run still going past
+        max_frames is a carrier: it marks its bin busy and is never a pulse."""
+        done, op = [], sc["open"]
+        end = first + above.shape[0]
+        active = set(np.nonzero(above.any(axis=0))[0].tolist()) | set(op)
+        for b in active:
+            col = above[:, b].astype(np.int8)
+            was = b in op
+            d = np.diff(np.concatenate(([1 if was else 0], col)))
+            rises, falls = np.nonzero(d == 1)[0], np.nonzero(d == -1)[0]
+            starts = ([op[b][0]] if was else []) + [first + int(i) for i in rises]
+            longs = ([op[b][1]] if was else []) + [False] * len(rises)
+            for i, fall in enumerate(falls):
+                if not longs[i] and first + fall - starts[i] <= self.max_frames:
+                    done.append((b, starts[i], first + int(fall)))
+            if col[-1]:
+                st, long = starts[len(falls)], longs[len(falls)] or end - starts[len(falls)] > self.max_frames
+                op[b] = [st, long]
+                if long:
+                    self.busy.setdefault(b, [end, end])[1] = end
+            else:
+                op.pop(b, None)
+        return done
+
+    def _merge(self, runs):
+        """Runs that overlap in time in neighbouring bins are one pulse."""
+        runs.sort(key=lambda r: (r[1], r[0]))
+        groups = []
+        for r in runs:
+            for g in groups:
+                if any(abs(r[0] - q[0]) <= 1 and r[1] < q[2] and q[1] < r[2] for q in g):
+                    g.append(r)
+                    break
+            else:
+                groups.append([r])
+        return groups
+
+    def _measure(self, group, k, min_db):
+        """A pulse from its runs: the bin it is strongest in, its width between the
+        half-power points of the raw frames there, its centre (power-weighted), its
+        level and its frequency. Returns (first frame, frame after, bin, pulse), the
+        frames being those its runs cover, or None when it is too faint once measured."""
+        lo = min(r[1] for r in group) - (k - 1)
+        hi = max(r[2] for r in group)
+        a, z = max(lo, self.raw0) - self.raw0, hi - self.raw0
+        if z - a < 1:
+            return None
+        seg = self.raw[a:z]
+        bins = sorted({r[0] for r in group})
+        b = bins[int(np.argmax((seg[:, bins] / self.noise[bins]).max(axis=0)))]
+        col = seg[:, b] - self.noise[b]
+        pk = float(col.max())
+        on = np.nonzero(col > pk / 2)[0]
+        if len(on) == 0:
+            return None
+        f1, f2 = int(on[0]), int(on[-1])
+        width = (f2 - f1 + 1) * self.hop / self.fs
+        wts = np.clip(col[f1:f2 + 1], 0, None)
+        mid = f1 + (float(np.sum(wts * np.arange(len(wts))) / np.sum(wts)) if wts.sum() > 0 else (f2 - f1) / 2)
+        level = float(np.mean(seg[f1:f2 + 1, b]))
+        nz = float(self.noise[b])
+        centre = (self.raw0 + a + mid) * self.hop + self.n / 2
+        freq = self.f0 + self._fine(self.raw0 + a + f1, self.raw0 + a + f2, self.freqs[b])
+        snr = 10 * math.log10(max(level - nz, 1e-30) / max(nz, 1e-30))
+        if snr < min_db:  # several pulses smeared by the long average, or noise
+            return None
+        pulse = (centre, width, freq, snr, 10 * math.log10(max(level, 1e-30)), 10 * math.log10(max(nz, 1e-30)))
+        return lo, hi, b, pulse
+
+    def _fine(self, fa, fz, coarse):
+        """The pulse's frequency from its own samples (frames fa..fz): a zero-padded
+        spectrum near the coarse bin, its peak interpolated."""
+        i0, i1 = fa * self.hop - self.samples0, fz * self.hop + self.n - self.samples0
+        x = self.samples[max(0, i0):max(0, i1)]
+        if len(x) < 8:
+            return float(coarse)
+        nf = 1 << math.ceil(math.log2(len(x) * 16))
+        p = np.abs(np.fft.fftshift(np.fft.fft(x * np.hanning(len(x)), nf))) ** 2
+        f = (np.arange(nf) - nf // 2) * self.fs / nf
+        near = np.nonzero(np.abs(f - coarse) <= 1.5 * self.fs / self.n)[0]
+        if len(near) == 0:
+            return float(coarse)
+        i = near[int(np.argmax(p[near]))]
+        off = f[i]
+        if 0 < i < nf - 1:
+            ya, yb, yc = (10 * math.log10(max(p[j], 1e-30)) for j in (i - 1, i, i + 1))
+            den = ya - 2 * yb + yc
+            if den < 0:
+                off += 0.5 * (ya - yc) / den * self.fs / nf
+        return float(off)
+
+
+def pulse_centre(windows, rate):
+    """Where to tune: every window within the clean middle of the band, and the
+    radio's DC spike outside them when it can be (else outside the first)."""
+    lo, hi = min(w[0] for w in windows), max(w[1] for w in windows)
+    if hi - lo > 0.84 * rate:
+        raise SystemExit(f"error: the watched bands span {fmt_hz(hi - lo)}, more than the radio's {rate:g} S/s can hold: "
+                         "set a higher sample rate or fewer frequencies")
+    cands = [(lo + hi) / 2, lo - 8e3, hi + 8e3] + [e + d for w in windows for e in w for d in (-8e3, 8e3)]
+    fits = [c for c in cands if max(hi - c, c - lo) <= 0.42 * rate]
+    inside = lambda c, ws: any(w[0] - 3e3 <= c <= w[1] + 3e3 for w in ws)
+    for c in fits:
+        if not inside(c, windows):
+            return c
+    for c in fits:
+        if not inside(c, windows[:1]):
+            return c
+    return (lo + hi) / 2
+
+
+def cmd_pulses(a):
+    """Pulses of carrier in the watched bands (--band LO:HI, repeatable), each
+    printed as a JSON line with its time (unix seconds, to 10 µs: the gaps between
+    a coded tag's pulses identify it), frequency, width, SNR and level."""
+    windows = []
+    for b in a.band:
+        lo, _, hi = b.partition(":")
+        lo, hi = parse_hz(lo), parse_hz(hi or lo)
+        if hi < lo:
+            lo, hi = hi, lo
+        if hi - lo < 4 * a.bin:  # a single frequency: a little either side
+            m = (lo + hi) / 2
+            lo, hi = m - 2 * a.bin, m + 2 * a.bin
+        windows.append((lo, hi))
+    if not windows:
+        raise SystemExit("error: no band to watch (--band LO:HI)")
+    dev, kind, kname = open_device(a.args, a.gain, a.setting, a.direct_sampling)
+    rate = parse_hz(a.rate)
+    dev.setSampleRate(SOAPY_SDR_RX, 0, rate)
+    rate = dev.getSampleRate(SOAPY_SDR_RX, 0)
+    set_ppm(dev, a.ppm)
+    centre = pulse_centre(windows, rate)
+    dev.setFrequency(SOAPY_SDR_RX, 0, centre)
+    plen, max_s = a.pulse_ms / 1000, a.max_ms / 1000
+    wins = [PulseWindow(lo, hi, centre, rate, plen, a.bin, a.snr, max_s) for lo, hi in windows]
+    clock = PulseClock(rate)
+    log(f"pulses {kname}: centre {fmt_hz(centre)}, rate {rate:g}, " + ", ".join(
+        f"{fmt_hz(w.lo)}–{fmt_hz(w.hi)} ({w.fs:.0f} S/s, {w.fs / w.n:.0f} Hz bins, {w.scales[0]['k']} frames a pulse)" for w in wins))
+    rd = Reader(dev, kind["stream"])
+    last_status = time.time()
+    try:
+        rd.drain()
+        while True:
+            x = rd.read(int(rate * 0.05))
+            clock.advance(len(x))
+            for k, w in enumerate(wins):
+                for c, width, f, snr, level, nz in w.push(x):
+                    emit({"type": "pulse", "ts": round(clock.at(c * w.decim), 5), "band": k, "freq": round(f, 1),
+                          "width_ms": round(width * 1000, 2), "snr": round(snr, 1), "sig": round(level, 1), "noise": round(nz, 1)})
+            now = time.time()
+            if now - last_status >= 10:
+                last_status = now
+                bands = []
+                for w in wins:
+                    busy = sorted(float(w.f0 + w.freqs[b]) for b, at in w.busy.items() if now - at < 15)
+                    w.busy = {b: at for b, at in w.busy.items() if now - at < 15}
+                    bands.append({"lo": w.lo, "hi": w.hi, "pulses": w.pulses, "busy": [round(f) for f in busy],
+                                  "noise_db": round(10 * math.log10(max(float(np.median(w.noise)) if w.noise is not None else 1e-30, 1e-30)), 1)})
+                emit({"type": "status", "t": utc(), "centre": centre, "rate": rate, "bands": bands})
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        rd.close()
+
+
+# ---------------------------------------------------------------- Bluetooth LE advertising
+# For the Drones tool: Remote ID (ASTM F3411) is broadcast in Bluetooth LE
+# advertisements. A packet on the 1M PHY is GFSK at 1 Mbit/s (±250 kHz): a
+# preamble, the advertising access address 0x8E89BED6, then the PDU and a 24-bit
+# CRC, both whitened, every byte least significant bit first (Core Spec Vol 6 B).
+
+BLE_AA = 0x8E89BED6
+BLE_AA_BITS = np.array([(BLE_AA >> i) & 1 for i in range(32)], np.int8)
+BLE_CHANNELS = {37: 2402e6, 38: 2426e6, 39: 2480e6}
+RID_UUID = 0xFFFA     # ASTM F3411 Remote ID service data
+RID_APP_CODE = 0x0D   # "Open Drone ID" application code in the service data
+
+
+def ble_whitening(n, channel):
+    """The whitening bits for a channel: the 7-bit LFSR x^7 + x^4 + 1, position 0
+    set to 1 and positions 1..6 to the channel index (most significant bit in
+    position 1); each output bit is position 6, which is fed back to positions 0 and 4."""
+    reg = [1] + [(channel >> (5 - i)) & 1 for i in range(6)]
+    out = np.empty(n, np.int8)
+    for k in range(n):
+        o = reg[6]
+        out[k] = o
+        reg = [o, reg[0], reg[1], reg[2], reg[3] ^ o, reg[4], reg[5]]
+    return out
+
+
+_WHITEN = {ch: ble_whitening(8 * (2 + 255 + 3), ch) for ch in BLE_CHANNELS}
+
+
+def ble_crc(pdu, init=0x555555):
+    """The CRC-24 of a PDU as its three bytes on air (as scapy's BTLE.compute_crc):
+    polynomial x^24+x^10+x^9+x^6+x^4+x^3+x+1, in the bit-reversed form 0x5A6000."""
+    def rev8(b):
+        return int(f"{b:08b}"[::-1], 2)
+    state = rev8(init & 0xFF) | rev8((init >> 8) & 0xFF) << 8 | rev8((init >> 16) & 0xFF) << 16
+    for byte in pdu:
+        for _ in range(8):
+            nxt = (state ^ byte) & 1
+            byte >>= 1
+            state >>= 1
+            if nxt:
+                state |= 1 << 23
+                state ^= 0x5A6000
+    return bytes([state & 0xFF, (state >> 8) & 0xFF, (state >> 16) & 0xFF])
+
+
+def bytes_to_bits(data):
+    return np.unpackbits(np.frombuffer(bytes(data), np.uint8), bitorder="little").astype(np.int8)
+
+
+def bits_to_bytes(bits):
+    return np.packbits(np.asarray(bits, np.uint8), bitorder="little").tobytes()
+
+
+def ble_air_bits(pdu, channel):
+    """The bits of an advertising packet as sent (for tests): preamble, access
+    address, then the whitened PDU and CRC."""
+    body = bytes_to_bits(bytes(pdu) + ble_crc(pdu))
+    body ^= _WHITEN[channel][:len(body)]
+    pre = np.array([0, 1] * 4 if BLE_AA & 1 == 0 else [1, 0] * 4, np.int8)
+    return np.concatenate((pre, BLE_AA_BITS, body))
+
+
+def ble_parse_adv(pdu):
+    """An advertising PDU: its type, the advertiser's address, its AD structures,
+    and the Remote ID messages among them (service data 0xFFFA, app code 0x0D:
+    a message counter and one 25-byte message)."""
+    h0, ln = pdu[0], pdu[1]
+    payload = pdu[2:2 + ln]
+    out = {"pdu_type": h0 & 0x0F, "txadd": (h0 >> 6) & 1, "adva": "", "data": "", "rid": []}
+    if (h0 & 0x0F) not in (0, 2, 6) or len(payload) < 6:  # ADV_IND, ADV_NONCONN_IND, ADV_SCAN_IND
+        return out
+    out["adva"] = ":".join(f"{b:02X}" for b in payload[5::-1])
+    data = payload[6:]
+    out["data"] = data.hex()
+    i = 0
+    while i < len(data):
+        n = data[i]
+        if n == 0 or i + 1 + n > len(data):
+            break
+        typ, val = data[i + 1], data[i + 2:i + 1 + n]
+        if typ == 0x16 and len(val) >= 2 + 1 + 1 + 25 and val[0] | val[1] << 8 == RID_UUID and val[2] == RID_APP_CODE:
+            out["rid"].append({"counter": val[3], "msg": val[4:4 + 25].hex()})
+        i += 1 + n
+    return out
+
+
+class BleDemod:
+    """GFSK at SPS samples per bit: the FM discriminator summed over each bit, the
+    access address searched at every sample offset, and from each hit the header,
+    PDU and CRC sliced around the levels the access address itself showed (so a
+    radio a few tens of kHz off frequency still decodes)."""
+
+    def __init__(self, sps, channel):
+        self.sps, self.channel = sps, channel
+        self.tmpl = (2 * BLE_AA_BITS - 1).astype(np.float32)
+
+    BLOCK = 64  # samples per power estimate when looking for bursts
+
+    def packets(self, x, noise=None):
+        """Every packet with a good CRC in the complex baseband x (the channel at 0 Hz).
+        With the noise power given, only the bursts that rise 6 dB above it are
+        demodulated: an advertising channel is quiet most of the time."""
+        if noise is None:
+            return self.scan(x)
+        b = self.BLOCK
+        m = len(x) // b
+        hot = (np.abs(x[:m * b]) ** 2).reshape(m, b).mean(axis=1) > noise * 4
+        if not hot.any():
+            return []
+        if hot.mean() > 0.5:
+            return self.scan(x)
+        out = []
+        idx = np.nonzero(hot)[0]
+        gaps = np.nonzero(np.diff(idx) > 4)[0]
+        for a, z in zip(np.concatenate(([idx[0]], idx[gaps + 1])), np.concatenate((idx[gaps], [idx[-1]]))):
+            lo, hi = max(0, (a - 2) * b), min(len(x), (z + 3) * b)
+            for p in self.scan(x[lo:hi]):
+                p["at"] += lo
+                out.append(p)
+        return out
+
+    def scan(self, x):
+        sps = self.sps
+        d = np.angle(x[1:] * np.conj(x[:-1])).astype(np.float32)
+        s = np.convolve(d, np.ones(sps, np.float32), "valid")  # s[i]: the bit starting at sample i
+        out, last = [], -10 ** 9
+        span = 32 * sps
+        if len(s) < span + 16 * sps:
+            return out
+        sign = np.sign(s)
+        for ph in range(sps):
+            b = sign[ph::sps]
+            corr = np.correlate(b, self.tmpl, "valid") if len(b) >= 32 else np.zeros(0)
+            for k in np.nonzero(corr >= 30)[0]:  # at most one bit wrong
+                start = ph + k * sps          # first sample of the access address
+                if abs(start - last) < 8 * sps:
+                    continue
+                p = self.decode(s, start, x)
+                if p is not None:
+                    out.append(p)
+                    last = start
+        out.sort(key=lambda p: p["at"])
+        return out
+
+    def decode(self, s, start, x):
+        sps = self.sps
+        aa = s[start:start + 32 * sps:sps]
+        if len(aa) < 32:
+            return None
+        hi, lo = aa[BLE_AA_BITS == 1].mean(), aa[BLE_AA_BITS == 0].mean()
+        mid = (hi + lo) / 2
+        body0 = start + 32 * sps
+
+        def bits(n):
+            v = s[body0:body0 + n * sps:sps]
+            return None if len(v) < n else (v > mid).astype(np.int8)
+
+        hb = bits(16)
+        if hb is None:
+            return None
+        w = _WHITEN[self.channel]
+        head = bits_to_bytes(hb ^ w[:16])
+        n = 2 + head[1] + 3
+        if head[1] > 37:  # a legacy advertisement carries at most 37 bytes
+            return None
+        allb = bits(8 * n)
+        if allb is None:
+            return None
+        raw = bits_to_bytes(allb ^ w[:8 * n])
+        pdu, crc = raw[:-3], raw[-3:]
+        if ble_crc(pdu) != crc:
+            return None
+        seg = x[start:body0 + 8 * n * sps]
+        return {"at": start, "pdu": pdu, "power": float(np.mean(np.abs(seg) ** 2)), "dev": float(hi - lo)}
+
+
+def cmd_ble(a):
+    """The radio is tuned 1 MHz above the advertising channel (away from its DC
+    spike), the channel is mixed down and low-pass filtered, and each block is
+    demodulated with an overlap so a packet across two blocks is not lost. With
+    several channels, it hops between them every DWELL seconds."""
+    chans = [int(c) for c in a.channels.split(",") if c.strip()]
+    for c in chans:
+        if c not in BLE_CHANNELS:
+            raise SystemExit(f"error: channel {c}: advertising channels are 37, 38 and 39")
+    dev, kind, kname = open_device(a.args, a.gain, a.setting, a.direct_sampling)
+    rate = parse_hz(a.rate)
+    dev.setSampleRate(SOAPY_SDR_RX, 0, rate)
+    rate = dev.getSampleRate(SOAPY_SDR_RX, 0)
+    set_ppm(dev, a.ppm)
+    sps = int(round(rate / 1e6))
+    if sps < 2 or abs(rate - sps * 1e6) > 1:
+        raise SystemExit(f"error: sample rate {rate:g}: want a whole number of MS/s from 2M (4M is best)")
+    offset = 1e6 if rate >= 4e6 else 0.0
+    taps = lowpass(33, 0.75e6 / rate)
+    block = int(rate * 0.05)
+    keep = 400 * sps  # longer than the longest advertising packet (376 bits)
+    rd = Reader(dev, kind["stream"])
+    log(f"ble {kname}: channels {','.join(map(str, chans))}, rate {rate:g} ({sps} samples per bit), "
+        f"{'hopping every %g s' % a.dwell if len(chans) > 1 else 'staying'}")
+    stats = {"packets": 0, "rid": 0}
+    seen = {}  # (adva, data) -> time, so the same packet in the overlap is printed once
+    ci, last_hop, last_status = 0, 0.0, 0.0
+    try:
+        while True:
+            ch = chans[ci]
+            rd.tune(BLE_CHANNELS[ch] + offset)
+            rd.drain()
+            settle = kind["settle"] if a.settle is None else a.settle
+            if settle > 0:
+                rd.read(int(settle * rate))
+            demod, mix = BleDemod(sps, ch), Mixer(-offset, rate)
+            tail = np.zeros(0, np.complex64)
+            last_hop = time.time()
+            while len(chans) == 1 or time.time() - last_hop < a.dwell:
+                t_end = time.time()
+                x = mix(rd.read(block))
+                if offset:
+                    x = np.convolve(x, taps, "same").astype(np.complex64)
+                buf = np.concatenate((tail, x))
+                t0 = t_end - len(buf) / rate
+                noise = float(np.median(np.abs(buf[::16]) ** 2)) or 1e-12
+                for p in demod.packets(buf, noise):
+                    adv = ble_parse_adv(p["pdu"])
+                    key = (adv["adva"], p["pdu"])
+                    t = t0 + p["at"] / rate
+                    if seen.get(key, -1) > t - keep / rate * 2:
+                        continue
+                    seen[key] = t
+                    stats["packets"] += 1
+                    if adv["rid"]:
+                        stats["rid"] += 1
+                    elif not a.all:
+                        continue
+                    adv.update({"type": "adv", "t": utc(t), "ch": ch, "rssi": round(10 * math.log10(p["power"] + 1e-20), 1),
+                                "snr": round(10 * math.log10(p["power"] / noise), 1), "pdu": p["pdu"].hex()})
+                    emit(adv)
+                tail = buf[-keep:]
+                if len(seen) > 5000:
+                    cut = time.time() - 5
+                    seen = {k: v for k, v in seen.items() if v > cut}
+                if time.time() - last_status > 10:
+                    last_status = time.time()
+                    emit({"type": "status", "t": utc(), "ch": ch, "packets": stats["packets"], "rid": stats["rid"],
+                          "noise_db": round(10 * math.log10(noise), 1)})
+            ci = (ci + 1) % len(chans)
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        rd.close()
+
+
+# ---------------------------------------------------------------- satellite passes
+# For the Satellites tool: one downlink recorded through a pass. The tool predicts
+# the pass and its Doppler shift; this records the channel, centred on the moving
+# signal, as baseband for SatDump or as FM audio, until the satellite sets.
+
+class Channelizer:
+    """Cuts one channel out of the radio's band and brings its rate down by k, with
+    fast convolution: each block is transformed, the channel's bins are taken from
+    around bin b0 (a shift of b0 * rate / N), shaped by the filter, folded into N/k
+    bins and transformed back, so the work does not grow with the decimation.
+    Overlap-save: the first V/k outputs of each block are the filter's warm-up."""
+
+    def __init__(self, rate, k, shift_hz, taps_per_k=8):
+        self.k = k
+        L = taps_per_k * k + 1
+        self.V = -(-(L - 1) // k) * k                        # overlap, a multiple of k
+        m = 1
+        while k * m < max(8 * self.V, 1 << 15):
+            m <<= 1
+        self.N = k * m
+        self.M = self.N // k
+        self.S = self.N - self.V                             # new samples per block
+        self.b0 = int(round(shift_hz * self.N / rate))
+        self.residual = shift_hz - self.b0 * rate / self.N   # what the bins leave, Hz
+        h = lowpass(L, 0.45 / k)
+        H = np.fft.fft(h, self.N)
+        self.H = np.roll(H, self.b0).astype(np.complex64)    # the filter moved onto the channel
+        self.buf = np.zeros(self.V, np.complex64)
+        self.n0 = 0                                          # input samples taken, for the shift's phase
+
+    def __call__(self, x):
+        out = []
+        self.buf = np.concatenate((self.buf, x))
+        while len(self.buf) >= self.N:
+            X = np.fft.fft(self.buf[:self.N]) * self.H
+            X = np.roll(X, -self.b0)                         # the channel to 0 Hz
+            Y = X.reshape(self.k, self.M).sum(axis=0) / self.k  # decimation folds the band
+            y = np.fft.ifft(Y)[self.V // self.k:]
+            # the block began n0 samples in: the shift's phase there
+            y *= np.exp(-2j * np.pi * (self.b0 * (self.n0 % self.N) / self.N))
+            out.append(y.astype(np.complex64))
+            self.buf = self.buf[self.S:]
+            self.n0 += self.S
+        return np.concatenate(out) if out else np.zeros(0, np.complex64)
+
+
+class Doppler:
+    """The predicted shift (Hz) at a time: linear between the tool's points."""
+
+    def __init__(self, path):
+        self.t, self.hz = np.zeros(1), np.zeros(1)
+        if path:
+            with open(path) as f:
+                d = json.load(f)
+            self.t = d["t0"] + d["dt"] * np.arange(len(d["hz"]), dtype=np.float64)
+            self.hz = np.asarray(d["hz"], np.float64)
+
+    def __call__(self, t):
+        return np.interp(t, self.t, self.hz)
+
+
+def cmd_satrec(a):
+    """The radio is tuned beside the downlink, so its DC spike stays out of the
+    recorded band. Each block's channel is cut out at the output rate (rate / k),
+    then turned by the predicted Doppler shift, so the signal stays centred as the
+    satellite comes and goes. Baseband is written as signed 16-bit I/Q (cs16) with
+    a slow level control; audio as 16-bit mono PCM of the FM-demodulated channel
+    (the tool makes it a WAV). Both are appended to the file."""
+    dev, kind, kname = open_device(a.args, a.gain, a.setting, a.direct_sampling)
+    rate = parse_hz(a.rate)
+    dev.setSampleRate(SOAPY_SDR_RX, 0, rate)
+    rate = dev.getSampleRate(SOAPY_SDR_RX, 0)
+    set_ppm(dev, a.ppm)
+    freq, want = parse_hz(a.freq), parse_hz(a.out_rate)
+    k = max(1, int(rate // want))
+    out_rate = rate / k
+    # The channel's recorded band [-out/2, out/2] sits inside the radio's band with
+    # the DC spike as far from it as the radio's rate allows.
+    offset = max(0.0, min(rate / 4, rate / 2 - out_rate / 2 - 0.02 * rate)) if k > 1 else 0.0
+    dev.setFrequency(SOAPY_SDR_RX, 0, freq + offset)                  # the channel sits at -offset
+    ch = Channelizer(rate, k, -offset)
+    dop = Doppler(a.doppler)
+    bw = parse_hz(a.bandwidth) if a.bandwidth else out_rate * 0.6
+    audio = a.mode == "audio"
+    fs_out = out_rate
+    if audio:
+        dec_a = max(1, int(round(out_rate / 24000)))                  # audio at about 24 kHz
+        fs_out = out_rate / dec_a
+    out = open(a.out, "ab")         # appends: a recording cut short goes on in the same file
+    log(f"satrec {kname}: {fmt_hz(freq)}, radio {rate:g} S/s tuned {offset / 1e3:+.1f} kHz off, "
+        f"channel {out_rate:g} S/s, {'FM audio at %g S/s' % fs_out if audio else 'baseband cs16'}, until {utc(a.until)}")
+    rd = Reader(dev, kind["stream"])
+    phase = 0.0                     # the fine shift's phase, cycles
+    scale = None                    # baseband level control
+    prev = np.complex64(1)
+    written = 0
+    spec_acc, spec_n = None, 0
+    nspec = 128
+    w_spec, _ = window(1024)
+    last_status = last_spec = 0.0
+    t_read = time.time()
+    snr_hist = []
+    try:
+        rd.drain()
+        t_read = time.time()
+        while time.time() < a.until:
+            x = rd.read(int(rate * 0.05))
+            t_end = time.time()
+            y = ch(x)
+            if len(y) == 0:
+                continue
+            # time of each output sample: the block ends now (reads are real time)
+            t0 = t_end - len(y) / out_rate
+            ts = t0 + np.arange(len(y)) / out_rate
+            f = ch.residual + dop(ts)                               # where the signal is now, Hz
+            cyc = phase + np.cumsum(f) / out_rate
+            phase = float(cyc[-1] % 1.0)
+            y = y * np.exp(-2j * np.pi * (cyc - f / out_rate)).astype(np.complex64)
+            # spectrum and level of the channel
+            if len(y) >= 1024:
+                p = np.abs(np.fft.fftshift(np.fft.fft(y[-1024:] * w_spec))) ** 2
+                p = p.reshape(nspec, -1).mean(axis=1)
+                spec_acc = p if spec_acc is None else spec_acc + p
+                spec_n += 1
+            if audio:
+                z = np.concatenate(([prev], y))
+                prev = y[-1]
+                a_ = np.angle(z[1:] * np.conj(z[:-1])) * (out_rate / (2 * np.pi)) / 5000.0  # 5 kHz deviation is full scale/2
+                if dec_a > 1:
+                    n = len(a_) // dec_a * dec_a
+                    a_ = a_[:n].reshape(-1, dec_a).mean(axis=1)
+                pcm = np.clip(a_ * 16000, -32767, 32767).astype("<i2").tobytes()
+            else:
+                rms = float(np.sqrt(np.mean(np.abs(y) ** 2))) or 1e-9
+                target = 4000.0 / rms                               # an RMS of 4000: room for 18 dB of peaks
+                scale = target if scale is None else scale + (target - scale) * min(1.0, len(y) / out_rate)  # about a second
+                z = y * scale
+                iq = np.empty(2 * len(z), "<i2")
+                iq[0::2] = np.clip(z.real, -32767, 32767)
+                iq[1::2] = np.clip(z.imag, -32767, 32767)
+                pcm = iq.tobytes()
+            out.write(pcm)
+            written += len(pcm)
+            now = time.time()
+            if spec_n and now - last_spec >= 0.5:
+                last_spec = now
+                s = spec_acc / spec_n
+                spec_acc, spec_n = None, 0
+                fbin = (np.arange(nspec) - nspec / 2 + 0.5) * out_rate / nspec
+                inb = np.abs(fbin) <= bw / 2
+                outb = (np.abs(fbin) > bw / 2 + out_rate * 0.03) & (np.abs(fbin) < out_rate * 0.45)
+                floor = float(np.median(s[outb])) if outb.any() else float(np.median(s))
+                snr = 10 * math.log10(max(float(np.mean(s[inb])) / max(floor, 1e-30), 1e-3)) if inb.any() else 0.0
+                snr_hist.append(snr)
+                db = 10 * np.log10(np.maximum(s / max(floor, 1e-30), 1e-3))
+                emit({"type": "spectrum", "t": utc(now), "span": out_rate, "db": [round(float(v), 1) for v in db]})
+                if now - last_status >= 1.0:
+                    last_status = now
+                    emit({"type": "status", "t": utc(now), "snr_db": round(max(snr_hist[-2:]), 2), "level_db": round(10 * math.log10(max(floor, 1e-30)), 1),
+                          "doppler": round(float(dop(now)), 1), "bytes": written, "rate": fs_out})
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        rd.close()
+        out.close()
+        emit({"type": "done", "t": utc(), "bytes": written, "rate": fs_out, "seconds": round(time.time() - t_read, 1)})
+
+
+def fmt_hz(hz):
+    return f"{hz / 1e6:g} MHz"
+
+
+def parse_hz(s):
+    s = str(s).strip().lower()
+    mul = {"k": 1e3, "m": 1e6, "g": 1e9}.get(s[-1:], 1)
+    return float(s[:-1] if mul != 1 else s) * mul
+
+
+def _stop(*_):
+    raise KeyboardInterrupt
+
+
+def main():
+    # Close the stream cleanly on SIGTERM too: SoapySDRServer copes badly with clients that vanish.
+    signal.signal(signal.SIGTERM, _stop)
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    f = sub.add_parser("find")
+    f.add_argument("--remote", required=True)
+    for name in ("sweep", "capture", "settle", "fm", "hline", "meteors", "doppler", "pulses", "ble", "satrec"):
+        s = sub.add_parser(name)
+        s.add_argument("--args", required=True)
+        s.add_argument("--gain", default="auto")
+        s.add_argument("--setting", action="append", default=[], help="device setting key=value (repeatable)")
+        s.add_argument("--direct-sampling", action="store_true")
+        s.add_argument("--settle", type=float, default=None, help="seconds to discard after tuning")
+    sw = sub.choices["sweep"]
+    sw.add_argument("--range", help="LO:HI:BIN, e.g. 24M:1766M:25k")
+    sw.add_argument("--plan", help='JSON scan plan: {"layers": [{"lo": Hz, "hi": Hz, "bin": Hz, "revisit": s}, ...]}')
+    sw.add_argument("--rate", default=None)
+    sw.add_argument("--crop", type=float, default=0.25, help="share of each hop's edges to drop")
+    sw.add_argument("--integration", type=float, default=0.01, help="seconds averaged per hop")
+    sw.add_argument("--max-frames", type=int, default=64, help="at most this many FFT frames averaged per hop")
+    st = sub.choices["settle"]
+    st.add_argument("--a", default="98M", help="one frequency: one with a strong signal (FM broadcast)")
+    st.add_argument("--b", default="1200M", help="the other: a quiet one, far away")
+    st.add_argument("--rate", default=None)
+    st.add_argument("--trials", type=int, default=6)
+    cp = sub.choices["capture"]
+    cp.add_argument("--freq", required=True)
+    cp.add_argument("--rate", required=True)
+    cp.add_argument("--samples", type=int, required=True)
+    fm = sub.choices["fm"]
+    fm.add_argument("--freq", required=True)
+    fm.add_argument("--rate", required=True)
+    fm.add_argument("--decim1", type=int, required=True, help="first decimation (averaging)")
+    fm.add_argument("--decim2", type=int, required=True, help="second decimation (filtered): the audio rate is RATE / decim1 / decim2")
+    fm.add_argument("--ppm", type=float, default=0, help="frequency correction")
+    fm.add_argument("--wide", action="store_true", help="a broadcast station: +-100 kHz channel, 75 kHz deviation, de-emphasis")
+    fm.add_argument("--deemph", type=float, default=50, help="with --wide: de-emphasis time constant in us (50 Europe, 75 Americas, 0 none)")
+    hl = sub.choices["hline"]
+    hl.add_argument("--freq", default=str(HI_REST), help="rest frequency of the line")
+    hl.add_argument("--rate", default=None)
+    hl.add_argument("--bins", type=int, default=1024, help="FFT size")
+    hl.add_argument("--out-bins", type=int, default=512, help="channels in each printed spectrum")
+    hl.add_argument("--crop", type=float, default=0.1, help="share of the band's edges to drop")
+    hl.add_argument("--integrate", type=float, default=60, help="seconds per printed spectrum")
+    hl.add_argument("--dwell", type=float, default=0.25, help="seconds on each side before switching")
+    hl.add_argument("--switch", default="3M", help="OFF frequency offset for frequency switching (0: none)")
+    hl.add_argument("--line-kms", type=float, default=180, help="velocities (km/s) left out of the baseline fit")
+    hl.add_argument("--ppm", type=float, default=0, help="frequency correction")
+    for k in ("lat", "lon", "az", "el"):
+        hl.add_argument("--" + k, type=float, default=None)
+    hl.add_argument("--height", type=float, default=0, help="antenna height above sea level, m")
+    me = sub.choices["meteors"]
+    me.add_argument("--freq", required=True, help="the transmitter's carrier, e.g. 143.05M (GRAVES)")
+    me.add_argument("--rate", default="250k")
+    me.add_argument("--span", type=float, default=3000, help="Hz watched around the carrier")
+    me.add_argument("--res", type=float, default=10, help="Hz per spectrum bin")
+    me.add_argument("--up", type=float, default=6, help="dB above the noise's usual peak that starts an echo")
+    me.add_argument("--down", type=float, default=3, help="dB above the noise's usual peak that keeps it going")
+    me.add_argument("--join", type=float, default=1.0, help="seconds under DOWN that end it")
+    me.add_argument("--longest", type=float, default=60, help="seconds after which it is cut (and marked long)")
+    me.add_argument("--ppm", type=float, default=0, help="frequency correction")
+    dp = sub.choices["doppler"]
+    dp.add_argument("--carriers", required=True, help="carrier frequencies, e.g. 10M or 5M,10M,15M")
+    dp.add_argument("--ref", default="", help="a ground-wave carrier for the radio's clock error")
+    dp.add_argument("--rate", default="250k")
+    dp.add_argument("--fs", type=float, default=100, help="channel rate, Hz")
+    dp.add_argument("--window", type=float, default=10, help="seconds per measurement")
+    dp.add_argument("--search", type=float, default=20, help="Hz searched either side of each carrier")
+    dp.add_argument("--ppm", type=float, default=0, help="frequency correction")
+    pu = sub.choices["pulses"]
+    pu.add_argument("--band", action="append", default=[], help="a band to watch, LO:HI (or one frequency); repeatable")
+    pu.add_argument("--rate", default="250k")
+    pu.add_argument("--bin", type=float, default=2000, help="Hz per detection bin (as SensorGnome's 2 kHz)")
+    pu.add_argument("--pulse-ms", type=float, default=2.5, help="the shortest pulse looked for (a Motus tag's), ms")
+    pu.add_argument("--max-ms", type=float, default=200, help="longer than this is a carrier, not a pulse, ms")
+    pu.add_argument("--snr", type=float, default=6, help="dB above the bin's noise that makes a pulse")
+    pu.add_argument("--ppm", type=float, default=0, help="frequency correction")
+    bl = sub.choices["ble"]
+    bl.add_argument("--channels", default="37", help="advertising channels, e.g. 37 or 37,38,39")
+    bl.add_argument("--dwell", type=float, default=2.0, help="seconds on each channel when there are several")
+    bl.add_argument("--rate", default="4M", help="a whole number of MS/s; 4M is best")
+    bl.add_argument("--all", action="store_true", help="print every advertisement, not only Remote ID")
+    bl.add_argument("--ppm", type=float, default=0, help="frequency correction")
+    sr = sub.choices["satrec"]
+    sr.add_argument("--freq", required=True, help="the downlink, e.g. 137.9M")
+    sr.add_argument("--rate", required=True, help="the radio's sample rate")
+    sr.add_argument("--out-rate", required=True, help="the recorded channel's rate (at least): the radio's rate divided by a whole number")
+    sr.add_argument("--bandwidth", default="", help="the signal's width, for the S/N")
+    sr.add_argument("--mode", choices=("baseband", "audio"), default="baseband")
+    sr.add_argument("--doppler", default="", help='JSON {"t0": unix, "dt": s, "hz": [...]}: the predicted shift')
+    sr.add_argument("--until", type=float, required=True, help="unix time to stop")
+    sr.add_argument("--out", required=True)
+    sr.add_argument("--ppm", type=float, default=0, help="frequency correction")
+    a = p.parse_args()
+    SoapySDR.setLogLevel(SoapySDR.SOAPY_SDR_WARNING)
+    try:
+        if a.cmd == "sweep" and a.plan:
+            cmd_plan(a)
+        elif a.cmd == "sweep" and not a.range:
+            p.error("sweep needs --range or --plan")
+        else:
+            {"find": cmd_find, "sweep": cmd_sweep, "capture": cmd_capture, "settle": cmd_settle, "fm": cmd_fm,
+             "hline": cmd_hline, "meteors": cmd_meteors, "doppler": cmd_doppler, "pulses": cmd_pulses, "ble": cmd_ble,
+             "satrec": cmd_satrec}[a.cmd](a)
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

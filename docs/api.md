@@ -1,0 +1,146 @@
+# API
+
+Every path below needs someone signed in, or the station's token from one of its services (see [Signing in](install.md#signing-in)).
+
+Observatory, served by its own service and reached through Labs under `/tools/observatory/` (e.g. `/tools/observatory/api/signals`):
+
+| | |
+|---|---|
+| `GET /api/signals?lo=&hi=&active=&service=&q=&since=1h&order=freq\|last\|first\|power&limit=` | stored signals |
+| `GET/PATCH /api/signals/{id}` | one signal; PATCH `{"label": "...", "notes": "..."}` |
+| `GET /api/signals/{id}/observations` | its history |
+| `GET /api/devices`, `POST /api/devices/{name}/start\|stop` | scanner status and control |
+| `GET /api/hardware` | runs `hackrf_info` / `rtl_test` |
+| `GET /api/sweeps`, `/api/coverage`, `/api/stats`, `/api/bands` | summaries and the band plan |
+| `GET /ws` | live feed: the UI subscribes its display bins and gets live, noise and occupancy pooled onto them |
+| `GET /api/ingest` | WebSocket for agents |
+
+Aircraft, under `/tools/aircraft/`:
+
+| | |
+|---|---|
+| `GET /api/live` | aircraft heard in the last minute, receivers, and stats (aircraft, with position, messages/s, max range, flights today) |
+| `GET /api/aircraft/{hex}` | one aircraft: database row, live state, its last 25 flights, the track of the latest |
+| `GET /api/flights?hours=24&q=&limit=` | flights that ended in the period, newest first, matching callsign, airline, hex, registration, type or type name |
+| `GET /api/flights/{id}` | one flight with its aircraft and track |
+| `GET /api/radios` | the radios assigned to Aircraft and their decoders (state, messages, command, errors, whether simulated) |
+| `GET /api/beast?radio=` | one radio's Mode S messages in the Beast binary format, as dump1090 sends them, until its decoder stops: the named radio, or the first real one decoding. 404 when none is, 409 for a simulated radio |
+
+Flight trackers, under `/tools/flight-feeds/`:
+
+| | |
+|---|---|
+| `GET /api/status` | the settings (the sharing key masked), Aircraft's radios, the Beast bridge (feeders connected, radio, bytes, why it is not forwarding) and fr24feed (state, last log lines, the feed: status, radar id, aircraft sent, messages, multilateration) |
+| `GET /api/settings`, `PUT /api/settings` | `{"radio", "fr24": {"enabled", "key", "mlat"}}`; an empty or masked key keeps the stored one |
+
+Vessel trackers, under `/tools/ship-feeds/`:
+
+| | |
+|---|---|
+| `GET /api/status` | the settings, the trackers, Vessels' radios, the stream from Vessels (radio, sentences, last one, why it is not forwarding) and each tracker that is on (address, sentences sent, last sent, error) |
+| `GET /api/settings`, `PUT /api/settings` | `{"radio", "networks": {"marinetraffic" \| "vesselfinder" \| "aishub": {"enabled", "host", "port"}}}` |
+
+Vessels, under `/tools/vessels/`:
+
+| | |
+|---|---|
+| `GET /api/live` | stations heard in the last 15 minutes, receivers, and stats (ships, moving, messages/min, max range, passages today) |
+| `GET /api/vessels/{mmsi}` | one station: stored row, live state, its last 25 passages, the track of the latest |
+| `GET /api/passages?hours=24&q=&limit=` | passages that ended in the period, newest first, matching name, MMSI, call sign or destination |
+| `GET /api/passages/{id}` | one passage with its vessel and track |
+| `GET /api/radios` | the radios assigned to Vessels and their decoders (state, messages, sample rate, command, errors, whether simulated) |
+| `GET /api/nmea?radio=` | one radio's AIS sentences as received (`!AIVDM` lines), until its decoder stops: the named radio, or the first real one decoding. 404 when none is, 409 for a simulated radio |
+
+The Receiver, under `/tools/receiver/`:
+
+| | |
+|---|---|
+| `GET /api/radios` | the radios assigned to the Receiver, their state and listeners, and whether OpenWebRX+ is up |
+| `GET /api/channels`, `POST /api/channels` | the channels saved to the Logbook; save or change one: `{"freq_hz", "lo_hz", "hi_hz", "mode", "decoder", "name", "log_decodes", "log_recordings"}` |
+| `POST /api/channels/recording?key=&freq=&start=` | keep a WAV recording (the body) on a saved channel |
+| `GET /api/recordings/{file}` | play a kept recording |
+| `GET /api/ws` | OpenWebRX+'s receiver protocol (bridged): the page sends `connectionproperties`, `dspcontrol`, `setsdr`, `selectprofile`, `setfrequency`; the server sends its config, modes, bookmarks, bands, metadata, decodes, and binary frames `1` (spectrum, float32 dB), `2` (audio, int16 at 12 kHz), `4` (wide-FM audio, int16 at 48 kHz) |
+
+Drones, under `/tools/drones/`:
+
+| | |
+|---|---|
+| `GET /api/live` | drones heard in the last 2 minutes, receivers, and stats (drones, airborne, with pilot, messages/min, max range, flights today) |
+| `GET /api/drone?key=serial:…` | one drone: stored row, live state, its last 25 flights, the track of the latest |
+| `GET /api/flights?hours=24&q=&limit=` | flights that ended in the period, newest first, matching ID, operator or description |
+| `GET /api/flights/{id}` | one flight with its drone and track |
+| `GET /api/radios` | the radios assigned to Drones and their receivers (state, channel, Bluetooth packets heard, Remote ID packets, command, errors) |
+
+Wildlife, under `/tools/wildlife/`:
+
+| | |
+|---|---|
+| `GET /api/live` | the tags and beacons heard now (name, species, frequency and offset, gaps and burst interval or rate, signal and its trend, mortality), the radios and their bands, and stats (tags, beacons, pulses a minute, detections today) |
+| `GET /api/pulses?seconds=60` | the pulses of the last seconds (up to 300) for the scope: time, radio, frequency, width, SNR, and the tag or beacon each belongs to |
+| `GET /api/transmitter?key=motus/…` | one tag or beacon: stored row, registry entry, live state, its last 50 detections and the hits of the latest |
+| `GET /api/known?q=` | every tag and beacon heard, the latest first |
+| `GET /api/detections?hours=24&kind=&q=` | detections of the period, newest first; `GET /api/detections/{id}` one with its hits |
+| `GET /api/hits.csv?hours=24` | every hit of the period as CSV |
+| `GET /api/tags`, `POST /api/tags`, `PUT /api/tags/{id}`, `DELETE /api/tags/{id}` | the registry; add, change or remove a tag |
+| `POST /api/tags/import` | a CSV of tags: a Motus tag list (`tagID`, `mfgID`, `type`, `nomFreq`, `offsetFreq`, `param1` to `param3`, `period`, and species and project when present; `BEEPER` tags become beacons) or the registry's own columns |
+| `GET /api/radios` | the radios assigned to Wildlife: state, bands, noise, pulses found, carriers, command, errors |
+
+Satellites, under `/tools/satellites/`:
+
+| | |
+|---|---|
+| `GET /api/live?since=` | the radios, the passes on the air (signal, Doppler, waterfall rows after `since`), the next passes to record, where every satellite is (seen from the first radio), the decoder's queue, the elements' status, today's counts and the latest pictures |
+| `GET /api/plan?hours=36` | every pass of the period and what happens to it (`record`, `recording`, `low`, `overlap`, `skipped`, with the radio or why), the radios, and the downlinks no radio can receive |
+| `POST /api/choices` | `{"key", "action"}`: record or skip a pass of the plan (`action` `""` leaves it to the plan again) |
+| `GET /api/track?norad=&from=&to=&step=&freq=&radio=` | where a satellite goes (its next pass by default): azimuth, elevation, distance, the point under it, and the Doppler shift of `freq` |
+| `GET /api/groundtracks?back=&ahead=` | every satellite's ground track, every 30 s |
+| `GET /api/passes?days=30&norad=&show=pictures\|empty&limit=` | recorded passes, newest first, and how many of each satellite |
+| `GET /api/passes/{id}`, `DELETE /api/passes/{id}`, `POST /api/passes/{id}/decode` | one pass with its products, signal and track; delete it; decode a kept recording again |
+| `GET /api/files/{id}/{path}` | a pass's picture, preview, audio or data file (`?download=1` to save it) |
+| `GET /api/satellites`, `PUT /api/satellites/{norad}`, `DELETE /api/satellites/{norad}` | the catalogue with each satellite's elements and next pass; change or add one; give a built-in one its values back, or remove an added one |
+| `GET /api/elements`, `GET /api/elements.tle`, `POST /api/elements`, `POST /api/elements/fetch` | the elements' status; all of them as a file; add element sets (text, or a form's `file`); fetch now |
+| `GET /api/radios` | the radios assigned to Satellites: waiting or recording, the pass, the next, settings problems |
+
+Changes are taken only from the site's own pages.
+
+Science, under `/tools/science/`:
+
+| | |
+|---|---|
+| `GET /api/live` | the radios and what each measures, the latest hydrogen spectrum per radio, meteors (this hour, last hour, today, the last 24 hours, recent echoes with pictures), and each carrier's last 15 minutes |
+| `GET /api/radios` | the radios assigned to Science and their state |
+| `GET /api/hydrogen?hours=24&radio=` | the spectra of the period: a list (peak, velocity, S/N, l, b), a waterfall on a −250…+250 km/s grid, and their average |
+| `GET /api/meteors?hours=24&freq=` | the echoes of the period (without pictures) and the count per hour |
+| `GET /api/meteors/echo?time=&freq=` | one echo with its picture |
+| `GET /api/meteors.csv?from=&to=&freq=` | echoes per hour (UTC), this month by default |
+| `GET /api/doppler?hours=24&freq=` | the carriers' ten-second readings of the period |
+| `GET /api/doppler.csv?freq=&from=&to=` | one carrier's readings, this month by default |
+
+Labs:
+
+| | |
+|---|---|
+| `GET /login`, `POST /login` (form: `name`, `password`, `next`) | the sign-in page, and signing in: sets the `diphy_session` cookie and goes to `next` |
+| `POST /logout` | ends the session |
+| `GET /api/labs/session` | who is signed in: `{"name"}` |
+| `GET /api/labs/tools` | the tool registry (available and planned) |
+| `GET /api/labs/devices` | every radio: online, connected, assigned tool, lease, the tool's status report |
+| `PATCH /api/labs/radios/{name}` `{"assigned_to","label","settings"}` | assign a radio to a tool (`""` = free for other apps), rename it, set the tool's settings for it |
+| `DELETE /api/labs/radios/{name}` | forget a radio that is gone (offline and held by no tool; `409` otherwise). If its host offers it again, it comes back as new |
+| `GET/POST /api/labs/hosts`, `DELETE /api/labs/hosts/{id}`, `POST /api/labs/hosts/{id}/scan` | radio hosts (SoapySDRServer addresses) and discovery |
+| `POST /api/labs/tools/{id}/heartbeat` | a tool checks in (its page URL, radio settings it needs, radio statuses) and gets the radios assigned to it |
+| `POST /api/labs/devices/register` | a tool registers a device it attaches itself (simulator, agent scanners) |
+| `POST /api/labs/events` | a tool sends events |
+| `POST /api/labs/leases` `{"device","holder","mode"}`, `DELETE /api/labs/leases/{device}?holder=` | take or return a radio (`409` if someone else holds it) |
+| `GET /api/labs/entities?ident=&note=&kind=&source=&app=&mod=&q=&lo=&hi=&bw_lo=&bw_hi=&min_heard=&tag=&hide=&since=&first_since=&sort=&dir=&limit=&offset=&counts=1` | entities with their tags and notes (kind, source, app, mod, tag and hide comma-separated, `!value` to leave one out, `none` for no app or modulation; ident = yes or no (identified by someone), note = yes or no (has a note); `q` also searches identifications and notes; `lo`/`hi` and `bw_lo`/`bw_hi` in Hz; `tag` = has any of these, `hide` = has none; `since` = heard since, `first_since` = first heard since; `sort` = last, first, freq, name, heard, bw, app, mod or source, `dir` = asc or desc; `counts=1` adds how often each was heard) |
+| `GET /api/labs/entities/facets?…` | with the same filters: how many entities each identification, note, kind, application, modulation, tool and tag would leave, histograms of frequency and bandwidth (log scale), and every tag in use |
+| `GET /api/labs/entities/{id}/suggest` | what its neighbours on the frequency and the entries of the same name are tagged and identified as, and the neighbours' ids |
+| `GET`, `POST /api/labs/views`, `DELETE /api/labs/views/{id}` | the team's saved Logbook views: `{"name", "query", "by"}` (same origin only to change) |
+| `POST /api/labs/tags/rename`, `/api/labs/tags/delete` | `{"from", "to", "by"}` renames a tag everywhere (merging); `{"tag", "by"}` deletes it; both noted in the history |
+| `GET /api/labs/entities.csv?…` | with the same filters and order: the entities as a spreadsheet (at most 50,000) |
+| `POST /api/labs/entities/tags` | `{"ids": [1, 2], "add": ["favorite"], "remove": ["unknown"], "by": "Sam"}`: tag entities, noted in their history (same origin only); answers with their tags |
+| `POST /api/labs/entities/notes` | `{"ids": [1], "label": "Schiphol ATIS", "note": "…", "fill": false, "by": "Sam"}`: what entities are identified as and their note (fields left out stay; `fill` puts a label only where there is none), noted in their history (same origin only); answers with their notes |
+| `GET /api/labs/entities/{id}?tz=` | one entity, how often it was heard, and when (weekday × hour in time zone `tz`), its tags, notes and history |
+| `GET /api/labs/events?since=24h&kinds=signal.new,signal.identified&source=&entity=&lo=&hi=&limit=` | the timeline, newest first (`!kind` in `kinds` leaves a kind out) |
+| `GET /api/labs/summary`, `/api/labs/health` | event counts for the last day, entities on record, first heard and heard in that day; database, TimescaleDB and uptime |
+

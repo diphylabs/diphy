@@ -1,0 +1,31 @@
+version: 2
+
+# One pull request a month for every dependency: Go modules, the Dockerfile's base images and the
+# SHA-pinned actions in .github/workflows. A base image change builds and scans every image, so
+# separate pull requests (or weekly ones) would each spend that again. Security updates still
+# come as soon as they are published, outside this schedule.
+multi-ecosystem-groups:
+  dependencies:
+    schedule:
+      interval: monthly
+
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies
+
+  - package-ecosystem: docker
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies
+    ignore:
+      # The db stage runs on the Postgres that timescale/timescaledb:*-pg17 is built on, and the
+      # pgdata volume holds a PostgreSQL 17 cluster: a new major needs pg_upgrade, not a new tag.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies

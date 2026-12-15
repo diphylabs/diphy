@@ -1,0 +1,24 @@
+# What is known about this site's spectrum, for `observatory score`, which
+# checks the stored signals against it after a change to detection:
+#
+#   docker compose exec observatory observatory score -truth /app/config/groundtruth.yaml -since 24h
+#
+# emitters: transmitters known to be on the air here (broadcast stations, base
+#           stations, telemetry you have heard). Each should be stored.
+# spurs:    carriers known to be made locally (radio, computer, power supplies),
+#           confirmed for example with the antenna replaced by a 50 Ω load.
+#           None should be stored.
+# freq and tolerance accept k / M / G suffixes; tolerance defaults to 25k.
+
+# Examples from this site, to confirm before uncommenting: the 169.626 MHz
+# FSK telemetry seen in the Receiver, and the steady 169.6643 MHz carrier suspected
+# to be a spur (check it with the 50 Ω load first).
+emitters:
+  # - name: 169.6 MHz FSK telemetry
+  #   freq: 169.626M
+  #   tolerance: 10k
+
+spurs:
+  # - name: 169.664 MHz carrier
+  #   freq: 169.6643M
+  #   tolerance: 3k

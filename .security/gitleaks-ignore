@@ -1,15 +1,17 @@
 # gitleaks false positives, one Fingerprint per line as gitleaks prints it
 # (commit:file:rule:line). Say why above each group. See .security/README.md.
+# The commit is the one that introduced the line: rewriting history changes it, so these
+# need updating after any rewrite.
 
 # generic-api-key on event entity keys (the signal and sensor ids of events), not credentials.
-ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:internal/core/labs/logbook.go:generic-api-key:758
-ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:internal/core/labs/logbook.go:generic-api-key:759
-ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:internal/core/labs/watch.go:generic-api-key:765
-ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:internal/core/labs/watch_db_test.go:generic-api-key:230
-ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:internal/core/labs/watch_db_test.go:generic-api-key:232
-ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:internal/core/labs/watch_db_test.go:generic-api-key:253
+9bb2deac3a3611958576606b9aaa57fc71343979570e1f7627b244cf82c62fd3:internal/core/labs/logbook.go:generic-api-key:760
+9bb2deac3a3611958576606b9aaa57fc71343979570e1f7627b244cf82c62fd3:internal/core/labs/logbook.go:generic-api-key:761
+9bb2deac3a3611958576606b9aaa57fc71343979570e1f7627b244cf82c62fd3:internal/core/labs/watch.go:generic-api-key:767
+9bb2deac3a3611958576606b9aaa57fc71343979570e1f7627b244cf82c62fd3:internal/core/labs/watch_db_test.go:generic-api-key:232
+9bb2deac3a3611958576606b9aaa57fc71343979570e1f7627b244cf82c62fd3:internal/core/labs/watch_db_test.go:generic-api-key:234
+9bb2deac3a3611958576606b9aaa57fc71343979570e1f7627b244cf82c62fd3:internal/core/labs/watch_db_test.go:generic-api-key:255
 
 # Dummy keys in tests of key masking ("sk-1234567890", "0123456789abcdef").
-ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:tools/assistant/api/prompt_test.go:generic-api-key:47
-ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:tools/flightfeeds/fr24/fr24_test.go:generic-api-key:18
-ff0b9283718fe340326100e997dae2ed79691796468bc7cf968f5d0182e5ed82:tools/flightfeeds/fr24/fr24_test.go:generic-api-key:26
+9bb2deac3a3611958576606b9aaa57fc71343979570e1f7627b244cf82c62fd3:tools/assistant/api/prompt_test.go:generic-api-key:49
+9bb2deac3a3611958576606b9aaa57fc71343979570e1f7627b244cf82c62fd3:tools/flightfeeds/fr24/fr24_test.go:generic-api-key:20
+9bb2deac3a3611958576606b9aaa57fc71343979570e1f7627b244cf82c62fd3:tools/flightfeeds/fr24/fr24_test.go:generic-api-key:28

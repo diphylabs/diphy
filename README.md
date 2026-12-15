@@ -1,44 +1,86 @@
-<img src="ui/mark.png" alt="" width="72" height="72" />
+<p align="center">
+  <a href="https://diphy.org"><img src="docs/banner.png" width="100%" alt="Where digital meets physical. Diphy Labs turns the invisible radio spectrum into searchable digital signals, from physical waves to lasting data. Below, a spectrum from 500 kHz to 2 GHz with MW, shortwave, FM, AIS, 70 cm, DVB-T and ADS-B marked."></a>
+</p>
 
-# Diphy Labs
+<p align="center">
+  <a href="#quick-start"><img alt="Quick start" height="34" src="https://img.shields.io/badge/Quick_start-2f6feb?style=for-the-badge"></a>&nbsp;
+  <a href="https://discord.gg/Tjb8PrbCw5"><img alt="Join the Discord" height="34" src="https://img.shields.io/badge/Discord-243049?style=for-the-badge&logo=discord&logoColor=white"></a>&nbsp;
+  <a href="https://buymeacoffee.com/diphy"><img alt="Buy me a coffee" height="34" src="https://img.shields.io/badge/Buy_me_a_coffee-243049?style=for-the-badge&logo=buymeacoffee&logoColor=white"></a>
+</p>
 
-A bench of radio tools that share your SDRs, keep one record of what was heard, and look like one app. Run it on your own computer or a Raspberry Pi, with RTL-SDR, HackRF or any SoapySDR radio. It works offline.
+<p align="center">
+  <a href="https://github.com/diphylabs/diphy/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/diphylabs/diphy?style=flat-square&label=release&labelColor=0b0f17&color=243049"></a>
+  <a href="https://github.com/diphylabs/diphy/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/diphylabs/diphy/ci.yml?event=push&style=flat-square&label=CI&labelColor=0b0f17"></a>
+  <a href="docs/install.md"><img alt="Platform: Linux | macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-243049?style=flat-square&labelColor=0b0f17"></a>
+  <a href="docs/install.md"><img alt="SDR: RTL-SDR | HackRF" src="https://img.shields.io/badge/sdr-RTL--SDR_%7C_HackRF-243049?style=flat-square&labelColor=0b0f17"></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0-or-later" src="https://img.shields.io/badge/license-AGPL--3.0-243049?style=flat-square&labelColor=0b0f17"></a>
+</p>
 
-![Architecture: radio hosts stream IQ over SoapyRemote to the tool containers; Labs hands out radios, collects events and serves every tool to the browser; everything is stored in TimescaleDB](docs/architecture.svg)
+<!-- The home page screenshot goes here once it is taken (docs/images/home.png, 2400 × 1350, dark theme, from the simulator):
+<p align="center"><img src="docs/images/home.png" width="100%" alt="The Diphy Labs home page: a card for each tool, each with the radio it is using and what it heard in the last hour"></p>
+-->
 
-## What's in it
+---
 
-| Tool | What it does |
-|---|---|
-| **Observatory** | Sweeps 500 kHz–2 GHz, then detects, identifies and stores signals |
-| **Aircraft** | ADS-B and Mode S on a live map, with flight history |
-| **Vessels** | AIS ships on a live map, with every passage kept |
-| **Drones** | Remote ID drones and their pilots over Bluetooth LE |
-| **Sensors** | Weather stations, tyre sensors, meters and remotes (rtl_433) |
-| **Satellites** | Predicts, records and decodes weather and amateur satellite passes |
-| **Receiver** | A web receiver with decoders, powered by OpenWebRX+ |
-| **Science** | Meteor echoes, the hydrogen line and ionospheric Doppler |
-| **Wildlife** | Radio tags on birds, bats and insects (Motus) and tracking collars |
-| **Exposure** | Estimates the cellular field and compares it with exposure limits |
-| **Logbook** | Everything every tool heard, searchable, with tags, notes and watches |
+## Features
 
-Connectors send traffic on to Flightradar24, MarineTraffic, VesselFinder and AISHub. The **Assistant** (⌘K / Ctrl+K) answers questions about the station.
+| Feature | What it does | Built on | Status |
+|---|---|---|---|
+| **Radios** | Lend each radio to one tool at a time, move it between tools without restarting, or free it for SDR++, GQRX or rtl_433 | [SoapyRemote](https://github.com/pothosware/SoapyRemote) | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
+| **Observatory** | Sweeps the spectrum as far as your radios reach, up to 6 GHz on a HackRF, then detects, identifies and stores signals | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
+| **Logbook** | Everything every tool heard, searchable, with tags, notes and watches | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
+| **Receiver** | A web receiver with decoders | [OpenWebRX+](https://github.com/luarvique/openwebrx) | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
+| **Aircraft** | ADS-B and Mode S on a live map, with flight history | [dump1090&#8209;fa](https://github.com/flightaware/dump1090) | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
+| **Vessels** | AIS ships on a live map, with every passage kept | [AIS-catcher](https://github.com/jvde-github/AIS-catcher) | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
+| **Sensors** | Weather stations, tyre sensors, meters and remotes | [rtl_433](https://github.com/merbanan/rtl_433) | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
+| **Exposure** | Estimates the cellular field and compares it with exposure limits | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
+| **Connectors** | Send traffic on to Flightradar24, MarineTraffic, VesselFinder and AISHub | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
+| **Assistant** | Answers questions about the station, with or without a language model | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-2ea043?style=flat-square"> |
+| **Drones** | Remote ID drones and their pilots, over Bluetooth LE | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-d29922?style=flat-square"> |
+| **Satellites** | Predicts, records and decodes weather and amateur satellite passes | [SatDump](https://github.com/SatDump/SatDump) | <img alt="experimental" src="https://img.shields.io/badge/experimental-d29922?style=flat-square"> |
+| **Science** | Meteor echoes, the hydrogen line and ionospheric Doppler | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-d29922?style=flat-square"> |
+| **Wildlife** | Radio tags on birds, bats and insects (Motus), and tracking collars | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-d29922?style=flat-square"> |
+
+**Experimental** tools are not yet tested on real signals, so they may miss or misread what they hear. Each loses the label after its first real test: if you run one, [tell us how it went](CONTRIBUTING.md).
+
+Labs doesn't reinvent the decoders the community already trusts: it runs them, shares the radios between them over [SoapySDR](https://github.com/pothosware/SoapySDR) and [SoapyRemote](https://github.com/pothosware/SoapyRemote), and keeps what they hear in [TimescaleDB](https://github.com/timescale/timescaledb). Each keeps its own license, listed with versions in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and each release has their source attached.
 
 ## Quick start
 
-You need Docker with the Compose plugin.
+Runs entirely on your own hardware: no account, no cloud, and no internet needed once it's set up. You need Docker with the Compose plugin.
 
 ```bash
+git clone https://github.com/diphylabs/diphy
+cd diphy
 ./setup.sh
 ```
 
-It finds your radios, asks which tools to run and where the antenna is, then builds and starts everything. Open http://localhost:8080, press **R** and pick a tool for each radio.
+It finds your radios, asks which tools to run and where the antenna is, then pulls the release images and starts everything. Open http://localhost:8080, press **R** and pick a tool for each radio.
 
-No radios? Try it with simulated ones:
+### No radio yet?
+
+Try it with three simulated radios, carrying aircraft, ships, FM stations, sensors and more:
 
 ```bash
-RADIO_HOSTS="Simulator=radios-sim:55132" docker compose --profile all --profile sim up -d --build
+./setup.sh --mode sim
 ```
+
+## How it works
+
+![Architecture: radio hosts stream IQ over SoapyRemote to the tool containers; Labs hands out radios, collects events and serves every tool to the browser; everything is stored in TimescaleDB](docs/architecture.svg)
+
+Each tool runs in its own container. Labs lends the radios, collects what the tools hear and serves every tool as one app. More in [Architecture](docs/architecture.md).
+
+## Checked in the open
+
+- **Every change** is checked for signed-off commits (DCO), leaked secrets (gitleaks), code issues (Semgrep, CodeQL), vulnerable dependencies (Trivy, govulncheck), and vulnerabilities in every image it builds. The whole history and every image are scanned again each week.
+- **Every release** publishes its images for amd64 and arm64 to GitHub's registry, with an SBOM for each and a build provenance attestation signed through Sigstore. Check that an image was built here, from the release's commit:
+
+  ```bash
+  gh attestation verify oci://ghcr.io/diphylabs/diphy/labs:latest -R diphylabs/diphy
+  ```
+
+- **Vulnerabilities:** see [SECURITY.md](SECURITY.md), and please don't open a public issue for one.
 
 ## Documentation
 
@@ -56,24 +98,14 @@ The **Handbook** inside the app (`/handbook/`) explains each tool and every band
 
 What you may receive and keep depends on where you are. Pager messages, private two-way radio and similar traffic are often protected, and some decodes are personal data under the GDPR. A station keeps what it hears, so what it may keep is up to whoever runs it. See [Notes](docs/notes.md).
 
-## Development
+## Community and contributing
 
-```bash
-go test ./...
-```
+Labs is young, so expect rough edges. Reports from real radios are the most useful thing you can send: what you ran it on, and what broke.
 
-## Contributing
-
-Field reports from real radios, bug reports, docs and code are all welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Commits are signed off under the [DCO](https://developercertificate.org/), and everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
-
-## Security
-
-To report a vulnerability, see [SECURITY.md](SECURITY.md). Please don't open a public issue for it.
+- **Questions, setups and catches:** [Discord](https://discord.gg/Tjb8PrbCw5)
+- **Bugs and ideas:** [GitHub issues](https://github.com/diphylabs/diphy/issues)
+- **Code and docs:** see [CONTRIBUTING.md](CONTRIBUTING.md). Run the tests with `go test ./...`. Commits are signed off under the [DCO](https://developercertificate.org/), and everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-Diphy Labs is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version (AGPL-3.0-or-later).
-
-It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
-
-The programs Labs runs in its containers (dump1090-fa, AIS-catcher, rtl_433, OpenWebRX+ and others) keep their own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Each release has their source attached.
+Diphy Labs is free software under the [GNU Affero General Public License](LICENSE), version 3 or (at your option) any later version (AGPL-3.0-or-later). It comes with no warranty; see the license for details.

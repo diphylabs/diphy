@@ -382,7 +382,7 @@ write_env() {
 
 # compose runs docker compose in the Labs folder as project "labs", with the
 # compose files this computer needs.
-compose() { (cd "$DIR" && COMPOSE_PROJECT_NAME=$PROJECT COMPOSE_FILE=$FILES DIPHY_IMAGES=$IMAGES docker compose "$@"); }
+compose() { (cd "$DIR" && COMPOSE_PROJECT_NAME=$PROJECT COMPOSE_FILE=$FILES DIPHY_IMAGES=$IMAGES DIPHY_PLATFORM=$PLATFORM docker compose "$@"); }
 
 compose_run() { compose "$@" || die "docker compose $* did not finish."; }
 
@@ -397,7 +397,7 @@ volume_exists() { docker volume inspect "${PROJECT}_$1" >/dev/null 2>&1; }
 # ("host:port") over SoapyRemote, which also shows that the server answers.
 find_radios() {
 	local remote=$1 find="--find"
-	local args=(run --rm --platform linux/amd64 --entrypoint SoapySDRUtil)
+	local args=(run --rm --platform "$PLATFORM" --entrypoint SoapySDRUtil)
 	if [ -z "$remote" ]; then
 		args+=(-v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule "c 189:* rmw")
 	else
@@ -441,8 +441,9 @@ open_folder() {
 	DIR=$(cd "$DIR" 2>/dev/null && pwd) || die "No folder $DIR."
 	[ -f "$DIR/docker-compose.yml" ] || die "No docker-compose.yml in $DIR: run this in the Labs folder, or give it with --dir."
 	FILES=docker-compose.yml
+	PLATFORM=linux/amd64 # the images' platform (DIPHY_PLATFORM in docker-compose.yml)
 	if [ "$OS" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
-		FILES="$FILES:docker-compose.mac.yml" # the Receiver runs natively on Apple Silicon
+		PLATFORM=linux/arm64 # Apple Silicon runs every image natively
 	fi
 	ENV_PATH="$DIR/.env"
 	read_env "$ENV_PATH"
@@ -504,12 +505,10 @@ ask_images() {
 	RADIOS_IMAGE=${IMAGES}radios:latest
 }
 
-# pull_image IMAGE [PLATFORM] downloads one published image for PLATFORM (linux/amd64 unless
-# given).
+# pull_image IMAGE downloads one published image for this computer's platform.
 pull_image() {
-	local platform=${2:-linux/amd64}
 	say "  $1"
-	docker pull --quiet --platform "$platform" "$1" >/dev/null 2>"$TMP/pull.err" && return
+	docker pull --quiet --platform "$PLATFORM" "$1" >/dev/null 2>"$TMP/pull.err" && return
 	case $(cat "$TMP/pull.err") in
 	*denied* | *unauthorized* | *authentication*)
 		die "ghcr.io refused $1: no release has published it yet, or Docker has an old
@@ -756,15 +755,8 @@ get_images() {
 	local s img images here=""
 	images=$(compose config --images db labs radios $CHOSEN 2>"$TMP/config.err") ||
 		die "docker compose could not read the services: $(tail -n 1 "$TMP/config.err")"
-	# On Apple Silicon docker-compose.mac.yml runs the Receiver natively: its multi-arch image
-	# is pulled for arm64 there.
-	local arm64=""
-	case $FILES in *docker-compose.mac.yml*) arm64="${GHCR_IMAGES}receiver:latest" ;; esac
 	for img in $(printf '%s\n' "$images" | sort -u); do
-		case $img in
-		"$arm64") pull_image "$img" linux/arm64 ;;
-		"$GHCR_IMAGES"*) pull_image "$img" ;;
-		esac
+		case $img in "$GHCR_IMAGES"*) pull_image "$img" ;; esac
 	done
 	# A service's list also names what it depends on, all of it published, so a local
 	# name in it is the service's own.
@@ -937,6 +929,7 @@ summary() {
 	env_set DIPHY_MODE "$MODE"
 	env_set DIPHY_TOOLS "$(printf '%s' "$CHOSEN" | tr ' ' ',')"
 	env_set DIPHY_IMAGES "$IMAGES"
+	env_set DIPHY_PLATFORM "$PLATFORM"
 	env_set RADIO_HOSTS "$(radio_hosts)"
 	env_set RECEIVER_LAT "$(printf '%.5f' "$LAT")"
 	env_set RECEIVER_LON "$(printf '%.5f' "$LON")"
@@ -1053,7 +1046,7 @@ finish() {
 # --- Main --------------------------------------------------------------------
 
 main() {
-	DIR="" OPT_MODE="" OPT_LOCATION="" OPT_PASSWORD="" OPT_USER="" OPT_USER_PASSWORD="" OPT_PORT="" OPT_TOOLS="" OPT_RADIO_HOSTS="" OPT_IMAGES="" YES="" NO_BUILD="" IMAGES="" IMAGES_FROM=""
+	DIR="" OPT_MODE="" OPT_LOCATION="" OPT_PASSWORD="" OPT_USER="" OPT_USER_PASSWORD="" OPT_PORT="" OPT_TOOLS="" OPT_RADIO_HOSTS="" OPT_IMAGES="" YES="" NO_BUILD="" IMAGES="" IMAGES_FROM="" PLATFORM=""
 	while [ $# -gt 0 ]; do
 		local flag=$1 value=""
 		case $flag in

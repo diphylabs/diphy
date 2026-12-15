@@ -9,6 +9,9 @@
 # When the Dockerfile COPYs something new into an image, add it here: CI fails when a COPY
 # source in the Dockerfile belongs to no image and is not listed under unpublished.
 
+# Every image is built for linux/amd64 and linux/arm64, and a release publishes each as one
+# multi-arch tag for both (labs:latest, publish-index.sh).
+
 # A change to any of these builds every image.
 always:
   - Dockerfile
@@ -60,11 +63,6 @@ images:
   assistant: ["@go", cmd/assistant/, tools/assistant/, ui/]
   receiver: ["@go", cmd/receiver/, tools/receiver/, ui/]
   radios: ["@soapyremote", radios/simdevice/]
-
-# Also built for linux/arm64: a release publishes these as one multi-arch tag for both platforms
-# (receiver:latest, publish-index.sh). The Receiver runs natively on Apple Silicon
-# (docker-compose.mac.yml), since OpenWebRX+'s radio connector crashes under Rosetta.
-arm64: [receiver]
 
 # In the Dockerfile but not published as part of Diphy: relay is a trial.
 unpublished:

@@ -5,9 +5,9 @@
 # digest published is the digest scanned. Runs on a release tag and tags each image as
 # release-tags.sh lists (1.2.0, sha-abc1234, 1.2, latest).
 #
-# The images also built for arm64 (MULTIARCH, the arm64 list in images.yaml) are pushed by
-# digest only, without a tag: publish-index.sh then tags one multi-arch index of their amd64
-# and arm64 images, so receiver:latest is the Receiver for either platform.
+# The images also built for arm64 (MULTIARCH: every image) are pushed by digest only, without
+# a tag: publish-index.sh then tags one multi-arch index of their amd64 and arm64 images, so
+# labs:latest is Labs for either platform.
 #
 # Writes each image it publishes to reports/published.sha256 ("<digest hex>  <image>", the
 # shasum format), from which the release job attests where the images came from, and the

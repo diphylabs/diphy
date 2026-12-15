@@ -11,22 +11,20 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
 	"syscall"
 	"time"
 
-	"diphy/internal/core/auth"
 	"diphy/internal/core/config"
 	"diphy/internal/core/db"
 	"diphy/internal/core/labs"
 	"diphy/internal/core/labsclient"
+	"diphy/internal/core/service"
 	"diphy/tools/flightfeeds/api"
 	"diphy/tools/flightfeeds/bridge"
 	"diphy/tools/flightfeeds/fr24"
@@ -43,49 +41,39 @@ var tool = labs.Tool{
 }
 
 func main() {
-	level := slog.LevelInfo
-	if os.Getenv("LOG_LEVEL") == "debug" {
-		level = slog.LevelDebug
-	}
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
+	// "flightfeeds fr24feed ..." is how the connector starts the feeder: this
+	// process becomes fr24feed.
 	if len(os.Args) > 1 && os.Args[1] == "fr24feed" {
+		service.SetupLogging()
 		if err := execFR24feed(os.Args[2:]); err != nil {
 			slog.Error("fr24feed", "err", err)
 			os.Exit(1)
 		}
 		return
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := run(ctx); err != nil {
-		slog.Error("fatal", "err", err)
-		os.Exit(1)
-	}
+	service.Main(run)
 }
 
 func run(ctx context.Context) error {
-	if err := auth.Configured(); err != nil {
+	env, err := service.Load("tools/flightfeeds/web")
+	if err != nil {
 		return err
 	}
-	cfg := config.Load()
-	labsURL := envOr("LABS_URL", "http://localhost:8080")
-	selfURL := envOr("TOOL_URL", "http://localhost"+cfg.HTTPAddr)
-	webDir := envOr("WEB_DIR", "tools/flightfeeds/web")
 	// Aircraft, through Labs' proxy unless set: wherever it runs, Labs knows it.
-	aircraft := envOr("AIRCRAFT_URL", labsURL+"/tools/aircraft/")
+	aircraft := config.Env("AIRCRAFT_URL", env.LabsURL+"/tools/aircraft/")
 	if !strings.HasSuffix(aircraft, "/") {
 		aircraft += "/"
 	}
-	beastAddr := envOr("BEAST_LISTEN", "127.0.0.1:30005")
+	beastAddr := config.Env("BEAST_LISTEN", "127.0.0.1:30005")
 
-	gdb, err := db.Open(ctx, cfg.DatabaseURL)
+	gdb, err := db.Open(ctx, env.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	if err := model.Migrate(gdb); err != nil {
 		return err
 	}
-	lc := labsclient.New(labsURL, holder)
+	lc := labsclient.New(env.LabsURL, holder)
 
 	br := &bridge.Bridge{Aircraft: aircraft}
 	l, err := net.Listen("tcp", beastAddr)
@@ -100,7 +88,7 @@ func run(ctx context.Context) error {
 	feeder := &fr24.Feeder{
 		Bin:     os.Getenv("FR24FEED"),
 		Dir:     fr24Dir(),
-		Monitor: envOr("FR24_MONITOR", "/dev/shm/decoder.txt"),
+		Monitor: config.Env("FR24_MONITOR", "/dev/shm/decoder.txt"),
 		Host:    beastAddr,
 	}
 	srv := &api.Server{DB: gdb, Bridge: br, FR24: feeder, Aircraft: aircraft, Apply: func(st api.Settings) {
@@ -109,59 +97,19 @@ func run(ctx context.Context) error {
 	}}
 	srv.Start(api.LoadSettings(gdb))
 
-	// Check in with Labs: it lists the connector as running, with how its links are doing, and proxies its page. No radios.
-	go func() {
-		tk := time.NewTicker(3 * time.Second)
-		defer tk.Stop()
-		registered, warned := false, false
-		for {
-			_, err := lc.Heartbeat(ctx, labs.Heartbeat{Tool: tool, URL: selfURL, Links: srv.Links()})
-			switch {
-			case err != nil && ctx.Err() == nil:
-				if !warned {
-					slog.Warn("Labs not reachable, retrying", "labs", labsURL, "err", err)
-					warned = true
-				}
-			case err == nil:
-				warned = false
-				if !registered {
-					registered = true
-					slog.Info("checked in with Labs", "labs", labsURL)
-				}
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-tk.C:
-			}
-		}
-	}()
+	go service.CheckIn{Labs: lc, Tool: tool, URL: env.SelfURL, Links: srv.Links}.Run(ctx) // no radios
 
 	mux := http.NewServeMux()
 	srv.Register(mux)
-	mux.Handle("/", http.FileServer(http.Dir(webDir)))
-	hs := &http.Server{Addr: cfg.HTTPAddr, Handler: auth.Service(mux), ReadHeaderTimeout: 10 * time.Second}
-	errc := make(chan error, 1)
-	go func() {
-		slog.Info("listening", "addr", cfg.HTTPAddr, "labs", labsURL, "aircraft", aircraft, "beast", beastAddr)
-		errc <- hs.ListenAndServe()
-	}()
-	select {
-	case <-ctx.Done():
-	case err := <-errc:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
+	if err := service.Serve(ctx, env.HTTPAddr, service.Handler(mux, env.WebDir), 10*time.Second,
+		"labs", env.LabsURL, "aircraft", aircraft, "beast", beastAddr); err != nil {
+		return err
 	}
-	slog.Info("shutting down")
-	shCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = hs.Shutdown(shCtx)
 	feeder.Stop()
 	return nil
 }
 
-func fr24Dir() string { return envOr("FR24_DIR", os.TempDir()+"/fr24feed") }
+func fr24Dir() string { return config.Env("FR24_DIR", os.TempDir()+"/fr24feed") }
 
 // execFR24feed replaces this process with fr24feed (FR24FEED, or the one the connector
 // downloads), in the GMT it expects.
@@ -175,11 +123,4 @@ func execFR24feed(args []string) error {
 		}
 	}
 	return syscall.Exec(bin, append([]string{bin}, args...), append(os.Environ(), "TZ=GMT"))
-}
-
-func envOr(k, def string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return def
 }

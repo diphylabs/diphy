@@ -103,10 +103,3 @@ func TestStoreThrottle(t *testing.T) {
 		t.Errorf("turn not stored: %d", n)
 	}
 }
-
-func TestHaversine(t *testing.T) {
-	// Amsterdam Schiphol to London Heathrow: about 370 km.
-	if d := Haversine(52.3105, 4.7683, 51.4700, -0.4543); math.Abs(d-370) > 5 {
-		t.Errorf("got %.1f km", d)
-	}
-}

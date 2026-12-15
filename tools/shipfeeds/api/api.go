@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"diphy/internal/core/auth"
+	"diphy/internal/core/httpx"
 	"diphy/tools/shipfeeds/model"
 	"diphy/tools/shipfeeds/relay"
 )
@@ -86,17 +87,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
-}
-
 func (s *Server) current() Settings {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -104,29 +94,29 @@ func (s *Server) current() Settings {
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.current())
+	httpx.WriteJSON(w, 200, s.current())
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	var st Settings
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&st); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	if err := st.Normalize(); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	raw, _ := json.Marshal(st)
 	if err := s.DB.Clauses(clause.OnConflict{UpdateAll: true}).Create(&model.Setting{Key: "settings", Value: string(raw)}).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	s.settings = st
 	s.Apply(st)
-	writeJSON(w, 200, st)
+	httpx.WriteJSON(w, 200, st)
 }
 
 // Radio is one of Vessels' radios, as the page offers them.
@@ -158,7 +148,7 @@ func (s *Server) radios(ctx context.Context) ([]Radio, string) {
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	radios, problem := s.radios(r.Context())
 	stream, dests := s.Relay.Status()
-	writeJSON(w, 200, map[string]any{
+	httpx.WriteJSON(w, 200, map[string]any{
 		"settings": s.current(),
 		"networks": relay.Networks,
 		"vessels":  map[string]any{"radios": radios, "error": problem},

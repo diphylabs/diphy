@@ -19,6 +19,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"diphy/internal/core/httpx"
 	"diphy/internal/core/labs"
 	"diphy/tools/receiver"
 	"diphy/tools/receiver/owrx"
@@ -41,44 +42,40 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/recordings/{name}", s.serveRecording)
 }
 
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
-}
-
 // channels lists the channels saved to the Logbook, and whether recordings are kept.
 func (s *Server) channels(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"channels": s.Channels.List(), "recordings": s.Channels.Dir != ""})
+	httpx.WriteJSON(w, 200, map[string]any{"channels": s.Channels.List(), "recordings": s.Channels.Dir != ""})
 }
 
 // saveChannel saves the channel the page is tuned to (or changes a saved one):
 // {"freq_hz", "lo_hz", "hi_hz", "mode", "decoder", "name", "log_decodes", "log_recordings"}.
 func (s *Server) saveChannel(w http.ResponseWriter, r *http.Request) {
 	if !labs.SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("channels are saved from the Receiver"))
+		httpx.WriteErr(w, http.StatusForbidden, errors.New("channels are saved from the Receiver"))
 		return
 	}
 	var ch receiver.Channel
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&ch); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		httpx.WriteErr(w, http.StatusBadRequest, err)
 		return
 	}
 	ch, err := s.Channels.Save(ch)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		httpx.WriteErr(w, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, 200, ch)
+	httpx.WriteJSON(w, 200, ch)
 }
 
 // refreshChannels reads the saved channels from Labs now, not at the next refresh:
 // the Logbook asks after removing one, so nothing more is logged on it.
 func (s *Server) refreshChannels(w http.ResponseWriter, r *http.Request) {
 	if !labs.SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("channels are refreshed from Labs"))
+		httpx.WriteErr(w, http.StatusForbidden, errors.New("channels are refreshed from Labs"))
 		return
 	}
 	if err := s.Channels.Refresh(r.Context()); err != nil {
-		writeErr(w, http.StatusBadGateway, err)
+		httpx.WriteErr(w, http.StatusBadGateway, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -88,7 +85,7 @@ func (s *Server) refreshChannels(w http.ResponseWriter, r *http.Request) {
 // ?key=<channel>&freq=<Hz>&start=<Unix ms>, the WAV file as the body.
 func (s *Server) recording(w http.ResponseWriter, r *http.Request) {
 	if !labs.SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("recordings are added from the Receiver"))
+		httpx.WriteErr(w, http.StatusForbidden, errors.New("recordings are added from the Receiver"))
 		return
 	}
 	q := r.URL.Query()
@@ -103,10 +100,10 @@ func (s *Server) recording(w http.ResponseWriter, r *http.Request) {
 	}
 	name, err := s.Channels.Recording(q.Get("key"), f, start, r.Body, base)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		httpx.WriteErr(w, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, 200, map[string]string{"file": name})
+	httpx.WriteJSON(w, 200, map[string]string{"file": name})
 }
 
 // serveRecording plays a kept recording (the Logbook links to it).
@@ -122,16 +119,9 @@ func (s *Server) serveRecording(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, filepath.Join(s.Channels.Dir, name))
 }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
 func (s *Server) radios(w http.ResponseWriter, _ *http.Request) {
 	up, lastErr := s.Proc.Up()
-	writeJSON(w, 200, map[string]any{"radios": s.Radios.Radios(), "engine_up": up, "engine_error": lastErr})
+	httpx.WriteJSON(w, 200, map[string]any{"radios": s.Radios.Radios(), "engine_up": up, "engine_error": lastErr})
 }
 
 var upgrader = websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 1 << 16, CheckOrigin: labs.SameOrigin}

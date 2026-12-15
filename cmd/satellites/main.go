@@ -9,21 +9,17 @@ package main
 
 import (
 	"context"
-	"errors"
-	"log/slog"
 	"net/http"
 	"os"
-	"os/signal"
-	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
-	"diphy/internal/core/auth"
 	"diphy/internal/core/config"
 	"diphy/internal/core/db"
 	"diphy/internal/core/labs"
 	"diphy/internal/core/labsclient"
+	"diphy/internal/core/maptiles"
+	"diphy/internal/core/service"
 	"diphy/tools/satellites/api"
 	"diphy/tools/satellites/catalog"
 	"diphy/tools/satellites/elements"
@@ -46,44 +42,26 @@ const defaultTLEURLs = "https://celestrak.org/NORAD/elements/gp.php?GROUP=weathe
 	"https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle," +
 	"https://celestrak.org/NORAD/elements/gp.php?CATNR={NORAD}&FORMAT=tle"
 
-func main() {
-	level := slog.LevelInfo
-	if os.Getenv("LOG_LEVEL") == "debug" {
-		level = slog.LevelDebug
-	}
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := run(ctx); err != nil {
-		slog.Error("fatal", "err", err)
-		os.Exit(1)
-	}
-}
+func main() { service.Main(run) }
 
 func run(ctx context.Context) error {
-	if err := auth.Configured(); err != nil {
+	env, err := service.Load("tools/satellites/web")
+	if err != nil {
 		return err
 	}
-	cfg := config.Load()
-	labsURL := envOr("LABS_URL", "http://localhost:8080")
-	selfURL := envOr("TOOL_URL", "http://localhost"+cfg.HTTPAddr)
-	webDir := envOr("WEB_DIR", "tools/satellites/web")
-	dataDir := envOr("SATELLITES_DIR", "/var/lib/diphy-satellites")
-	retention, _ := strconv.Atoi(envOr("SATELLITES_RETENTION_DAYS", "365"))
-	maxGB, _ := strconv.ParseFloat(envOr("SATELLITES_MAX_GB", "50"), 64)
+	dataDir := config.Env("SATELLITES_DIR", "/var/lib/diphy-satellites")
+	retention := config.EnvInt("SATELLITES_RETENTION_DAYS", 365)
+	maxGB := config.EnvFloat("SATELLITES_MAX_GB", 50)
 
-	gdb, err := db.Open(ctx, cfg.DatabaseURL)
+	gdb, err := db.Open(ctx, env.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	if err := model.Migrate(gdb); err != nil {
 		return err
 	}
-	lc := labsclient.New(labsURL, receivers.Holder)
-	evCtx, stopEvents := context.WithCancel(context.Background())
-	defer stopEvents()
-	evDone := make(chan struct{})
-	go func() { lc.RunEvents(evCtx); close(evDone) }()
+	lc := labsclient.New(env.LabsURL, receivers.Holder)
+	stopEvents := service.Start(lc.RunEvents)
 
 	book := &catalog.Book{DB: gdb}
 	if err := book.Load(); err != nil {
@@ -104,108 +82,53 @@ func run(ctx context.Context) error {
 		}
 		return out
 	}
-	if err := els.Load(envOr("SATELLITES_BUNDLED_TLE", "/app/elements.tle"), catalog.SimTLEs()); err != nil {
+	if err := els.Load(config.Env("SATELLITES_BUNDLED_TLE", "/app/elements.tle"), catalog.SimTLEs()); err != nil {
 		return err
 	}
 
-	store := record.New(gdb, dataDir, envOr("SATDUMP", "satdump"))
+	store := record.New(gdb, dataDir, config.Env("SATDUMP", "satdump"))
 	store.TLEs = els.Text
 	store.Emit = lc.Emit
 	if err := store.Load(); err != nil {
 		return err
 	}
-	mgr := receivers.New(ctx, lc, envOr("DIPHY_SOAPY", "diphy-soapy"), store, book, els)
+	mgr := receivers.New(ctx, lc, config.Env("DIPHY_SOAPY", "diphy-soapy"), store, book, els)
 	els.Changed = mgr.Replan
 	store.Changed = mgr.Replan
 
+	// Decoding and fetching are not waited for at shutdown: a SatDump run can
+	// take minutes, and an unfinished one is decoded again on the next start.
 	runCtx, stopRun := context.WithCancel(context.Background())
 	defer stopRun()
 	go store.Run(runCtx, retention, int64(maxGB*1e9))
 	go els.Run(runCtx)
 	go mgr.Run(ctx)
 
-	// Check in with Labs: it lists the tool as running, proxies its page, and
-	// hands it the radios assigned to it. Labs may start after us; keep trying.
-	go func() {
-		tk := time.NewTicker(3 * time.Second)
-		defer tk.Stop()
-		registered, warned := false, false
-		for {
-			radios, err := lc.Heartbeat(ctx, labs.Heartbeat{Tool: tool, URL: selfURL, Radios: mgr.RadioStatuses()})
-			switch {
-			case err != nil && ctx.Err() == nil:
-				if !warned {
-					slog.Warn("Labs not reachable, retrying", "labs", labsURL, "err", err)
-					warned = true
-				}
-			case err == nil:
-				warned = false
-				if !registered {
-					registered = true
-					slog.Info("checked in with Labs", "labs", labsURL, "radios", len(radios))
-				}
-				rs := make([]receivers.Radio, 0, len(radios))
-				for _, r := range radios {
-					rs = append(rs, receivers.Radio{ID: r.ID, Name: r.Name, Kind: r.Kind, Args: r.Args, Settings: r.Settings})
-				}
-				mgr.Sync(rs)
+	go service.CheckIn{Labs: lc, Tool: tool, URL: env.SelfURL, Radios: mgr.RadioStatuses,
+		Assigned: func(radios []labs.AssignedRadio) {
+			rs := make([]receivers.Radio, 0, len(radios))
+			for _, r := range radios {
+				rs = append(rs, receivers.Radio{ID: r.ID, Name: r.Name, Kind: r.Kind, Args: r.Args, Settings: r.Settings})
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-tk.C:
-			}
-		}
-	}()
-	go lc.RenewLeases(ctx, 5*time.Second, func(device string, err error) {
-		slog.Warn("lease lost", "radio", device, "err", err)
-		mgr.Drop(device)
-	})
+			mgr.Sync(rs)
+		}}.Run(ctx)
+	go service.KeepLeases(ctx, lc, mgr.Drop)
 
 	mux := http.NewServeMux()
-	// The base map: the one Labs keeps (a world map, and street detail where a
-	// regional extract is installed), so the map works without internet, unless
-	// MAP_STYLE_URL names another MapLibre style, or a raster tile server is set
-	// with MAP_TILES_URL and no MAP_STYLE_URL.
-	style := envOr("MAP_STYLE_URL", "/map/style.json")
-	if os.Getenv("MAP_TILES_URL") != "" && os.Getenv("MAP_STYLE_URL") == "" {
-		style = ""
-	}
-	tiles := api.Tiles{
-		Style:       style,
-		URL:         os.Getenv("MAP_TILES_URL"),
-		Attribution: os.Getenv("MAP_TILES_ATTRIBUTION"),
-		DarkFilter:  os.Getenv("MAP_TILES_DARK") == "",
-	}
-	srvAPI := &api.Server{DB: gdb, Store: store, Radios: mgr, Catalog: book, Elements: els, Tiles: tiles}
+	srvAPI := &api.Server{DB: gdb, Store: store, Radios: mgr, Catalog: book, Elements: els, Tiles: maptiles.FromEnv()}
 	if lat, lon := os.Getenv("RECEIVER_LAT"), os.Getenv("RECEIVER_LON"); lat != "" && lon != "" {
 		if st, err := receivers.ParseLocation(lat + "," + lon); err == nil {
 			srvAPI.Station = &st
 		}
 	}
 	srvAPI.Register(mux)
-	mux.Handle("/", http.FileServer(http.Dir(webDir)))
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: auth.Service(mux), ReadHeaderTimeout: 10 * time.Second}
-	errc := make(chan error, 1)
-	go func() {
-		slog.Info("listening", "addr", cfg.HTTPAddr, "labs", labsURL, "data", dataDir, "fetch", len(els.URLs) > 0)
-		errc <- srv.ListenAndServe()
-	}()
-	select {
-	case <-ctx.Done():
-	case err := <-errc:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
+	if err := service.Serve(ctx, env.HTTPAddr, service.Handler(mux, env.WebDir), 10*time.Second,
+		"labs", env.LabsURL, "data", dataDir, "fetch", len(els.URLs) > 0); err != nil {
+		return err
 	}
-	slog.Info("shutting down")
-	shCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = srv.Shutdown(shCtx)
 	mgr.StopAll() // releases every lease, so the radios are free at once
 	stopRun()
 	stopEvents()
-	<-evDone
 	return nil
 }
 
@@ -217,11 +140,4 @@ func splitList(s string) []string {
 		}
 	}
 	return out
-}
-
-func envOr(k, def string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return def
 }

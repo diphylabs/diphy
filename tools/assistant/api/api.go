@@ -19,6 +19,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"diphy/internal/core/httpx"
 	"diphy/tools/assistant/actions"
 	"diphy/tools/assistant/llm"
 	"diphy/tools/assistant/model"
@@ -126,21 +127,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/missed", s.clearMissed)
 }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
-}
-
 func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 	var missed int64
 	s.DB.Model(&model.Missed{}).Count(&missed)
-	writeJSON(w, 200, map[string]any{
+	httpx.WriteJSON(w, 200, map[string]any{
 		"settings": s.settings().Masked(),
 		"server":   s.Remote.Status(),
 		"missed":   missed,
@@ -148,23 +138,23 @@ func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.settings().Masked())
+	httpx.WriteJSON(w, 200, s.settings().Masked())
 }
 
 // checkServer asks the model server for its models again, now.
 func (s *Server) checkServer(w http.ResponseWriter, r *http.Request) {
 	s.Remote.Refresh(r.Context())
-	writeJSON(w, 200, s.Remote.Status())
+	httpx.WriteJSON(w, 200, s.Remote.Status())
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	st := DefaultSettings()
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&st); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	if err := st.Normalize(); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	s.mu.Lock()
@@ -175,20 +165,20 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case st.Enabled && st.Server.URL == "":
-		writeErr(w, 400, errors.New("give the model server's address"))
+		httpx.WriteErr(w, 400, errors.New("give the model server's address"))
 		return
 	case st.Enabled && st.Server.Model == "":
-		writeErr(w, 400, errors.New("choose one of the server's models"))
+		httpx.WriteErr(w, 400, errors.New("choose one of the server's models"))
 		return
 	}
 	raw, _ := json.Marshal(st)
 	if err := s.DB.Clauses(clause.OnConflict{UpdateAll: true}).Create(&model.Setting{Key: "settings", Value: string(raw)}).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	s.set = st
 	s.apply()
-	writeJSON(w, 200, st.Masked())
+	httpx.WriteJSON(w, 200, st.Masked())
 }
 
 // ChatRequest is a question with the Handbook sections the page found for it.
@@ -204,12 +194,12 @@ type ChatRequest struct {
 func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	var req ChatRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	req.Question = strings.TrimSpace(req.Question)
 	if req.Question == "" {
-		writeErr(w, 400, errors.New("ask a question"))
+		httpx.WriteErr(w, 400, errors.New("ask a question"))
 		return
 	}
 	if len(req.Sections) > maxSections {
@@ -329,7 +319,7 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request) {
 			out = append(out, e)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"sources": out})
+	httpx.WriteJSON(w, 200, map[string]any{"sources": out})
 }
 
 // instructions are what the question asks to open, with the tools Labs lists now.
@@ -350,7 +340,7 @@ func (s *Server) instructions(ctx context.Context, q string) []actions.Action {
 
 // commands lists the slash commands, for the page's completion.
 func (s *Server) commands(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"commands": actions.Commands})
+	httpx.WriteJSON(w, 200, map[string]any{"commands": actions.Commands})
 }
 
 var errRepeat = errors.New("the answer repeats itself")
@@ -434,16 +424,16 @@ func (s *Server) keepMissed(q string, found int) {
 func (s *Server) missed(w http.ResponseWriter, _ *http.Request) {
 	var rows []model.Missed
 	if err := s.DB.Order("id DESC").Limit(100).Find(&rows).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"missed": rows})
+	httpx.WriteJSON(w, 200, map[string]any{"missed": rows})
 }
 
 func (s *Server) clearMissed(w http.ResponseWriter, _ *http.Request) {
 	if err := s.DB.Exec(`DELETE FROM assistant_missed`).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	httpx.WriteJSON(w, 200, map[string]bool{"ok": true})
 }

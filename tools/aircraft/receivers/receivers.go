@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"diphy/internal/core/broker"
+	"diphy/internal/core/geo"
 	"diphy/internal/core/labs"
 	"diphy/internal/core/sdr"
 	"diphy/tools/aircraft/decoder"
@@ -69,7 +70,7 @@ func (m *Manager) ConfigFor(r Radio) (decoder.Config, error) {
 	}
 	c := decoder.Config{Name: r.Name, Kind: r.Kind, Args: r.Args, Gain: get("gain"),
 		Adaptive: get("adaptive_gain") == "true", DeviceSettings: get("device_settings")}
-	lat, lon, err := decoder.ParseLocation(get("location"))
+	lat, lon, err := geo.ParseLocation(get("location"))
 	if err != nil {
 		return c, err
 	}

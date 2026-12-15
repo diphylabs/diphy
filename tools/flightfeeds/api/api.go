@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"diphy/internal/core/auth"
+	"diphy/internal/core/httpx"
 	"diphy/tools/flightfeeds/bridge"
 	"diphy/tools/flightfeeds/fr24"
 	"diphy/tools/flightfeeds/model"
@@ -71,17 +72,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
-}
-
 // masked: the settings as the page sees them, the sharing key hidden.
 func (s *Server) masked() Settings {
 	s.mu.Lock()
@@ -92,13 +82,13 @@ func (s *Server) masked() Settings {
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.masked())
+	httpx.WriteJSON(w, 200, s.masked())
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	st := DefaultSettings()
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&st); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	s.mu.Lock()
@@ -108,18 +98,18 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		st.FR24.Key = s.settings.FR24.Key
 	}
 	if err := st.Normalize(); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	raw, _ := json.Marshal(st)
 	if err := s.DB.Clauses(clause.OnConflict{UpdateAll: true}).Create(&model.Setting{Key: "settings", Value: string(raw)}).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	s.settings = st
 	s.Apply(st)
 	st.FR24 = st.FR24.Masked()
-	writeJSON(w, 200, st)
+	httpx.WriteJSON(w, 200, st)
 }
 
 // Radio is one of Aircraft's radios, as the page offers them.
@@ -150,7 +140,7 @@ func (s *Server) radios(ctx context.Context) ([]Radio, string) {
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	radios, problem := s.radios(r.Context())
-	writeJSON(w, 200, map[string]any{
+	httpx.WriteJSON(w, 200, map[string]any{
 		"settings": s.masked(),
 		"aircraft": map[string]any{"radios": radios, "error": problem},
 		"bridge":   s.Bridge.Status(),

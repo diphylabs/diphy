@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"diphy/internal/core/broker"
+	"diphy/internal/core/geo"
 	"diphy/internal/core/sdr"
 	"diphy/tools/receiver/owrx"
 )
@@ -109,7 +110,7 @@ func (m *Manager) settingsLocked() []byte {
 	sort.Slice(rs, func(i, j int) bool { return rs[i].Name < rs[j].Name })
 	g := owrx.Global{Lat: m.DefaultLat, Lon: m.DefaultLon}
 	for _, r := range rs { // the first radio with a location places the receiver
-		if la, lo, err := owrx.ParseLocation(r.Setting("location")); err == nil && la != nil {
+		if la, lo, err := geo.ParseLocation(r.Setting("location")); err == nil && la != nil {
 			g.Lat, g.Lon = la, lo
 			break
 		}

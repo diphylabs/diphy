@@ -16,7 +16,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +25,8 @@ import (
 	"gorm.io/gorm/clause"
 
 	"diphy/internal/core/events"
+	"diphy/internal/core/geo"
+	"diphy/internal/core/text"
 	"diphy/tools/drones/decoder"
 	"diphy/tools/drones/model"
 	"diphy/tools/drones/odid"
@@ -336,15 +337,15 @@ func (t *Tracker) merge(e *entry, cfg decoder.Config, at time.Time, m any) {
 func (e *entry) ranges(cfg decoder.Config) {
 	e.RangeKm, e.PilotKm, e.PilotRangeKm = nil, nil, nil
 	if e.Lat != nil && cfg.Lat != nil {
-		r := Haversine(*cfg.Lat, *cfg.Lon, *e.Lat, *e.Lon)
+		r := geo.Haversine(*cfg.Lat, *cfg.Lon, *e.Lat, *e.Lon)
 		e.RangeKm = &r
 	}
 	if e.Lat != nil && e.PilotLat != nil {
-		r := Haversine(*e.PilotLat, *e.PilotLon, *e.Lat, *e.Lon)
+		r := geo.Haversine(*e.PilotLat, *e.PilotLon, *e.Lat, *e.Lon)
 		e.PilotKm = &r
 	}
 	if e.PilotLat != nil && cfg.Lat != nil {
-		r := Haversine(*cfg.Lat, *cfg.Lon, *e.PilotLat, *e.PilotLon)
+		r := geo.Haversine(*cfg.Lat, *cfg.Lon, *e.PilotLat, *e.PilotLon)
 		e.PilotRangeKm = &r
 	}
 }
@@ -375,13 +376,13 @@ func (t *Tracker) updateFlight(e *entry, radio string) {
 	f := e.flight
 	f.End, f.Messages = e.LastSeen, e.Messages
 	if e.UASID != "" {
-		f.UASID = truncate(e.UASID, 32)
+		f.UASID = text.Truncate(e.UASID, 32)
 	}
 	if e.OperatorID != "" {
-		f.OperatorID = truncate(e.OperatorID, 32)
+		f.OperatorID = text.Truncate(e.OperatorID, 32)
 	}
 	if e.Description != "" {
-		f.Description = truncate(e.Description, 32)
+		f.Description = text.Truncate(e.Description, 32)
 	}
 	if e.Height != nil && *e.Height > f.MaxHeight {
 		f.MaxHeight = *e.Height
@@ -519,7 +520,7 @@ func (t *Tracker) closeFlight(e *entry) {
 	f := e.flight
 	f.Open = false
 	t.saveFlight(e)
-	sum := fmt.Sprintf("%s gone after %s", nameOf(e), fmtDuration(f.End.Sub(f.Start).Round(time.Minute)))
+	sum := fmt.Sprintf("%s gone after %s", nameOf(e), text.Duration(f.End.Sub(f.Start).Round(time.Minute)))
 	var parts []string
 	if f.MaxHeight > 0 {
 		parts = append(parts, fmt.Sprintf("up to %.0f m high", f.MaxHeight))
@@ -535,8 +536,8 @@ func (t *Tracker) closeFlight(e *entry) {
 
 // saveDrone upserts the drone row with the messages since the last save.
 func (t *Tracker) saveDrone(e *entry, newFlights int) {
-	d := model.Drone{Key: e.Key, UASID: truncate(e.UASID, 32), Registration: truncate(e.Registration, 32), OperatorID: truncate(e.OperatorID, 32),
-		Description: truncate(e.Description, 32), ClassEU: truncate(e.ClassEU, 16), Address: e.Address, FirstSeen: e.FirstSeen, LastSeen: e.LastSeen,
+	d := model.Drone{Key: e.Key, UASID: text.Truncate(e.UASID, 32), Registration: text.Truncate(e.Registration, 32), OperatorID: text.Truncate(e.OperatorID, 32),
+		Description: text.Truncate(e.Description, 32), ClassEU: text.Truncate(e.ClassEU, 16), Address: e.Address, FirstSeen: e.FirstSeen, LastSeen: e.LastSeen,
 		Flights: newFlights, Messages: e.Messages - e.savedMsgs}
 	for i := 1; i <= 4; i++ {
 		if odid.IDTypeName(i) == e.IDType {
@@ -607,8 +608,8 @@ func (t *Tracker) emit(e *entry, kind, summary string) {
 	}
 	t.Emit(events.Event{
 		Time: e.LastSeen, Kind: kind, Source: "drones", FreqHz: FreqHz, LevelDb: e.SNR,
-		Summary: truncate(summary, 255), Data: events.JSON(data),
-		Entity: &events.Entity{Kind: "drone", Key: "rid/" + e.Key, Name: truncate(nameOf(e), 128), Source: "drones",
+		Summary: text.Truncate(summary, 255), Data: events.JSON(data),
+		Entity: &events.Entity{Kind: "drone", Key: "rid/" + e.Key, Name: text.Truncate(nameOf(e), 128), Source: "drones",
 			FreqHz: FreqHz, Attrs: events.JSON(attrs), FirstSeen: e.FirstSeen, LastSeen: e.LastSeen},
 	})
 }
@@ -705,15 +706,6 @@ func (t *Tracker) DropRadio(name string) {
 
 // ---------------------------------------------------------------- helpers
 
-// Haversine is the great-circle distance in km.
-func Haversine(lat1, lon1, lat2, lon2 float64) float64 {
-	const r = 6371.0
-	rad := math.Pi / 180
-	dLat, dLon := (lat2-lat1)*rad, (lon2-lon1)*rad
-	a := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
-	return 2 * r * math.Asin(math.Min(1, math.Sqrt(a)))
-}
-
 // NameOf is how a drone is called: its ID, or its Bluetooth address.
 func NameOf(l Live) string {
 	if l.UASID != "" {
@@ -757,25 +749,4 @@ func where(e *entry) string {
 		s += fmt.Sprintf(", %.0f m up", *e.Height)
 	}
 	return s
-}
-
-func fmtDuration(d time.Duration) string {
-	if d < time.Minute {
-		return "less than a minute"
-	}
-	h, m := int(d.Hours()), int(d.Minutes())%60
-	if h == 0 {
-		return fmt.Sprintf("%d min", m)
-	}
-	return fmt.Sprintf("%d h %02d min", h, m)
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n]
 }

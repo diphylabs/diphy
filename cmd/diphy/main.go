@@ -15,7 +15,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -31,31 +30,25 @@ import (
 	"diphy/internal/core/db"
 	"diphy/internal/core/events"
 	"diphy/internal/core/labs"
+	"diphy/internal/core/service"
 )
 
 // version is set at build time: -ldflags "-X main.version=..."
 var version = "dev"
 
 func main() {
-	level := slog.LevelInfo
-	if os.Getenv("LOG_LEVEL") == "debug" {
-		level = slog.LevelDebug
-	}
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	if len(os.Args) > 1 && os.Args[1] == "user" {
-		if err := runUser(ctx, os.Args[2:]); err != nil {
+		// Run by hand, so errors are printed plainly rather than logged.
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := runUser(ctx, os.Args[2:])
+		stop()
+		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		return
 	}
-	if err := run(ctx); err != nil {
-		slog.Error("fatal", "err", err)
-		os.Exit(1)
-	}
+	service.Main(run)
 }
 
 func run(ctx context.Context) error {
@@ -79,10 +72,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	evlog := events.NewLog(gdb, evStatus)
-	logCtx, stopLog := context.WithCancel(context.Background())
-	defer stopLog()
-	logDone := make(chan struct{})
-	go func() { evlog.Run(logCtx); close(logDone) }()
+	stopLog := service.Start(evlog.Run)
 
 	brk := broker.New(gdb)
 	if err := brk.Load(); err != nil {
@@ -95,44 +85,18 @@ func run(ctx context.Context) error {
 
 	// Radio hosts: the ones listed in RADIO_HOSTS are added once; more can be added in the UI.
 	lab.SeedHosts(os.Getenv("RADIO_HOSTS"))
-	interval, err := time.ParseDuration(envOr("DISCOVERY_INTERVAL", "20s"))
+	interval, err := time.ParseDuration(config.Env("DISCOVERY_INTERVAL", "20s"))
 	if err != nil {
 		return err
 	}
 	go lab.RunDiscovery(ctx, interval)
 	go lab.RunWatch(ctx)
-	go func() {
-		tk := time.NewTicker(time.Hour)
-		defer tk.Stop()
-		for {
-			users.Purge()
-			select {
-			case <-ctx.Done():
-				return
-			case <-tk.C:
-			}
-		}
-	}()
+	go service.Every(ctx, time.Hour, users.Purge) // expired sessions
 
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: labs.Gzip(lab.Guard(mux)), ReadHeaderTimeout: 10 * time.Second}
-	errc := make(chan error, 1)
-	go func() {
-		slog.Info("Diphy Labs listening", "addr", cfg.HTTPAddr)
-		errc <- srv.ListenAndServe()
-	}()
-	select {
-	case <-ctx.Done():
-	case err := <-errc:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
+	if err := service.Serve(ctx, cfg.HTTPAddr, labs.Gzip(lab.Guard(mux)), 10*time.Second); err != nil {
+		return err
 	}
-	slog.Info("shutting down")
-	shCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = srv.Shutdown(shCtx)
 	stopLog()
-	<-logDone
 	return nil
 }
 
@@ -152,12 +116,5 @@ func pages(mux *http.ServeMux, root string) {
 	mux.Handle("/", dir("shell"))
 	mux.Handle("/ui/", http.StripPrefix("/ui/", dir("ui")))
 	maps := filepath.Join(root, "map")
-	(&labs.Basemap{Dir: maps, Regions: envOr("MAP_REGIONS_DIR", filepath.Join(maps, "regions"))}).Register(mux)
-}
-
-func envOr(k, def string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return def
+	(&labs.Basemap{Dir: maps, Regions: config.Env("MAP_REGIONS_DIR", filepath.Join(maps, "regions"))}).Register(mux)
 }

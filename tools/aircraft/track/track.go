@@ -20,6 +20,8 @@ import (
 	"gorm.io/gorm/clause"
 
 	"diphy/internal/core/events"
+	"diphy/internal/core/geo"
+	"diphy/internal/core/text"
 	"diphy/tools/aircraft/acdb"
 	"diphy/tools/aircraft/decoder"
 	"diphy/tools/aircraft/model"
@@ -258,7 +260,7 @@ func (t *Tracker) merge(cfg decoder.Config, at time.Time, a *decoder.Aircraft) {
 			e.Lat, e.Lon, e.PosAt = a.Lat, a.Lon, posAt
 			e.RangeKm = nil
 			if cfg.Lat != nil && cfg.Lon != nil {
-				r := Haversine(*cfg.Lat, *cfg.Lon, *a.Lat, *a.Lon)
+				r := geo.Haversine(*cfg.Lat, *cfg.Lon, *a.Lat, *a.Lon)
 				e.RangeKm = &r
 			}
 			t.maybeStore(e, a)
@@ -411,7 +413,7 @@ func (t *Tracker) Flush(final bool) {
 		}
 		if em := emergencyOf(e); em != "" && !e.emergency {
 			e.emergency = true
-			e.flight.Emergency = truncate(em, 16)
+			e.flight.Emergency = text.Truncate(em, 16)
 			t.emit(e, "aircraft.emergency", fmt.Sprintf("%s: %s", nameOf(e), em))
 		}
 	}
@@ -466,7 +468,7 @@ func (t *Tracker) closeFlight(e *entry) {
 	t.saveFlight(e)
 	if e.announced {
 		mins := f.End.Sub(f.Start).Round(time.Minute)
-		sum := fmt.Sprintf("%s out of range after %s", nameOf(e), fmtDuration(mins))
+		sum := fmt.Sprintf("%s out of range after %s", nameOf(e), text.Duration(mins))
 		if f.MaxRangeKm > 0 {
 			sum += fmt.Sprintf(", up to %.0f km away", f.MaxRangeKm)
 		}
@@ -534,8 +536,8 @@ func (t *Tracker) emit(e *entry, kind, summary string) {
 	}
 	t.Emit(events.Event{
 		Time: e.LastSeen, Kind: kind, Source: "aircraft", FreqHz: 1090e6, LevelDb: e.RSSI,
-		Summary: truncate(summary, 255), Data: events.JSON(data),
-		Entity: &events.Entity{Kind: "aircraft", Key: "adsb/icao/" + e.Hex, Name: truncate(nameOf(e), 128), Source: "aircraft",
+		Summary: text.Truncate(summary, 255), Data: events.JSON(data),
+		Entity: &events.Entity{Kind: "aircraft", Key: "adsb/icao/" + e.Hex, Name: text.Truncate(nameOf(e), 128), Source: "aircraft",
 			FreqHz: 1090e6, Attrs: events.JSON(attrs), FirstSeen: e.FirstSeen, LastSeen: e.LastSeen},
 	})
 }
@@ -636,15 +638,6 @@ func (t *Tracker) DropRadio(name string) {
 
 // ---------------------------------------------------------------- helpers
 
-// Haversine is the great-circle distance in km.
-func Haversine(lat1, lon1, lat2, lon2 float64) float64 {
-	const r = 6371.0
-	rad := math.Pi / 180
-	dLat, dLon := (lat2-lat1)*rad, (lon2-lon1)*rad
-	a := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
-	return 2 * r * math.Asin(math.Min(1, math.Sqrt(a)))
-}
-
 func nameOf(e *entry) string {
 	switch {
 	case e.Callsign != "":
@@ -676,27 +669,6 @@ func describe(e *entry) string {
 		s += " (" + strings.Join(extra, ", ") + ")"
 	}
 	return s
-}
-
-func fmtDuration(d time.Duration) string {
-	if d < time.Minute {
-		return "less than a minute"
-	}
-	h, m := int(d.Hours()), int(d.Minutes())%60
-	if h == 0 {
-		return fmt.Sprintf("%d min", m)
-	}
-	return fmt.Sprintf("%d h %02d min", h, m)
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n]
 }
 
 func absInt(v int) int {

@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"diphy/internal/core/httpx"
 	"diphy/tools/exposure/meter"
 	"diphy/tools/exposure/model"
 )
@@ -27,19 +28,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
-}
-
 func (s *Server) live(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.Meter.View())
+	httpx.WriteJSON(w, 200, s.Meter.View())
 }
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
@@ -50,33 +40,33 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	}
 	pts, bucket, err := s.Meter.History(hours)
 	if err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"points": pts, "bucket": bucket, "hours": hours})
+	httpx.WriteJSON(w, 200, map[string]any{"points": pts, "bucket": bucket, "hours": hours})
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.Meter.Settings())
+	httpx.WriteJSON(w, 200, s.Meter.Settings())
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	st := meter.DefaultSettings()
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&st); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	if err := st.Normalize(); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	raw, _ := json.Marshal(st)
 	if err := s.DB.Clauses(clause.OnConflict{UpdateAll: true}).Create(&model.Setting{Key: "settings", Value: string(raw)}).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	s.Meter.SetSettings(st)
-	writeJSON(w, 200, st)
+	httpx.WriteJSON(w, 200, st)
 }
 
 // LoadSettings reads the stored settings, or the defaults.

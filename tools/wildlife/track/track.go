@@ -24,6 +24,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"diphy/internal/core/events"
+	"diphy/internal/core/text"
 	"diphy/tools/wildlife/decoder"
 	"diphy/tools/wildlife/model"
 	"diphy/tools/wildlife/tags"
@@ -616,8 +617,8 @@ func (t *Tracker) closeDetection(e *entry) {
 	d := e.det
 	d.Open = false
 	t.saveDetection(e)
-	sum := fmt.Sprintf("%s gone after %s: %d %s, strongest %.0f dB, %s before it went", e.Name, fmtDuration(d.End.Sub(d.Start)), d.Hits,
-		map[bool]string{true: "bursts", false: "pulses"}[e.Kind == model.KindCoded], d.MaxSNR, fmtDuration(d.End.Sub(d.PeakAt)))
+	sum := fmt.Sprintf("%s gone after %s: %d %s, strongest %.0f dB, %s before it went", e.Name, text.Duration(d.End.Sub(d.Start)), d.Hits,
+		map[bool]string{true: "bursts", false: "pulses"}[e.Kind == model.KindCoded], d.MaxSNR, text.Duration(d.End.Sub(d.PeakAt)))
 	t.emit(e, "wildlife.gone", sum)
 	e.det, e.DetectionID = nil, 0
 }
@@ -692,8 +693,8 @@ func (t *Tracker) emit(e *entry, kind, summary string) {
 	}
 	t.Emit(events.Event{
 		Time: e.LastSeen, Kind: kind, Source: "wildlife", FreqHz: math.Round(e.FreqHz), LevelDb: e.SNR,
-		Summary: truncate(summary, 255), Data: events.JSON(data),
-		Entity: &events.Entity{Kind: "wildlife", Key: "wildlife/" + e.Key, Name: truncate(e.Name, 128), Source: "wildlife",
+		Summary: text.Truncate(summary, 255), Data: events.JSON(data),
+		Entity: &events.Entity{Kind: "wildlife", Key: "wildlife/" + e.Key, Name: text.Truncate(e.Name, 128), Source: "wildlife",
 			FreqHz: math.Round(e.FreqHz), Attrs: events.JSON(attrs), FirstSeen: e.FirstSeen, LastSeen: e.LastSeen},
 	})
 }
@@ -860,24 +861,3 @@ func unix(ts float64) time.Time {
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
 
 func fmtRate(r float64) string { return strconv.FormatFloat(math.Round(r), 'f', 0, 64) }
-
-func fmtDuration(d time.Duration) string {
-	if d < time.Minute {
-		return "less than a minute"
-	}
-	h, m := int(d.Hours()), int(d.Minutes())%60
-	if h == 0 {
-		return fmt.Sprintf("%d min", m)
-	}
-	return fmt.Sprintf("%d h %02d min", h, m)
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n]
-}

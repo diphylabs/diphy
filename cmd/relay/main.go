@@ -12,20 +12,16 @@ package main
 
 import (
 	"context"
-	"errors"
-	"log/slog"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
-	"diphy/internal/core/auth"
 	"diphy/internal/core/config"
 	"diphy/internal/core/db"
 	"diphy/internal/core/labs"
 	"diphy/internal/core/labsclient"
+	"diphy/internal/core/service"
 	"diphy/tools/relay/api"
 	"diphy/tools/relay/feed"
 	"diphy/tools/relay/link"
@@ -41,32 +37,17 @@ var tool = labs.Tool{
 	Uses:    []string{"Bluetooth LE", "Seeed XIAO ESP32"}, Radioless: true,
 }
 
-func main() {
-	level := slog.LevelInfo
-	if os.Getenv("LOG_LEVEL") == "debug" {
-		level = slog.LevelDebug
-	}
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := run(ctx); err != nil {
-		slog.Error("fatal", "err", err)
-		os.Exit(1)
-	}
-}
+func main() { service.Main(run) }
 
 func run(ctx context.Context) error {
-	if err := auth.Configured(); err != nil {
+	env, err := service.Load("tools/relay/web")
+	if err != nil {
 		return err
 	}
-	cfg := config.Load()
-	labsURL := envOr("LABS_URL", "http://localhost:8080")
-	selfURL := envOr("TOOL_URL", "http://localhost"+cfg.HTTPAddr)
-	webDir := envOr("WEB_DIR", "tools/relay/web")
 	// The displays' firmware, built by firmware/relay (RELAY_DIST); the image carries it.
-	fwDir := envOr("FIRMWARE_DIR", "firmware/relay/dist")
+	fwDir := config.Env("FIRMWARE_DIR", "firmware/relay/dist")
 
-	gdb, err := db.Open(ctx, cfg.DatabaseURL)
+	gdb, err := db.Open(ctx, env.DatabaseURL)
 	if err != nil {
 		return err
 	}
@@ -74,7 +55,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 
-	fd := feed.New(labsURL, holder)
+	fd := feed.New(env.LabsURL, holder)
 	// RELAY_ALERTS adds event kinds to the alerts, "kind=level,...", or leaves one out with "-kind".
 	for _, kv := range strings.Split(os.Getenv("RELAY_ALERTS"), ",") {
 		kv = strings.TrimSpace(kv)
@@ -86,66 +67,17 @@ func run(ctx context.Context) error {
 		}
 	}
 	store := api.Store{DB: gdb}
-	lc := labsclient.New(labsURL, holder)
+	lc := labsclient.New(env.LabsURL, holder)
 	go fd.Run(ctx)
 
 	mgr := link.NewManager(adapter(), fd, store)
 	go mgr.Run(ctx)
 
 	rs := &api.Server{DB: gdb, Feed: fd, Manager: mgr, Firmware: fwDir}
-	go func() {
-		tk := time.NewTicker(3 * time.Second)
-		defer tk.Stop()
-		registered, warned := false, false
-		for {
-			_, err := lc.Heartbeat(ctx, labs.Heartbeat{Tool: tool, URL: selfURL, Links: rs.Links()})
-			switch {
-			case err != nil && ctx.Err() == nil:
-				if !warned {
-					slog.Warn("Labs not reachable, retrying", "labs", labsURL, "err", err)
-					warned = true
-				}
-			case err == nil:
-				warned = false
-				if !registered {
-					registered = true
-					slog.Info("checked in with Labs", "labs", labsURL)
-				}
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-tk.C:
-			}
-		}
-	}()
+	go service.CheckIn{Labs: lc, Tool: tool, URL: env.SelfURL, Links: rs.Links}.Run(ctx) // no radios
 
 	mux := http.NewServeMux()
 	rs.Register(mux)
-	mux.Handle("/", http.FileServer(http.Dir(webDir)))
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: auth.Service(mux), ReadHeaderTimeout: 10 * time.Second}
-	errc := make(chan error, 1)
-	go func() {
-		slog.Info("listening", "addr", cfg.HTTPAddr, "labs", labsURL)
-		errc <- srv.ListenAndServe()
-	}()
-	select {
-	case <-ctx.Done():
-	case err := <-errc:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-	}
-	slog.Info("shutting down")
-	shCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = srv.Shutdown(shCtx)
-	return nil
-}
-
-func envOr(k, def string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return def
+	return service.Serve(ctx, env.HTTPAddr, service.Handler(mux, env.WebDir), 10*time.Second,
+		"labs", env.LabsURL)
 }

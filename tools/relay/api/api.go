@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"diphy/internal/core/auth"
+	"diphy/internal/core/httpx"
 	"diphy/tools/relay/feed"
 	"diphy/tools/relay/link"
 	"diphy/tools/relay/model"
@@ -67,18 +68,7 @@ func (s *Server) firmware(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Board < out[j].Board })
-	writeJSON(w, 200, map[string]any{"firmware": out})
-}
-
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
+	httpx.WriteJSON(w, 200, map[string]any{"firmware": out})
 }
 
 // linkView is a linked display with how sending to it goes.
@@ -94,7 +84,7 @@ type linkView struct {
 func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 	var links []model.Link
 	if err := s.DB.Order("created_at").Find(&links).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	near := s.Manager.Nearby()
@@ -125,7 +115,7 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 		items[i], items[j] = items[j], items[i]
 	}
 	st, _ := s.Feed.Status()
-	writeJSON(w, 200, map[string]any{
+	httpx.WriteJSON(w, 200, map[string]any{
 		"bluetooth": map[string]string{"state": bt, "problem": problem},
 		"labs":      s.Feed.Problem(),
 		"links":     views, "nearby": others,
@@ -138,16 +128,16 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) addLink(w http.ResponseWriter, r *http.Request) {
 	var req struct{ Address, Code, Name string }
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		httpx.WriteErr(w, http.StatusBadRequest, err)
 		return
 	}
 	req.Address = strings.TrimSpace(req.Address)
 	if req.Address == "" || len(req.Address) > 64 {
-		writeErr(w, http.StatusBadRequest, errors.New("which display? Its address is missing"))
+		httpx.WriteErr(w, http.StatusBadRequest, errors.New("which display? Its address is missing"))
 		return
 	}
 	if _, err := link.Key(req.Code); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		httpx.WriteErr(w, http.StatusBadRequest, err)
 		return
 	}
 	l := model.Link{Address: req.Address, Name: clip(req.Name, 64), Code: link.NormalizeCode(req.Code), LinkedBy: auth.SignedIn(r), CreatedAt: time.Now()}
@@ -156,17 +146,17 @@ func (s *Server) addLink(w http.ResponseWriter, r *http.Request) {
 		DoUpdates: clause.AssignmentColumns([]string{"name", "code", "linked_by"}),
 	}).Create(&l).Error
 	if err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	s.Manager.Forget(req.Address) // a session with an old code ends; a new one starts now
-	writeJSON(w, 200, l)
+	httpx.WriteJSON(w, 200, l)
 }
 
 func (s *Server) deleteLink(w http.ResponseWriter, r *http.Request) {
 	a := r.PathValue("address")
 	if err := s.DB.Delete(&model.Link{}, "address = ?", a).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	s.Manager.Forget(a)

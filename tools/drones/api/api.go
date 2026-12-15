@@ -4,7 +4,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -13,6 +12,8 @@ import (
 
 	"gorm.io/gorm"
 
+	"diphy/internal/core/httpx"
+	"diphy/internal/core/maptiles"
 	"diphy/tools/drones/model"
 	"diphy/tools/drones/odid"
 	"diphy/tools/drones/receivers"
@@ -23,7 +24,7 @@ type Server struct {
 	DB      *gorm.DB
 	Tracker *track.Tracker
 	Radios  *receivers.Manager
-	Tiles   Tiles
+	Tiles   maptiles.Tiles
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -35,36 +36,16 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/config", s.config)
 }
 
-// Tiles is the map's base map, for the page: a MapLibre GL style (vector tiles),
-// or a raster tile server when Style is empty. The same as the Aircraft tool's.
-type Tiles struct {
-	Style       string `json:"style,omitempty"` // MapLibre GL style URL
-	URL         string `json:"url"`             // {z}/{x}/{y} template
-	Attribution string `json:"attribution"`     // HTML
-	DarkFilter  bool   `json:"dark_filter"`     // darken light tiles in the dark theme
-}
-
 func (s *Server) config(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"tiles": s.Tiles})
-}
-
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
+	httpx.WriteJSON(w, 200, map[string]any{"tiles": s.Tiles})
 }
 
 func (s *Server) live(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.Tracker.View())
+	httpx.WriteJSON(w, 200, s.Tracker.View())
 }
 
 func (s *Server) radios(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
+	httpx.WriteJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
 }
 
 // DroneRow is a stored drone with its codes named.
@@ -93,7 +74,7 @@ func (s *Server) track(flightID uint) []model.Position {
 func (s *Server) drone(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.URL.Query().Get("key"), "rid/")
 	if key == "" {
-		writeErr(w, 400, errors.New("want ?key=<drone key>"))
+		httpx.WriteErr(w, 400, errors.New("want ?key=<drone key>"))
 		return
 	}
 	out := map[string]any{"key": key}
@@ -101,7 +82,7 @@ func (s *Server) drone(w http.ResponseWriter, r *http.Request) {
 	if err := s.DB.First(&d, "key = ?", key).Error; err == nil {
 		out["drone"] = rowOf(d)
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	if l, ok := s.Tracker.LiveOf(key); ok {
@@ -116,10 +97,10 @@ func (s *Server) drone(w http.ResponseWriter, r *http.Request) {
 		out["track"] = []model.Position{}
 	}
 	if out["drone"] == nil && out["live"] == nil {
-		writeErr(w, 404, errors.New(key+" not heard"))
+		httpx.WriteErr(w, 404, errors.New(key+" not heard"))
 		return
 	}
-	writeJSON(w, 200, out)
+	httpx.WriteJSON(w, 200, out)
 }
 
 // FlightRow is a flight with what is known about its drone.
@@ -151,25 +132,25 @@ func (s *Server) flights(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := []FlightRow{}
 	if err := q.Order("f.start DESC").Limit(limit).Scan(&rows).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	for i := range rows {
 		rows[i].UATypeName = odid.UATypeName(rows[i].UAType)
 	}
-	writeJSON(w, 200, map[string]any{"flights": rows, "hours": hours})
+	httpx.WriteJSON(w, 200, map[string]any{"flights": rows, "hours": hours})
 }
 
 // flight: one flight with its drone and track.
 func (s *Server) flight(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, 400, errors.New("bad flight id"))
+		httpx.WriteErr(w, 400, errors.New("bad flight id"))
 		return
 	}
 	var f model.Flight
 	if err := s.DB.First(&f, id).Error; err != nil {
-		writeErr(w, 404, errors.New("no such flight"))
+		httpx.WriteErr(w, 404, errors.New("no such flight"))
 		return
 	}
 	out := map[string]any{"flight": f, "track": s.track(f.ID)}
@@ -177,5 +158,5 @@ func (s *Server) flight(w http.ResponseWriter, r *http.Request) {
 	if s.DB.First(&d, "key = ?", f.DroneKey).Error == nil {
 		out["drone"] = rowOf(d)
 	}
-	writeJSON(w, 200, out)
+	httpx.WriteJSON(w, 200, out)
 }

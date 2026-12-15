@@ -20,7 +20,9 @@ import (
 	"gorm.io/gorm"
 
 	"diphy/internal/core/auth"
+	"diphy/internal/core/httpx"
 	"diphy/internal/core/labs"
+	"diphy/internal/core/maptiles"
 	"diphy/tools/satellites/catalog"
 	"diphy/tools/satellites/elements"
 	"diphy/tools/satellites/model"
@@ -30,21 +32,13 @@ import (
 	"diphy/tools/satellites/record"
 )
 
-// Tiles is the base map, as for the other map tools.
-type Tiles struct {
-	Style       string `json:"style,omitempty"`
-	URL         string `json:"url"`
-	Attribution string `json:"attribution"`
-	DarkFilter  bool   `json:"dark_filter"`
-}
-
 type Server struct {
 	DB       *gorm.DB
 	Store    *record.Store
 	Radios   *receivers.Manager
 	Catalog  *catalog.Book
 	Elements *elements.Store
-	Tiles    Tiles
+	Tiles    maptiles.Tiles
 	// Station is where to look from when no radio has a location (RECEIVER_LAT/LON), or nil.
 	Station *orbit.Station
 }
@@ -71,32 +65,21 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/elements/fetch", s.fetchElements)
 }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
-}
-
 // changing says whether a request may change something: only pages of this site may.
 func changing(w http.ResponseWriter, r *http.Request) bool {
 	if !labs.SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("changes are only taken from this site's own pages"))
+		httpx.WriteErr(w, http.StatusForbidden, errors.New("changes are only taken from this site's own pages"))
 		return false
 	}
 	return true
 }
 
 func (s *Server) config(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"tiles": s.Tiles, "groups": catalog.Groups})
+	httpx.WriteJSON(w, 200, map[string]any{"tiles": s.Tiles, "groups": catalog.Groups})
 }
 
 func (s *Server) radios(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
+	httpx.WriteJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
 }
 
 // ---------------------------------------------------------------- where to look from
@@ -220,7 +203,7 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	var latest []model.Pass // the newest pictures, for the front page
 	s.DB.Omit("log").Where("status = ?", model.Done).Order("aos DESC").Limit(6).Find(&latest)
 	out["latest"] = latest
-	writeJSON(w, 200, out)
+	httpx.WriteJSON(w, 200, out)
 }
 
 // ---------------------------------------------------------------- the plan
@@ -250,7 +233,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	for _, x := range radios {
 		rs = append(rs, radio{x.Name, x.Kind, x.Station.Lat, x.Station.Lon, x.MinEl})
 	}
-	writeJSON(w, 200, map[string]any{"items": out, "planned": planned, "radios": rs, "unreachable": plan.Unreachable(radios), "hours": hours})
+	httpx.WriteJSON(w, 200, map[string]any{"items": out, "planned": planned, "radios": rs, "unreachable": plan.Unreachable(radios), "hours": hours})
 }
 
 // track: where a satellite (?norad) goes from ?from to ?to (RFC 3339; default
@@ -261,12 +244,12 @@ func (s *Server) track(w http.ResponseWriter, r *http.Request) {
 	norad, _ := strconv.Atoi(q.Get("norad"))
 	sat, _ := s.Elements.Get(norad)
 	if sat == nil {
-		writeErr(w, 404, errors.New("no elements for that satellite"))
+		httpx.WriteErr(w, 404, errors.New("no elements for that satellite"))
 		return
 	}
 	st, _ := s.station(r)
 	if st == nil {
-		writeErr(w, 400, errors.New("no antenna location: set one on a radio"))
+		httpx.WriteErr(w, 400, errors.New("no antenna location: set one on a radio"))
 		return
 	}
 	from, err1 := time.Parse(time.RFC3339, q.Get("from"))
@@ -274,7 +257,7 @@ func (s *Server) track(w http.ResponseWriter, r *http.Request) {
 	if err1 != nil || err2 != nil || !to.After(from) || to.Sub(from) > 6*time.Hour {
 		ps := sat.Passes(*st, time.Now(), time.Now().Add(48*time.Hour), 0)
 		if len(ps) == 0 {
-			writeErr(w, 404, errors.New("no pass in the next two days"))
+			httpx.WriteErr(w, 404, errors.New("no pass in the next two days"))
 			return
 		}
 		from, to = ps[0].AOS, ps[0].LOS
@@ -302,7 +285,7 @@ func (s *Server) track(w http.ResponseWriter, r *http.Request) {
 		}
 		pts = append(pts, p)
 	}
-	writeJSON(w, 200, map[string]any{"norad": norad, "name": sat.Name, "from": from, "to": to, "points": pts})
+	httpx.WriteJSON(w, 200, map[string]any{"norad": norad, "name": sat.Name, "from": from, "to": to, "points": pts})
 }
 
 // groundtracks: the ground track of each satellite shown, from ?back minutes ago to ?ahead minutes on.
@@ -324,7 +307,7 @@ func (s *Server) groundtracks(w http.ResponseWriter, r *http.Request) {
 			out[strconv.Itoa(sat.Norad)] = el.GroundTrack(now.Add(-time.Duration(back)*time.Minute), now.Add(time.Duration(ahead)*time.Minute), 30*time.Second)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"from": now.Add(-time.Duration(back) * time.Minute), "step": 30, "tracks": out})
+	httpx.WriteJSON(w, 200, map[string]any{"from": now.Add(-time.Duration(back) * time.Minute), "step": 30, "tracks": out})
 }
 
 // ---------------------------------------------------------------- recorded passes
@@ -351,7 +334,7 @@ func (s *Server) passes(w http.ResponseWriter, r *http.Request) {
 	}
 	var ps []model.Pass
 	if err := db.Order("aos DESC").Limit(limit).Find(&ps).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	counts := []struct { // [] before anything is recorded: the page reads a list
@@ -361,7 +344,7 @@ func (s *Server) passes(w http.ResponseWriter, r *http.Request) {
 	}{}
 	s.DB.Model(&model.Pass{}).Select("norad, max(name) AS name, count(*) AS n").Where("aos >= ?", time.Now().Add(-time.Duration(days*24*float64(time.Hour)))).
 		Group("norad").Order("name").Scan(&counts)
-	writeJSON(w, 200, map[string]any{"passes": ps, "satellites": counts, "days": days})
+	httpx.WriteJSON(w, 200, map[string]any{"passes": ps, "satellites": counts, "days": days})
 }
 
 func (s *Server) passOf(w http.ResponseWriter, r *http.Request) (model.Pass, bool) {
@@ -369,10 +352,10 @@ func (s *Server) passOf(w http.ResponseWriter, r *http.Request) (model.Pass, boo
 	id, _ := strconv.ParseUint(r.PathValue("id"), 10, 64)
 	err := s.DB.First(&p, id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		writeErr(w, 404, errors.New("no such pass"))
+		httpx.WriteErr(w, 404, errors.New("no such pass"))
 		return p, false
 	} else if err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return p, false
 	}
 	return p, true
@@ -400,7 +383,7 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request) {
 	if sat, ok := s.Catalog.Get(p.Norad); ok {
 		out["satellite"] = sat
 	}
-	writeJSON(w, 200, out)
+	httpx.WriteJSON(w, 200, out)
 }
 
 func (s *Server) deletePass(w http.ResponseWriter, r *http.Request) {
@@ -409,10 +392,10 @@ func (s *Server) deletePass(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := strconv.ParseUint(r.PathValue("id"), 10, 64)
 	if err := s.Store.Delete(id); err != nil {
-		writeErr(w, 409, err)
+		httpx.WriteErr(w, 409, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"deleted": id})
+	httpx.WriteJSON(w, 200, map[string]any{"deleted": id})
 }
 
 func (s *Server) redecode(w http.ResponseWriter, r *http.Request) {
@@ -421,10 +404,10 @@ func (s *Server) redecode(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := strconv.ParseUint(r.PathValue("id"), 10, 64)
 	if err := s.Store.Redecode(id); err != nil {
-		writeErr(w, 409, err)
+		httpx.WriteErr(w, 409, err)
 		return
 	}
-	writeJSON(w, 202, map[string]any{"queued": id})
+	httpx.WriteJSON(w, 202, map[string]any{"queued": id})
 }
 
 // file serves one of a pass's files (pictures, thumbnails, audio, data).
@@ -435,13 +418,13 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 	}
 	rel := filepath.Clean("/" + r.PathValue("path"))[1:]
 	if rel == "" || strings.HasPrefix(rel, ".") || p.Dir == "" {
-		writeErr(w, 404, errors.New("no such file"))
+		httpx.WriteErr(w, 404, errors.New("no such file"))
 		return
 	}
 	path := filepath.Join(s.Store.Dir, p.Dir, rel)
 	fi, err := os.Stat(path)
 	if err != nil || fi.IsDir() {
-		writeErr(w, 404, errors.New("no such file"))
+		httpx.WriteErr(w, 404, errors.New("no such file"))
 		return
 	}
 	if r.URL.Query().Get("download") != "" {
@@ -459,19 +442,19 @@ func (s *Server) choose(w http.ResponseWriter, r *http.Request) {
 	}
 	var c struct{ Key, Action string }
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&c); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	norad, dl, aos, ok := plan.Split(c.Key)
 	if !ok {
-		writeErr(w, 400, errors.New("key: want norad/downlink/time as the plan gives it"))
+		httpx.WriteErr(w, 400, errors.New("key: want norad/downlink/time as the plan gives it"))
 		return
 	}
 	if err := s.Store.Choose(norad, dl, aos, c.Action, auth.SignedIn(r)); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"key": c.Key, "action": c.Action})
+	httpx.WriteJSON(w, 200, map[string]any{"key": c.Key, "action": c.Action})
 }
 
 // ---------------------------------------------------------------- the catalogue
@@ -585,7 +568,7 @@ func (s *Server) satellites(w http.ResponseWriter, r *http.Request) {
 	if st != nil {
 		res["station"] = map[string]any{"lat": st.Lat, "lon": st.Lon, "radio": radio}
 	}
-	writeJSON(w, 200, res)
+	httpx.WriteJSON(w, 200, res)
 }
 
 func (s *Server) putSatellite(w http.ResponseWriter, r *http.Request) {
@@ -594,20 +577,20 @@ func (s *Server) putSatellite(w http.ResponseWriter, r *http.Request) {
 	}
 	var in catalog.Satellite
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&in); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	if n, _ := strconv.Atoi(r.PathValue("norad")); n != in.Norad {
-		writeErr(w, 400, errors.New("the number in the address and the entry differ"))
+		httpx.WriteErr(w, 400, errors.New("the number in the address and the entry differ"))
 		return
 	}
 	if err := s.Catalog.Put(in, auth.SignedIn(r)); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	s.Radios.Recatalog()
 	sat, _ := s.Catalog.Get(in.Norad)
-	writeJSON(w, 200, sat)
+	httpx.WriteJSON(w, 200, sat)
 }
 
 func (s *Server) resetSatellite(w http.ResponseWriter, r *http.Request) {
@@ -616,17 +599,17 @@ func (s *Server) resetSatellite(w http.ResponseWriter, r *http.Request) {
 	}
 	n, _ := strconv.Atoi(r.PathValue("norad"))
 	if err := s.Catalog.Reset(n); err != nil {
-		writeErr(w, 400, err)
+		httpx.WriteErr(w, 400, err)
 		return
 	}
 	s.Radios.Recatalog()
-	writeJSON(w, 200, map[string]any{"reset": n})
+	httpx.WriteJSON(w, 200, map[string]any{"reset": n})
 }
 
 // ---------------------------------------------------------------- elements
 
 func (s *Server) elements(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.Elements.Status())
+	httpx.WriteJSON(w, 200, s.Elements.Status())
 }
 
 func (s *Server) elementsTLE(w http.ResponseWriter, _ *http.Request) {
@@ -644,7 +627,7 @@ func (s *Server) addElements(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
 		f, _, err := r.FormFile("file")
 		if err != nil {
-			writeErr(w, 400, err)
+			httpx.WriteErr(w, 400, err)
 			return
 		}
 		defer f.Close()
@@ -660,11 +643,11 @@ func (s *Server) addElements(w http.ResponseWriter, r *http.Request) {
 		if len(problems) > 0 {
 			msg = problems[0]
 		}
-		writeErr(w, 400, errors.New(msg))
+		httpx.WriteErr(w, 400, errors.New(msg))
 		return
 	}
 	sort.Strings(problems)
-	writeJSON(w, 200, map[string]any{"read": read, "newer": newer, "problems": problems})
+	httpx.WriteJSON(w, 200, map[string]any{"read": read, "newer": newer, "problems": problems})
 }
 
 func (s *Server) fetchElements(w http.ResponseWriter, r *http.Request) {
@@ -672,12 +655,12 @@ func (s *Server) fetchElements(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.Elements.Status().Online {
-		writeErr(w, 400, errors.New("fetching is turned off (SATELLITES_TLE_URLS is empty): paste or upload the elements instead"))
+		httpx.WriteErr(w, 400, errors.New("fetching is turned off (SATELLITES_TLE_URLS is empty): paste or upload the elements instead"))
 		return
 	}
 	if err := s.Elements.Fetch(r.Context()); err != nil {
-		writeErr(w, 502, err)
+		httpx.WriteErr(w, 502, err)
 		return
 	}
-	writeJSON(w, 200, s.Elements.Status())
+	httpx.WriteJSON(w, 200, s.Elements.Status())
 }

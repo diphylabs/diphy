@@ -5,7 +5,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -15,6 +14,8 @@ import (
 
 	"gorm.io/gorm"
 
+	"diphy/internal/core/httpx"
+	"diphy/internal/core/maptiles"
 	"diphy/tools/aircraft/model"
 	"diphy/tools/aircraft/receivers"
 	"diphy/tools/aircraft/track"
@@ -24,7 +25,7 @@ type Server struct {
 	DB      *gorm.DB
 	Tracker *track.Tracker
 	Radios  *receivers.Manager
-	Tiles   Tiles
+	Tiles   maptiles.Tiles
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -37,36 +38,16 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/beast", s.beast)
 }
 
-// Tiles is the map's base map, for the page: a MapLibre GL style (vector tiles),
-// or a raster tile server when Style is empty.
-type Tiles struct {
-	Style       string `json:"style,omitempty"` // MapLibre GL style URL
-	URL         string `json:"url"`             // {z}/{x}/{y} template
-	Attribution string `json:"attribution"`     // HTML
-	DarkFilter  bool   `json:"dark_filter"`     // darken light tiles in the dark theme
-}
-
 func (s *Server) config(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"tiles": s.Tiles})
-}
-
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
+	httpx.WriteJSON(w, 200, map[string]any{"tiles": s.Tiles})
 }
 
 func (s *Server) live(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.Tracker.View())
+	httpx.WriteJSON(w, 200, s.Tracker.View())
 }
 
 func (s *Server) radios(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
+	httpx.WriteJSON(w, 200, map[string]any{"radios": s.Radios.Statuses()})
 }
 
 // beast streams one radio's Mode S messages in the Beast binary format, as dump1090
@@ -80,12 +61,12 @@ func (s *Server) beast(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, receivers.ErrSimulated) {
 			code = http.StatusConflict
 		}
-		writeErr(w, code, err)
+		httpx.WriteErr(w, code, err)
 		return
 	}
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 3*time.Second)
 	if err != nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("radio "+radio+": dump1090 is not sending yet"))
+		httpx.WriteErr(w, http.StatusServiceUnavailable, errors.New("radio "+radio+": dump1090 is not sending yet"))
 		return
 	}
 	defer conn.Close()
@@ -129,7 +110,7 @@ func (s *Server) aircraft(w http.ResponseWriter, r *http.Request) {
 	if err := s.DB.First(&a, "hex = ?", hex).Error; err == nil {
 		out["aircraft"] = a
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	if l, ok := s.Tracker.LiveOf(hex); ok {
@@ -144,10 +125,10 @@ func (s *Server) aircraft(w http.ResponseWriter, r *http.Request) {
 		out["track"] = []model.Position{}
 	}
 	if out["aircraft"] == nil && out["live"] == nil {
-		writeErr(w, 404, errors.New("aircraft "+hex+" not heard"))
+		httpx.WriteErr(w, 404, errors.New("aircraft "+hex+" not heard"))
 		return
 	}
-	writeJSON(w, 200, out)
+	httpx.WriteJSON(w, 200, out)
 }
 
 // FlightRow is a flight with what is known about its aircraft.
@@ -181,25 +162,25 @@ func (s *Server) flights(w http.ResponseWriter, r *http.Request) {
 	}
 	var rows []FlightRow
 	if err := q.Order("f.start DESC").Limit(limit).Scan(&rows).Error; err != nil {
-		writeErr(w, 500, err)
+		httpx.WriteErr(w, 500, err)
 		return
 	}
 	if rows == nil {
 		rows = []FlightRow{}
 	}
-	writeJSON(w, 200, map[string]any{"flights": rows, "hours": hours})
+	httpx.WriteJSON(w, 200, map[string]any{"flights": rows, "hours": hours})
 }
 
 // flight: one flight with its aircraft and track.
 func (s *Server) flight(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, 400, errors.New("bad flight id"))
+		httpx.WriteErr(w, 400, errors.New("bad flight id"))
 		return
 	}
 	var f model.Flight
 	if err := s.DB.First(&f, id).Error; err != nil {
-		writeErr(w, 404, errors.New("no such flight"))
+		httpx.WriteErr(w, 404, errors.New("no such flight"))
 		return
 	}
 	out := map[string]any{"flight": f, "track": s.track(f.ID)}
@@ -207,5 +188,5 @@ func (s *Server) flight(w http.ResponseWriter, r *http.Request) {
 	if s.DB.First(&a, "hex = ?", f.Hex).Error == nil {
 		out["aircraft"] = a
 	}
-	writeJSON(w, 200, out)
+	httpx.WriteJSON(w, 200, out)
 }

@@ -504,11 +504,10 @@ ask_images() {
 	RADIOS_IMAGE=${IMAGES}radios:latest
 }
 
-# pull_image IMAGE downloads one published image: linux/amd64, or linux/arm64 for a
-# *-arm64 tag (the Receiver on Apple Silicon).
+# pull_image IMAGE [PLATFORM] downloads one published image for PLATFORM (linux/amd64 unless
+# given).
 pull_image() {
-	local platform=linux/amd64
-	case $1 in *-arm64) platform=linux/arm64 ;; esac
+	local platform=${2:-linux/amd64}
 	say "  $1"
 	docker pull --quiet --platform "$platform" "$1" >/dev/null 2>"$TMP/pull.err" && return
 	case $(cat "$TMP/pull.err") in
@@ -757,8 +756,15 @@ get_images() {
 	local s img images here=""
 	images=$(compose config --images db labs radios $CHOSEN 2>"$TMP/config.err") ||
 		die "docker compose could not read the services: $(tail -n 1 "$TMP/config.err")"
+	# On Apple Silicon docker-compose.mac.yml runs the Receiver natively: its multi-arch image
+	# is pulled for arm64 there.
+	local arm64=""
+	case $FILES in *docker-compose.mac.yml*) arm64="${GHCR_IMAGES}receiver:latest" ;; esac
 	for img in $(printf '%s\n' "$images" | sort -u); do
-		case $img in "$GHCR_IMAGES"*) pull_image "$img" ;; esac
+		case $img in
+		"$arm64") pull_image "$img" linux/arm64 ;;
+		"$GHCR_IMAGES"*) pull_image "$img" ;;
+		esac
 	done
 	# A service's list also names what it depends on, all of it published, so a local
 	# name in it is the service's own.

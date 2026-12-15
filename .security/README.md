@@ -37,8 +37,8 @@ in a single `docker buildx bake`, so shared stages and the Go binaries are built
 
 Reports (tables in the job log; JSON, SARIF and a CycloneDX SBOM per image) are attached to
 each run as the `reports` artifact, kept for 14 days. A release keeps the SBOMs: each image's is
-attached to its GitHub release as `sbom-<image>.cdx.json` (`-arm64` for the arm64 build), naming
-the image as published on ghcr.io.
+attached to its GitHub release as `sbom-<image>.cdx.json` (`-arm64` for the arm64 image of a
+multi-arch tag), naming the image as published on ghcr.io.
 
 Every image a release publishes also gets a signed [SLSA build provenance](https://slsa.dev/provenance)
 attestation, made by the release job through Sigstore: it binds the image's digest to this

@@ -16,9 +16,11 @@
 #                        and the Go binaries are built once), pushed to the job's own registry,
 #                        scanned by Trivy (OS packages, Go binaries, other libraries, secrets),
 #                        and on a v* tag copied to ghcr.io exactly as scanned
-#   arm64  (ubuntu-24.04-arm) the images also built for arm64 (the Receiver, as <tag>-arm64),
-#          the same way, after ci passed. Native: under QEMU, apt in the Receiver's base fails to
-#          read its package lists ("getline (12: Cannot allocate memory)").
+#   arm64  (ubuntu-24.04-arm) the images also built for arm64 (the Receiver), the same way,
+#          after ci passed. Native: under QEMU, apt in the Receiver's base fails to read its
+#          package lists ("getline (12: Cannot allocate memory)"). On a v* tag both jobs push
+#          these images by digest, and this one tags a multi-arch index of the two
+#          (publish-index.sh), so receiver:<tag> serves amd64 and arm64.
 #   release (v* tag only, once the images are published) the GitHub release, with the source of
 #          the GPL and AGPL programs in the images (release-sources.sh) and the CycloneDX SBOM of
 #          each published image (release-sboms.sh) attached, and a signed SLSA build provenance
@@ -81,6 +83,7 @@ jobs:
     outputs:
       amd64: ${{ steps.changes.outputs.amd64 }}
       arm64: ${{ steps.changes.outputs.arm64 }}
+      untagged: ${{ steps.publish.outputs.untagged }} # <target>@<digest>, for the multi-arch index
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -204,11 +207,14 @@ jobs:
         run: |
           read -ra targets <<< "$TARGETS"
           .github/scripts/scan-images.sh "" "${targets[@]}"
-      # Copies the images that were scanned, not a rebuild of them.
-      - name: Publish
+      # Copies the images that were scanned, not a rebuild of them. Those also built for arm64
+      # get no tag here: the arm64 job tags their multi-arch index.
+      - id: publish
+        name: Publish
         if: steps.changes.outputs.any == 'true' && env.PUBLISH == 'true'
         env:
           TARGETS: ${{ steps.changes.outputs.amd64 }}
+          MULTIARCH: ${{ steps.changes.outputs.arm64 }}
           REGISTRY_AUTH_FILE: ${{ runner.temp }}/registry-auth.json
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -265,15 +271,25 @@ jobs:
         run: |
           read -ra targets <<< "$TARGETS"
           .github/scripts/scan-images.sh -arm64 "${targets[@]}"
-      - name: Publish
+      - id: publish
+        name: Publish
         if: env.PUBLISH == 'true'
         env:
+          MULTIARCH: ${{ needs.ci.outputs.arm64 }}
           REGISTRY_AUTH_FILE: ${{ runner.temp }}/registry-auth.json
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           read -ra targets <<< "$TARGETS"
           .github/scripts/publish-images.sh -arm64 "${targets[@]}"
+      - name: Publish multi-arch
+        if: env.PUBLISH == 'true'
+        env:
+          AMD64: ${{ needs.ci.outputs.untagged }}
+          ARM64: ${{ steps.publish.outputs.untagged }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/publish-index.sh "$AMD64" "$ARM64"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -317,8 +333,9 @@ jobs:
           AMD64: ${{ needs.ci.outputs.amd64 }}
           ARM64: ${{ needs.ci.outputs.arm64 }}
         run: .github/scripts/release-sboms.sh "$TAG" "$RUNNER_TEMP/artifacts" "$AMD64" "$ARM64"
-      # Every image the ci and arm64 jobs published, by digest: one attestation, signed through
-      # Sigstore, that they were built by this workflow from this tag's commit.
+      # Every image the ci and arm64 jobs published, by digest, and each multi-arch index: one
+      # attestation, signed through Sigstore, that they were built by this workflow from this
+      # tag's commit.
       - name: Images to attest
         env:
           AMD64: ${{ needs.ci.outputs.amd64 }}
@@ -328,7 +345,7 @@ jobs:
           cat "$RUNNER_TEMP/published.sha256"
           read -ra amd64 <<< "$AMD64"
           read -ra arm64 <<< "$ARM64"
-          want=$(( ${#amd64[@]} + ${#arm64[@]} ))
+          want=$(( ${#amd64[@]} + 2 * ${#arm64[@]} )) # an arm64 image, and the index of the two
           got=$(wc -l < "$RUNNER_TEMP/published.sha256")
           if [ "$got" -ne "$want" ]; then
             echo "::error::$want images were published but $got are listed to attest"

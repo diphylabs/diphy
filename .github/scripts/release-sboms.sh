@@ -5,7 +5,9 @@
 # wrote from the very images that were published (copied byte for byte after the scan), taken
 # from the run's reports artifacts. Fails if an image has none. The image they describe is
 # renamed from the job's registry (localhost:5000/<target><suffix>:ci) to the one published,
-# ghcr.io/<owner>/<repo>/<target>:<version><suffix>; its digest is the same.
+# ghcr.io/<owner>/<repo>/<target>:<version>; its digest is the same. For an image published for
+# both platforms that tag is a multi-arch index: sbom-<target>.cdx.json describes its amd64
+# image and sbom-<target>-arm64.cdx.json its arm64 one, each by its own digest.
 #
 #   release-sboms.sh TAG DIR "AMD64 TARGETS" "ARM64 TARGETS"
 #     DIR  holds the downloaded artifacts: DIR/reports/images/<target>/sbom.cdx.json and
@@ -28,7 +30,7 @@ missing=0
 add() { # add ARTIFACT TARGET SUFFIX
   local src=$dir/$1/images/$2$3/sbom.cdx.json
   if [ -s "$src" ]; then
-    jq --arg old "$2$3" --arg new "$2" --arg image "ghcr.io/$repo/$2" --arg tag "$version$3" '
+    jq --arg old "$2$3" --arg new "$2" --arg image "ghcr.io/$repo/$2" --arg tag "$version" '
       .metadata.component.name = "\($image):\($tag)"
       | .metadata.component.purl |= (sub("^pkg:oci/\($old)@"; "pkg:oci/\($new)@")
           | sub("repository_url=[^&]*"; "repository_url=\($image | @uri)"))

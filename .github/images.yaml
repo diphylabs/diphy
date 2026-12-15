@@ -61,9 +61,9 @@ images:
   receiver: ["@go", cmd/receiver/, tools/receiver/, ui/]
   radios: ["@soapyremote", radios/simdevice/]
 
-# Also built for linux/arm64 and published as <tag>-arm64 (receiver:latest-arm64 ...): the
-# Receiver runs natively on Apple Silicon (docker-compose.mac.yml), since OpenWebRX+'s radio
-# connector crashes under Rosetta.
+# Also built for linux/arm64: a release publishes these as one multi-arch tag for both platforms
+# (receiver:latest, publish-index.sh). The Receiver runs natively on Apple Silicon
+# (docker-compose.mac.yml), since OpenWebRX+'s radio connector crashes under Rosetta.
 arm64: [receiver]
 
 # In the Dockerfile but not published as part of Diphy: relay is a trial.

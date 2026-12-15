@@ -1,13 +1,19 @@
 # Apple Silicon Macs: run the Receiver natively (arm64) instead of under emulation.
 # Docker Desktop's Rosetta emulation crashes OpenWebRX+'s radio connector
 # ("mremap with old_size 0 is unsupported", signal: trace/breakpoint trap), so no
-# radio works in the Receiver there. Its own image tag keeps the linux/amd64
-# receiver:latest that is copied to the server as it is. Each release publishes this one too,
-# as ghcr.io/diphylabs/diphy/receiver:latest-arm64.
+# radio works in the Receiver there.
+#
+# Each release publishes ghcr.io/diphylabs/diphy/receiver:latest for both linux/amd64 and
+# linux/arm64 (one multi-arch tag), so this file and the server use the same name. Docker's
+# classic image store keeps one platform per tag, so pulling it for the Mac replaces the amd64
+# copy that is saved for the server: use the containerd image store (Docker Desktop: Settings,
+# General, "Use containerd for pulling and storing images") and save it with
+#   docker save --platform linux/amd64 ghcr.io/diphylabs/diphy/receiver:latest
+# A build here is named diphy-arm64-receiver, apart from the amd64 diphy-receiver.
 #
 #   docker compose -f docker-compose.yml -f docker-compose.mac.yml --profile all --profile sim up -d --build
 
 services:
   receiver:
     platform: linux/arm64
-    image: ${DIPHY_IMAGES:-diphy-}receiver:latest-arm64
+    image: ${DIPHY_IMAGES:-diphy-arm64-}receiver:latest

@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Attaches to the GitHub release of a v* tag the source of every GPL and AGPL program its images
 # hold, at the very ref the Dockerfile builds (THIRD_PARTY_NOTICES.md), with SoapyRemote and Labs'
-# patch to it. Makes the release, with notes generated from the pull requests, if there is none.
+# patch to it. Makes the release, with notes generated from the pull requests, if there is none
+# (a pre-release for a tag such as v1.3.0-rc.1).
 #
 #   release-sources.sh v0.2.0        (GH_TOKEN with contents: write, run from the repository root)
 set -euo pipefail
@@ -44,5 +45,8 @@ for s in "${sources[@]}"; do
 done
 cp radios/soapyremote-client-gone.patch "$out/source-SoapyRemote-diphy.patch"
 
-gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --verify-tag --generate-notes
+# A pre-release tag (v1.3.0-rc.1) makes a pre-release, which never becomes the Latest release.
+pre=()
+[[ $tag == *-* ]] && pre=(--prerelease)
+gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --verify-tag --generate-notes "${pre[@]}"
 gh release upload "$tag" --clobber "$out"/*

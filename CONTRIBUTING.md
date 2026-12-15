@@ -4,7 +4,7 @@ Thank you for helping. Labs is built by volunteers, and every report, fix and fi
 
 Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md). To report a vulnerability, see [SECURITY.md](SECURITY.md), not an issue.
 
-<!-- TODO(maintainers): add the Discord invite here, e.g. "Questions and chat: [Discord](https://discord.gg/…)". -->
+Questions and chat: [Discord](https://discord.gg/Tjb8PrbCw5).
 
 ## Ways to help
 

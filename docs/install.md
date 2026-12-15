@@ -12,12 +12,7 @@ It needs only Docker with the Compose plugin. It checks the computer, finds the 
 ./setup.sh --mode linux --location JO22hh --yes
 ```
 
-The images come from GitHub's registry by default: each release publishes every one but Relay to `ghcr.io/diphylabs/diphy/<service>` (amd64), which takes a few minutes in place of ten or more for a build. On Apple Silicon the Receiver comes as its own arm64 image (`receiver:latest-arm64`). Only Relay, a Linux trial that is off unless chosen, is still built here. The packages are private, so Docker needs a GitHub login that can read them first:
-
-```bash
-gh auth refresh -s read:packages
-gh auth token | docker login ghcr.io -u YOUR_GITHUB_NAME --password-stdin
-```
+The images come from GitHub's registry by default: each release publishes every one but Relay to `ghcr.io/diphylabs/diphy/<service>` (amd64), which takes a few minutes in place of ten or more for a build. The Receiver is published for arm64 as well, under the same tag, so Apple Silicon runs it natively. Only Relay, a Linux trial that is off unless chosen, is still built here. The packages are public, so no login is needed.
 
 `--images build` (or the "build" answer) builds every image from this folder instead, for changing the code. The answer is kept in `.env` as `DIPHY_IMAGES`, so later `docker compose pull --ignore-pull-failures && docker compose up -d` updates a station to the latest release (the flag passes over the images built here, which no registry has; `./setup.sh --yes` does the same and rebuilds those).
 
@@ -50,7 +45,7 @@ docker compose -f docker-compose.yml -f docker-compose.mac.yml --profile all up 
 open http://localhost:8080
 ```
 
-On Apple Silicon, `docker-compose.mac.yml` runs the Receiver natively (arm64, image `receiver:latest-arm64`, which each release publishes as well). Under Docker Desktop's Rosetta emulation, OpenWebRX+'s radio connector crashes (`signal: trace/breakpoint trap`, "mremap with old_size 0 is unsupported"), so no radio works in the Receiver. The other services stay `linux/amd64`. Add the same `-f` pair to the commands below.
+On Apple Silicon, `docker-compose.mac.yml` runs the Receiver natively (arm64: each release publishes `receiver:latest` for both platforms). Under Docker Desktop's Rosetta emulation, OpenWebRX+'s radio connector crashes (`signal: trace/breakpoint trap`, "mremap with old_size 0 is unsupported"), so no radio works in the Receiver. The other services stay `linux/amd64`. Add the same `-f` pair to the commands below.
 
 Then, in Labs, open **Radios** (or press R). The host "This computer" (`host.docker.internal:55132`) lists the RTL-SDR and HackRF. Set **Used by → Observatory** on each one. Its defaults match the antennas here: the RTL-SDR sweeps 500 kHz–24 MHz at 1 kHz on the loop and identifies new signals from IQ, and the HackRF sweeps 24–2000 MHz at 100 kHz with LNA 32 / VGA 20. Change them under **Settings for Observatory**.
 

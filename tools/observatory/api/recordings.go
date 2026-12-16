@@ -3,9 +3,11 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"sort"
@@ -31,6 +33,10 @@ func (s *Server) signalRecordings(w http.ResponseWriter, r *http.Request) {
 
 // serveRecording sends one recording as a SigMF archive: GET /api/recordings/<name>.sigmf.
 func (s *Server) serveRecording(w http.ResponseWriter, r *http.Request) {
+	if name, ok := strings.CutSuffix(r.PathValue("file"), ".wav"); ok {
+		s.recordingAudio(w, r, name)
+		return
+	}
 	name, ok := strings.CutSuffix(r.PathValue("file"), ".sigmf")
 	if !ok || !recordings.Valid(name) || !s.Recordings.Enabled() {
 		writeErr(w, 404, errors.New("no such recording"))
@@ -121,4 +127,54 @@ func (s *Server) archiveRecordings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-tar")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.sigmf"`, name))
 	_ = s.Recordings.Archive(w, name, list, notes)
+}
+
+// recordingAudio serves recording name demodulated to sound, as a WAV:
+// ?mode=wfm|nfm|am|usb|lsb (what the Receiver would hear it in).
+func (s *Server) recordingAudio(w http.ResponseWriter, r *http.Request, name string) {
+	if !recordings.Valid(name) || !s.Recordings.Enabled() {
+		writeErr(w, 404, errors.New("no such recording"))
+		return
+	}
+	var buf bytes.Buffer
+	if err := s.Recordings.Audio(&buf, name, r.URL.Query().Get("mode")); err != nil {
+		code := 404
+		if errors.Is(err, recordings.ErrMode) {
+			code = 400
+		}
+		writeErr(w, code, err)
+		return
+	}
+	w.Header().Set("Content-Type", "audio/wav")
+	w.Header().Set("Cache-Control", "private, max-age=86400") // a recording does not change
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s.wav"`, name))
+	_, _ = w.Write(buf.Bytes())
+}
+
+// recordForBand records the IQ of signal {id} now, for the band it is in: {"lo", "hi"}
+// in Hz. The recording goes on the band's Logbook entry, as a watch's on the band does.
+func (s *Server) recordForBand(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	var req struct{ Lo, Hi float64 }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil || req.Hi <= req.Lo {
+		writeErr(w, 400, errors.New(`which band? {"lo": Hz, "hi": Hz}`))
+		return
+	}
+	switch {
+	case !s.Cfg.Signals:
+		writeErr(w, http.StatusConflict, errors.New("signals are off (OBSERVATORY_SIGNALS)"))
+		return
+	case !s.Recordings.Enabled():
+		writeErr(w, http.StatusConflict, errors.New("recordings are not kept here (RECORDINGS_DIR)"))
+		return
+	}
+	if err := s.Ident.Record(id, &[2]float64{math.Round(req.Lo), math.Round(req.Hi)}); err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, s.Ident.Status())
 }

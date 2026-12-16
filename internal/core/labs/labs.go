@@ -249,6 +249,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/labs/entities/{id}", s.entity)
 	mux.HandleFunc("DELETE /api/labs/entities/{id}", s.deleteEntity)
 	mux.HandleFunc("GET /api/labs/entities/{id}/suggest", s.suggest)
+	mux.HandleFunc("GET /api/labs/entities/{id}/band", s.bandHistory)
 	mux.HandleFunc("POST /api/labs/tags/rename", s.renameTag)
 	mux.HandleFunc("POST /api/labs/tags/delete", s.deleteTag)
 	mux.HandleFunc("GET /api/labs/views", s.views)

@@ -278,7 +278,11 @@ func (s *Server) checkWatch(w *events.Watch, start watchStart, late time.Time) e
 		if start == watchAnnounce && w.Appears {
 			switch {
 			case i < onAirNowMax && e.Kind == "band":
-				alert("watch.appeared", e, label, "has a signal on the air now", map[string]any{"now": true})
+				what := "has a signal on the air now"
+				if on := s.bandOnAir(e.ID, since); on != "" {
+					what = "has on the air now: " + on
+				}
+				alert("watch.appeared", e, label, what, map[string]any{"now": true})
 			case i < onAirNowMax:
 				what := "is on the air now"
 				if e.FreqHz > 0 {
@@ -407,7 +411,11 @@ func (s *Server) checkWatch(w *events.Watch, start watchStart, late time.Time) e
 			for i, e := range still {
 				switch {
 				case i < onAirNowMax && e.Kind == "band":
-					alert("watch.still", e, notes[e.ID].Label, "still has a signal on the air", map[string]any{})
+					what := "still has a signal on the air"
+					if on := s.bandOnAir(e.ID, now.Add(-time.Duration(w.RemindSec)*time.Second)); on != "" {
+						what = "still has on the air: " + on
+					}
+					alert("watch.still", e, notes[e.ID].Label, what, map[string]any{})
 				case i < onAirNowMax:
 					what := "is still on the air"
 					if e.FreqHz > 0 {

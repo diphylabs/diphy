@@ -94,6 +94,8 @@ func runServer(ctx context.Context) error {
 		go bands.run(trackCtx)
 		// Channels saved from the Receiver are heard here too, when a signal is on the air in them.
 		go (&channelActivity{fetch: savedChannels(lc.Entities), tr: tracker, emit: lc.Emit}).run(trackCtx)
+		// Signals in the Logbook are reported while they stay on the air.
+		go heardLogged(trackCtx, tracker, lc.Emit)
 		// IQ kept goes on the signal's entry, and on the band's when a watch on a band asked for it.
 		identifier.Recorded = func(s model.Signal, in recordings.Info, band *[2]float64) {
 			if s.Logged {

@@ -184,7 +184,7 @@ Diphy.view({ mount: $('view-mount'), keys: '<kbd>R</kbd> Radios<br><kbd>' + Diph
 Howto.button('labs', $('howto-mount'));
 
 // ---------------------------------------------------------------- launcher
-// The home page's sections: Labs itself (System: the Logbook, the Watchlist and the radios), then the tools, then the connectors (the Relay among them)
+// The home page's sections: Labs itself (System: the Logbook, the Watchlist and the radios), then the tools, then the connectors
 // (what links the station to something outside it). Each keeps its own order and cards per row.
 const SECTIONS = [
   { id: 'system', name: 'System', key: 'system', has: t => t.group === 'System', empty: 'Nothing here yet.' },
@@ -539,30 +539,23 @@ const LIVE_FETCH = {
     const lo = r.status.lo, hi = r.status.hi, n = r.status.rows || 0;
     return `${lo && hi ? `<b>${fmtF((lo + hi) / 2)}</b> ±${fmtF((hi - lo) / 2)}` : 'On the air'} · ${n} listening`;
   },
-  'flight-feeds': async p => { // what each network gets now
+  'aircraft-feeds': async p => { // what each network gets now
     const { fr24 = {} } = await getJSON(p + 'api/status'), f = fr24.feed;
     if (fr24.state === 'off') return 'Flightradar24 off';
     if (fr24.state === 'backoff') return 'Flightradar24 stopped, starting again';
     if (f?.status === 'connected') return `Flightradar24 · <b>${f.tracked}</b> aircraft sent`;
     return fr24.state === 'running' && f ? 'Flightradar24 not connected' : 'Flightradar24 starting';
   },
-  'ship-feeds': async p => { // which trackers get the ships now
+  'vessel-feeds': async p => { // which trackers get the vessels now
     const { settings = {}, networks = [], feeds = {}, stream = {} } = await getJSON(p + 'api/status');
     const on = networks.filter(n => settings.networks?.[n.id]?.enabled);
     if (!on.length) return 'Every tracker off';
     const failing = on.filter(n => feeds[n.id]?.error);
     if (failing.length) return `${esc(failing[0].name)} not sending`;
-    if (!stream.radio) return 'Waiting for ships from Vessels';
+    if (!stream.radio) return 'Waiting for vessels from Vessels';
     const sending = on.filter(n => feeds[n.id]?.sent);
-    if (!sending.length) return 'No ship heard yet';
+    if (!sending.length) return 'No vessel heard yet';
     return sending.length === 1 ? `Sending to <b>${esc(sending[0].name)}</b>` : `Sending to <b>${sending.length}</b> trackers`;
-  },
-  relay: async p => { // how many displays it is sending to
-    const { bluetooth = {}, links = [], nearby = [] } = await getJSON(p + 'api/state');
-    if (bluetooth.state && bluetooth.state !== 'ready') return 'Bluetooth not ready';
-    if (!links.length) return nearby.length ? `${nearby.length} display${nearby.length === 1 ? '' : 's'} nearby, none linked` : 'No display linked yet';
-    const sending = links.filter(l => l.session?.state === 'sending').length;
-    return sending ? `Sending to <b>${sending}</b> of ${links.length} display${links.length === 1 ? '' : 's'}` : `${links.length} display${links.length === 1 ? '' : 's'} linked, none in reach`;
   },
   assistant: async p => { // whether it answers, and with which model server
     const { settings = {}, server = {} } = await getJSON(p + 'api/status');
@@ -661,7 +654,7 @@ const TOUR = [
     body: '<p>One card per tool, with what it sees right now. Click a card to open the tool.</p>' +
       '<p>Working tools come first. A grey card says what it is missing, and when that is a radio, <b>Assign a radio</b> on the card fixes it from here.</p>' },
   { at: 'section[data-sec="connectors"]', title: 'Connectors',
-    body: '<p>These link the station to things outside it and need no radio of their own. They send what your tools hear to flight and ship tracking networks, show the status on displays in the shack, and answer questions with the <b>Assistant</b>.</p>' },
+    body: '<p>These link the station to things outside it and need no radio of their own. They send what your tools hear to aircraft and vessel tracking networks, show the status on displays in the shack, and answer questions with the <b>Assistant</b>.</p>' },
   { at: '.howto-btn', title: 'The Handbook', link: ['Open the Handbook', '/handbook/', 'diphy-handbook'],
     body: '<p>The book opens the Handbook in a tab of its own, with a guide for every tool and a page for every band. Each tool has this button in the same place.</p>' +
       `<p>Press <kbd>?</kbd> for a quick look at a page's guide without leaving it, or <kbd>${Diphy.askKey}</kbd> to ask the Assistant.</p>` },

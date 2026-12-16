@@ -78,7 +78,7 @@ func run(ctx context.Context) error {
 	if err := brk.Load(); err != nil {
 		return err
 	}
-	lab := &labs.Server{DB: gdb, Broker: brk, Events: evlog, Version: version, Started: time.Now(), Users: users, Installed: labs.InstalledTools(os.Getenv("DIPHY_TOOLS")), Mode: os.Getenv("DIPHY_MODE")}
+	lab := &labs.Server{DB: gdb, Broker: brk, Events: evlog, Version: version, Started: time.Now(), Users: users, Installed: labs.InstalledTools(os.Getenv("DIPHY_TOOLS"))}
 	mux := http.NewServeMux()
 	lab.Register(mux)
 	pages(mux, cfg.WebRoot)

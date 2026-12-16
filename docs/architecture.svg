@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 750" width="1200" height="750" role="img" aria-label="Radio hosts stream IQ samples over SoapyRemote TCP to the tool containers: Observatory, Aircraft, Vessels, Sensors, Drones, Satellites, Receiver, Science and Wildlife, with Exposure, the Relay and the Flight trackers, Vessel trackers and Assistant connectors using no radio. Drones, Satellites, Science and Wildlife are experimental, not yet tested on real signals. Drones shows on the Aircraft map, the Relay sends to ESP32 displays over Bluetooth, Flight trackers forwards Aircraft to Flightradar24 and Vessel trackers forwards Vessels to the ship trackers. Every tool checks in with Labs for its radios, leases and events. Labs signs people in, discovers radios on the hosts, keeps one record, serves the UI kit and maps, and proxies tool pages to the browser, on the LAN directly or from elsewhere through a TLS proxy. Labs and the tools all store data in one TimescaleDB.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 750" width="1200" height="750" role="img" aria-label="Radio hosts stream IQ samples over SoapyRemote TCP to the tool containers: Observatory, Aircraft, Vessels, Sensors, Drones, Satellites, Receiver, Science and Wildlife, with Exposure and the Aircraft trackers, Vessel trackers and Assistant connectors using no radio. Drones, Satellites, Science and Wildlife are experimental, not yet tested on real signals. Drones shows on the Aircraft map, Aircraft trackers forwards Aircraft to Flightradar24 and Vessel trackers forwards Vessels to the vessel trackers. Every tool checks in with Labs for its radios, leases and events. Labs signs people in, discovers radios on the hosts, keeps one record, serves the UI kit and maps, and proxies tool pages to the browser, on the LAN directly or from elsewhere through a TLS proxy. Labs and the tools all store data in one TimescaleDB.">
 <title>Diphy Labs architecture</title>
 <style>
 :root, svg { --panel:#ffffff; --raised:#f5f7fb; --line:#c9d1df; --line-strong:#8d9ab3; --fg:#1f2635; --muted:#5b6679;
@@ -124,20 +124,16 @@ svg { font-family: var(--text); }
       <text class="t-sub" x="534" y="219">no radio · sweeps</text>
 
       <rect class="box dashed" x="520" y="234" width="160" height="44" rx="7"/>
-      <text class="t-title" x="534" y="253">Relay</text>
-      <text class="t-sub" x="534" y="269">no radio · ESP32 displays</text>
+      <text class="t-title" x="534" y="253">Aircraft trackers</text>
+      <text class="t-sub" x="534" y="269">connector · Flightradar24</text>
 
       <rect class="box dashed" x="520" y="284" width="160" height="44" rx="7"/>
-      <text class="t-title" x="534" y="303">Flight trackers</text>
-      <text class="t-sub" x="534" y="319">connector · Flightradar24</text>
+      <text class="t-title" x="534" y="303">Vessel trackers</text>
+      <text class="t-sub" x="534" y="319">connector · vessel trackers</text>
 
       <rect class="box dashed" x="520" y="334" width="160" height="44" rx="7"/>
-      <text class="t-title" x="534" y="353">Vessel trackers</text>
-      <text class="t-sub" x="534" y="369">connector · ship trackers</text>
-
-      <rect class="box dashed" x="520" y="384" width="160" height="44" rx="7"/>
-      <text class="t-title" x="534" y="403">Assistant</text>
-      <text class="t-sub" x="534" y="419">connector · a model server</text>
+      <text class="t-title" x="534" y="353">Assistant</text>
+      <text class="t-sub" x="534" y="369">connector · a model server</text>
 
       <!-- Tool ↔ Labs -->
       <path class="w-ctl" d="M696,116 H796" marker-start="url(#a-ctl)" marker-end="url(#a-ctl)"/>
@@ -214,7 +210,7 @@ svg { font-family: var(--text); }
       <text class="t-mono" x="600" y="636">satellite passes · elements</text>
       <text class="t-mono" x="600" y="652">science · wildlife hits ⏱</text>
       <text class="t-mono" x="600" y="668">exposure samples</text>
-      <text class="t-mono" x="356" y="688">feed and assistant settings · relay links</text>
+      <text class="t-mono" x="356" y="688">feed and assistant settings</text>
       <text class="t-lbl" x="800" y="602">PLATFORM</text>
       <text class="t-mono" x="800" y="620">devices · radio hosts · leases</text>
       <text class="t-mono" x="800" y="636">entities · events ⏱ (90 days)</text>

@@ -26,7 +26,7 @@
         ['Radios pill (next to the name)', 'How many radios are connected. Click it, or press <b>R</b> on any page, to see which tool uses each radio, change that, add radio hosts and see the server.'],
         ['System', 'Labs itself: the <b>Logbook</b>, the <b>Watchlist</b>, and <b>Radios</b> with how many are connected and in use (click it to open the radios menu).'],
         ['Tools', 'One card per tool, with what it sees right now (the spectrum Observatory sweeps, aircraft overhead, the frequency the Receiver is on).'],
-        ['Connectors', 'What links the station to something outside it, with no radio: the flight, vessel, amateur, weather and science networks this station can feed, the <b>Relay</b>, which sends the status to displays in the shack, messaging for alerts, and the <b>Assistant</b>, which answers questions about the station from this Handbook.'],
+        ['Connectors', 'What links the station to something outside it, with no radio: the flight, vessel, amateur, weather and science networks this station can feed, messaging for alerts, and the <b>Assistant</b>, which answers questions about the station from this Handbook.'],
         ['Available to install', 'Tools and connectors this station does not have yet. Hover one to see what it does. To add it, run <code>./setup.sh</code> again and tick it.'],
         ['Bell (in the header)', 'Alerts from the last 24 hours: aircraft and drone emergencies, vessels in distress, collars in mortality mode, exposure above the limits, and what the <b>Watchlist</b> saw. The number is what came since you last opened it, red when one is an emergency.'],
         ['View', 'Theme (Midnight, Daylight) and the signal colours, for every page.'],

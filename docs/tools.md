@@ -29,7 +29,7 @@ The **Receiver** is a web receiver with decoders. [OpenWebRX+](https://github.co
 
 The page shows the aircraft heard in the last minute, with trails for the last 10 minutes. Click one for its details and the track of its current flight. **History** lists the flights of the last 6 h to 30 days, and clicking a flight shows its stored track. A flight ends after 10 minutes of silence. Restarting or updating the tool resumes the open flights instead of splitting them. Events go to the Labs timeline: `aircraft.seen`, `aircraft.emergency` (emergency status or squawk 7500/7600/7700) and `aircraft.gone`.
 
-On a real radio, dump1090 also sends its messages in the Beast format on a port of its own inside the container, and Aircraft streams them at `GET /api/beast` for the Flight trackers connector. A simulated radio has no such stream: its aircraft are made up and never leave the station.
+On a real radio, dump1090 also sends its messages in the Beast format on a port of its own inside the container, and Aircraft streams them at `GET /api/beast` for the Aircraft trackers connector. A simulated radio has no such stream: its aircraft are made up and never leave the station.
 
 ## Vessels (AIS)
 
@@ -129,69 +129,35 @@ A detection opens with a transmitter's first hit and ends after 10 minutes of si
 
 Not received yet: CTT LifeTags and PowerTags on 434 MHz (FSK, a digital ID), sending detections to Motus directly, and Lotek's codeset (a coded tag that is not in the registry is learned, not named by its Lotek ID). Tag detections stay on this server.
 
-## Relay (a status display over Bluetooth)
+## Aircraft trackers (Flightradar24)
 
-The **Relay** puts what Labs is doing on a page in the shack without any network between them. It sits under **Connectors** on the home page and uses no radio. Labs sends it over Bluetooth LE to small displays: Seeed XIAO ESP32 boards (C3, S3 or C6) running `firmware/relay`. Each display joins the shack's Wi-Fi on its own and shows the page at `http://diphy-relay-xxxx.local/` to anyone on that network. Labs, the shack's Wi-Fi and the internet never need to reach each other.
-
-A display shows:
-- **Today:** entries heard and heard for the first time in the last 24 hours, events, alerts, a chart of events every 10 minutes over the last six hours, and the last hour by tool.
-- **Radios** and how each is doing (working, waiting, a problem, offline, free), and the **tools** running or stopped.
-- **Alerts and changes**, the last 60: Watchlist alerts; emergencies and distress from Aircraft, Vessels and Drones; Exposure's alerts; mortality signals and beacon rates from Wildlife; low batteries from Sensors; decoded satellite pictures; radios coming up, failing or going offline; tools starting and stopping; and favorites of the Logbook coming on the air.
-- **Heard just now**, the **Watchlist** (on the air and alerts today) and the **favorites on the air** (heard in the last 15 minutes).
-
-Setting one up:
-1. Write the firmware to the board from the Relay's page: plug the XIAO into the computer you are browsing from by USB, then **Install firmware → Connect and write**. Labs finds which board it is and writes it with [esptool-js](https://github.com/espressif/esptool-js) over Web Serial. The Relay image carries the firmware for the XIAO ESP32C3, S3 and C6 (built with the image) and esptool-js, so this needs no internet. Browsers reach USB only from a secure page in Chrome or Edge: open Labs as `http://localhost:8080` on that computer, or over https. Each part is written at its own address, so an update keeps the display's Wi-Fi and link code; **Erase everything first** starts it afresh. Without the page: `cd firmware/relay && pio run -e xiao_esp32s3 -t upload` with [PlatformIO](https://platformio.org) (or `xiao_esp32c3`, `xiao_esp32c6`).
-2. The display opens its own Wi-Fi, *Diphy Relay XXXX setup*. Join it with a phone. The setup page shows the display's **link code** and asks for the shack's Wi-Fi and a name. It restarts and joins that network.
-3. Start the Relay: `docker compose --profile relay up -d relay` on Linux (below for macOS). In Labs, open **Relay**. The display is listed under **Nearby, not linked**. Choose **Link** and type its link code.
-
-Labs connects to it within 20 seconds and sends the status and the last alerts, then every new alert as it happens and the status whenever it changes (at most every 5 seconds). It keeps the connection and connects again when the display comes back in range or restarts. Several displays can be linked.
-
-**The link code.** Every frame Labs writes is signed (HMAC-SHA256) with a key made from the display's link code, and carries a number the display makes new at each start, so a phone nearby can neither write to the display nor replay what Labs sent. The display makes its code once and keeps it. To see it again, or to change the Wi-Fi, hold **BOOT** on the display for three seconds: it opens its setup network again for 15 minutes. The serial console (115200 Bd) prints it too. The setup network is open, so set a display up out of reach of neighbours. The page on the LAN is read-only and shows no code.
-
-**Bluetooth.** On Linux the Relay talks to the host's BlueZ over D-Bus: the service mounts `/run/dbus/system_bus_socket`, and `bluetoothd` must run on the host with an adapter powered on (`bluetoothctl power on`). It runs without Docker's AppArmor profile (`apparmor=unconfined`): that profile has no D-Bus rules, and on Ubuntu, where dbus-daemon applies AppArmor, the bus would refuse it ("An AppArmor policy prevents this sender from sending this message"). Docker Desktop on a Mac has no Bluetooth: run the Relay natively there, `LABS_URL=http://localhost:8080 TOOL_URL=http://host.docker.internal:8091 HTTP_ADDR=:8091 DATABASE_URL=postgres://observatory:observatory@localhost:5432/observatory?sslmode=disable go run ./cmd/relay`, and let the terminal use Bluetooth when macOS asks. To write firmware from the page there, build it first (`RELAY_DIST=$PWD/firmware/relay/dist pio run` in `firmware/relay`; `FIRMWARE_DIR` says where it is) and put esptool-js's `bundle.js` at `tools/relay/web/vendor/esptool.js`.
-
-**Antenna (XIAO ESP32C6).** The C6 has an antenna on the board and a U.FL socket, and starts on the one on the board. With an antenna on the socket, choose **Antenna → An antenna on the U.FL socket** on the setup page (hold BOOT for 3 seconds). The C3 and S3 have only the socket, so there is nothing to choose.
-
-**A Bluetooth dongle.** A computer's own Bluetooth often shares its radio and antenna with Wi-Fi. A Nordic nRF52840 Dongle makes a dedicated Bluetooth 5 adapter with Zephyr's `hci_usb` firmware: Linux takes it as a standard USB Bluetooth controller (`btusb`), no driver needed. `firmware/btdongle/build.sh` builds it (in Docker) with full-size data packets, the 2 Mbit/s PHY and +8 dBm. To write it, press the dongle's sideways RESET button (the red LED pulses: its bootloader), then:
-
-```bash
-nrfutil pkg generate --hw-version 52 --sd-req 0x00 --application-version 1 --application firmware/btdongle/out/hci_usb.hex hci_usb.zip
-nrfutil dfu usb-serial -pkg hci_usb.zip -p /dev/ttyACM0      # macOS: /dev/cu.usbmodem…
-```
-
-(`nrfutil` 6.1.7, the Python one; the bootloader stays, so it can be written again.) Plugged into the Labs server it is a second adapter: `bluetoothctl list` shows it, `hciconfig` names it (`hci1`), and `RELAY_ADAPTER=hci1` makes the Relay use it.
-
-`RELAY_ALERTS` changes which Labs events become alerts: `kind=level` adds one (levels `alert`, `watch`, `warn`, `ok`, `info`), `-kind` leaves one out, e.g. `RELAY_ALERTS=signal.new=info,-satellite.pictures`. The Relay keeps only the linked displays (`relay_links`); what it sends is read from Labs.
-
-## Flight trackers (Flightradar24)
-
-The **Flight trackers** connector sends the aircraft Aircraft hears to [Flightradar24](https://www.flightradar24.com/share-your-data), so they show on its public map and the station gets Flightradar24's free Business account. It sits under **Connectors** on the home page and uses no radio. It runs Flightradar24's own feeder, fr24feed (closed source, amd64 and arm64). fr24feed's license lets a station use it but lets no one pass it on, so it is not in the image: when Flightradar24 is turned on, the connector downloads it from Flightradar24's package repository, checks it against the SHA-256 in the repository's index, and keeps it in its volume. FlightAware, ADSBexchange, OpenSky Network and airplanes.live come next, on the same stream.
+The **Aircraft trackers** connector sends the aircraft Aircraft hears to [Flightradar24](https://www.flightradar24.com/share-your-data), so they show on its public map and the station gets Flightradar24's free Business account. It sits under **Connectors** on the home page and uses no radio. It runs Flightradar24's own feeder, fr24feed (closed source, amd64 and arm64). fr24feed's license lets a station use it but lets no one pass it on, so it is not in the image: when Flightradar24 is turned on, the connector downloads it from Flightradar24's package repository, checks it against the SHA-256 in the repository's index, and keeps it in its volume. FlightAware, ADSBexchange, OpenSky Network and airplanes.live come next, on the same stream.
 
 Setting it up:
-1. Make a free account at flightradar24.com and sign the station up once, from the station: `docker compose exec -it flight-feeds flight-feeds fr24feed --signup --config-file=/tmp/signup.ini` (this first downloads fr24feed, if the station does not have it yet). Give the account's email, the antenna's latitude, longitude and height (multilateration depends on them), and for the receiver **ModeS Beast (TCP)** with host `127.0.0.1` and port `30005`. At the end it shows the station's sharing key and emails it. Flightradar24 allows three stations per account.
-2. In Labs, open **Flight trackers**, paste the sharing key, tick **Send the aircraft to Flightradar24** and save. **Take part in multilateration** is on by default: Flightradar24 then also places aircraft that send no position, from the times several stations heard them.
+1. Make a free account at flightradar24.com and sign the station up once, from the station: `docker compose exec -it aircraft-feeds aircraft-feeds fr24feed --signup --config-file=/tmp/signup.ini` (this first downloads fr24feed, if the station does not have it yet). Give the account's email, the antenna's latitude, longitude and height (multilateration depends on them), and for the receiver **ModeS Beast (TCP)** with host `127.0.0.1` and port `30005`. At the end it shows the station's sharing key and emails it. Flightradar24 allows three stations per account.
+2. In Labs, open **Aircraft trackers**, paste the sharing key, tick **Send the aircraft to Flightradar24** and save. **Take part in multilateration** is on by default: Flightradar24 then also places aircraft that send no position, from the times several stations heard them.
 3. **Radio** chooses which of Aircraft's radios is sent, by default the first real one decoding. One radio per station is what Flightradar24 expects, because the times of two radios cannot be mixed for multilateration.
 
 The page shows whether fr24feed is connected and under which radar id (T-XXXX123), how many aircraft it sends, the messages it has read and how multilateration is doing, and on the other side which radio is forwarded and how much. The launcher's card says the same in one line.
 
 How it works: fr24feed connects to the connector's own port 30005 on 127.0.0.1, the address it expects from dump1090. For each connection the connector streams one radio's Beast messages from Aircraft (`GET /api/beast`), timestamps included. When Aircraft stops sending (its radio restarted or was taken away) the connection closes and fr24feed connects again. Simulated radios are never sent, whatever is chosen.
 
-Without internet nothing is sent and nothing is lost on the station: Aircraft keeps every flight as always, and fr24feed connects again when the network is back. Flightradar24 takes only live data, so what was heard while offline is not sent later. The sharing key is kept in the database (`flightfeeds_settings`) and the page shows only its ends.
+Without internet nothing is sent and nothing is lost on the station: Aircraft keeps every flight as always, and fr24feed connects again when the network is back. Flightradar24 takes only live data, so what was heard while offline is not sent later. The sharing key is kept in the database (`aircraftfeeds_settings`) and the page shows only its ends.
 
 ## Vessel trackers (MarineTraffic, VesselFinder, AISHub)
 
-The **Vessel trackers** connector sends the ships Vessels hears to [MarineTraffic](https://www.marinetraffic.com), [VesselFinder](https://www.vesselfinder.com) and [AISHub](https://www.aishub.net/join-us), so they show on their public maps. MarineTraffic is the most used of the three. MarineTraffic and VesselFinder give stations that feed them some paid features for free, and AISHub gives back the ships of every other station through its API. It sits under **Connectors** on the home page and uses no radio. It needs no program from the trackers: all three take the AIS sentences as received (NMEA `!AIVDM` lines) over UDP.
+The **Vessel trackers** connector sends the vessels Vessels hears to [MarineTraffic](https://www.marinetraffic.com), [VesselFinder](https://www.vesselfinder.com) and [AISHub](https://www.aishub.net/join-us), so they show on their public maps. MarineTraffic is the most used of the three. MarineTraffic and VesselFinder give stations that feed them some paid features for free, and AISHub gives back the ships of every other station through its API. It sits under **Connectors** on the home page and uses no radio. It needs no program from the trackers: all three take the AIS sentences as received (NMEA `!AIVDM` lines) over UDP.
 
 Setting it up:
 1. Sign the station up with each tracker you want. MarineTraffic and VesselFinder each have a form for AIS stations: give the antenna position and say the station sends NMEA over UDP. AISHub has a join form. Each replies with a host and port that are this station's own (AISHub's is a port on `data.aishub.net`).
-2. In Labs, open **Vessel trackers**, enter the host and port under that tracker, tick **Send the ships to …** and save. Each tracker is turned on and off on its own.
+2. In Labs, open **Vessel trackers**, enter the host and port under that tracker, tick **Send the vessels to …** and save. Each tracker is turned on and off on its own.
 3. **Radio** chooses which of Vessels' radios is sent, by default the first real one decoding. One radio per station is what the trackers count.
 
 The page shows, for each tracker, whether it is sending, to which address, how many sentences and when the last one went, and on the other side which radio is forwarded. A failed name lookup or send shows there and is tried again after 30 seconds. The host is looked up again every 10 minutes, so a tracker that moves its server is followed.
 
 How it works: while at least one tracker is on, the connector streams one radio's sentences from Vessels (`GET /api/nmea`), and sends each sentence in its own UDP datagram to every tracker that is on. When Vessels stops sending (its radio restarted or was taken away) the stream is opened again after 5 seconds. Simulated radios are never sent, whatever is chosen: AISHub bans made-up data, and the simulator's MMSIs are not real ships.
 
-Without internet nothing is sent and nothing is lost on the station: Vessels keeps every passage as always. The trackers take only live data, so what was heard while offline is not sent later. The settings are kept in the database (`shipfeeds_settings`).
+Without internet nothing is sent and nothing is lost on the station: Vessels keeps every passage as always. The trackers take only live data, so what was heard while offline is not sent later. The settings are kept in the database (`vesselfeeds_settings`).
 
 ## Assistant
 

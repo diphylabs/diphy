@@ -51,7 +51,7 @@ func (s *Server) radios(w http.ResponseWriter, _ *http.Request) {
 }
 
 // beast streams one radio's Mode S messages in the Beast binary format, as dump1090
-// sends them, for the connectors that forward them to flight trackers: ?radio=name,
+// sends them, for the connectors that forward them to aircraft trackers: ?radio=name,
 // or the first real radio decoding. A simulated radio has none. The stream ends when
 // the radio's dump1090 stops (its settings changed, the radio was taken away).
 func (s *Server) beast(w http.ResponseWriter, r *http.Request) {

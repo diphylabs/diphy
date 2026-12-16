@@ -34,10 +34,10 @@
 | `AIS_CATCHER` (vessels) | `/usr/local/bin/AIS-catcher` | the decoder binary |
 | `DUMP1090`, `AIRCRAFT_DB` (aircraft) | `/usr/local/bin/dump1090-fa`, `/app/acdb` | the decoder binary and the aircraft database |
 | `AIRCRAFT_TYPES`, `AIRCRAFT_TYPES_URL` (aircraft) | `/var/lib/diphy-aircraft/doc8643.json`, ICAO's | where ICAO's type designators (Doc 8643) are kept once fetched, and where they are fetched from; empty: never (type codes only) |
-| `VESSELS_URL` (ship-feeds) | `http://vessels:8080/` in Compose (Labs' proxy, `$LABS_URL/tools/vessels/`, when unset) | where the connector reads Vessels' radios and AIS sentences |
-| `AIRCRAFT_URL` (flight-feeds) | `http://aircraft:8080/` in Compose (Labs' proxy, `$LABS_URL/tools/aircraft/`, when unset) | where the connector reads Aircraft's radios and Beast stream |
-| `BEAST_LISTEN` (flight-feeds) | `127.0.0.1:30005` | where the feeders get the Beast stream |
-| `FR24FEED`, `FR24_DIR`, `FR24_MONITOR` (flight-feeds) | unset, `/var/lib/fr24feed`, `/dev/shm/decoder.txt` | Flightradar24's feeder (unset: the one the connector downloads from Flightradar24 into `FR24_DIR`), where it and its configuration and log go, and the status file it writes |
+| `VESSELS_URL` (vessel-feeds) | `http://vessels:8080/` in Compose (Labs' proxy, `$LABS_URL/tools/vessels/`, when unset) | where the connector reads Vessels' radios and AIS sentences |
+| `AIRCRAFT_URL` (aircraft-feeds) | `http://aircraft:8080/` in Compose (Labs' proxy, `$LABS_URL/tools/aircraft/`, when unset) | where the connector reads Aircraft's radios and Beast stream |
+| `BEAST_LISTEN` (aircraft-feeds) | `127.0.0.1:30005` | where the feeders get the Beast stream |
+| `FR24FEED`, `FR24_DIR`, `FR24_MONITOR` (aircraft-feeds) | unset, `/var/lib/fr24feed`, `/dev/shm/decoder.txt` | Flightradar24's feeder (unset: the one the connector downloads from Flightradar24 into `FR24_DIR`), where it and its configuration and log go, and the status file it writes |
 | `MODEL_SERVER_URL` (assistant) | `http://host.docker.internal:11434` | the model server's address at first (Ollama on the host); changed in the page after that |
 | `DETECT_THRESHOLD_DB` | 10 | dB above the estimated floor for a bin to count as occupied (each scanner can override it with `threshold_db`) |
 | `DETECT_CONFIRM_HITS` | 2 | how many sweeps must see a signal before it is stored (filters noise spikes) |

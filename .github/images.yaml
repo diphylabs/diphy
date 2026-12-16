@@ -58,14 +58,11 @@ images:
   drones: ["@go", "@soapy-client", "@map-vendor", cmd/drones/, tools/drones/, ui/]
   satellites: ["@go", "@soapy-client", "@map-vendor", cmd/satellites/, tools/satellites/, ui/]
   wildlife: ["@go", "@soapy-client", cmd/wildlife/, tools/wildlife/, ui/]
-  flight-feeds: ["@go", cmd/flightfeeds/, tools/flightfeeds/, ui/]
-  ship-feeds: ["@go", cmd/shipfeeds/, tools/shipfeeds/, ui/]
+  aircraft-feeds: ["@go", cmd/aircraftfeeds/, tools/aircraftfeeds/, ui/]
+  vessel-feeds: ["@go", cmd/vesselfeeds/, tools/vesselfeeds/, ui/]
   assistant: ["@go", cmd/assistant/, tools/assistant/, ui/]
   receiver: ["@go", cmd/receiver/, tools/receiver/, ui/]
   radios: ["@soapyremote", radios/simdevice/]
 
-# In the Dockerfile but not published as part of Diphy: relay is a trial.
-unpublished:
-  - cmd/relay/
-  - tools/relay/
-  - firmware/relay/
+# In the Dockerfile but not published as part of Diphy (none today).
+unpublished: []

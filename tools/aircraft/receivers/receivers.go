@@ -241,7 +241,7 @@ type Status struct {
 	sdr.Status
 	Kind      string `json:"kind"`
 	Location  string `json:"location,omitempty"`
-	Simulated bool   `json:"simulated,omitempty"` // its aircraft are made up: never sent to flight trackers
+	Simulated bool   `json:"simulated,omitempty"` // its aircraft are made up: never sent to aircraft trackers
 }
 
 // Statuses reports every assigned radio, by name.

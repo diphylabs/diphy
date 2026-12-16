@@ -27,6 +27,7 @@ func signalEvent(kind string, s model.Signal, at time.Time) events.Event {
 	summary := map[string]string{
 		"signal.new":        "New signal",
 		"signal.active":     "Back on air",
+		"signal.heard":      "On the air",
 		"signal.idle":       "Went quiet",
 		"signal.identified": "Identified",
 		"signal.logged":     "Logged",

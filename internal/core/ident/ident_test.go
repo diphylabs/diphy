@@ -30,6 +30,11 @@ func TestClassify(t *testing.T) {
 			IQ: &iq.Features{Mod: "4FSK", SymRate: 4800, FSKLevels: 4, FSKShiftHz: 3800}}, "Digital PMR (DMR / P25 / NXDN)"},
 		{"HFDL (iq)", Input{Fc: 8.942e6, Bw: 3e3, Bw3: 2e3, Bw20: 3e3, Step: 1e3, Duty: 0.3, Sweeps: 50,
 			IQ: &iq.Features{Mod: "8PSK", SymRate: 1800}}, "HFDL"},
+		// A measured chirp in SRD868 is LoRa; one sideband of speech on 40 m is SSB.
+		{"LoRa (iq)", Input{Fc: 868.1e6, Bw: 196e3, Bw3: 98e3, Bw20: 196e3, Step: 98e3, Duty: 0.2, Sweeps: 50,
+			IQ: &iq.Features{Mod: "Chirp", ChirpHzPerSec: 125e3 / 4.096e-3, LoRaSF: 9}}, "LoRa / SRD868"},
+		{"SSB (iq)", Input{Fc: 7.150e6, Bw: 3e3, Bw3: 2e3, Bw20: 3e3, Step: 1e3, Duty: 0.5, Sweeps: 50,
+			IQ: &iq.Features{Mod: "SSB", Sideband: "LSB"}}, "Amateur SSB"},
 	}
 	for _, c := range cases {
 		r := Classify(c.in)

@@ -1,23 +1,22 @@
 # Diphy Labs: each part runs as its own service.
 #
-#   db            TimescaleDB (PostgreSQL 17); keeps the name "observatory" and the pgdata volume
-#   labs          Diphy Labs: home page, radios and radio hosts, tool registry, events  → http://localhost:8080
-#   observatory   the Observatory tool, served through Labs at /tools/observatory/
-#   aircraft      the Aircraft tool (ADS-B on 1090 MHz), served through Labs at /tools/aircraft/
-#   vessels       the Vessels tool (AIS on 161.975 / 162.025 MHz), served through Labs at /tools/vessels/
-#   sensors       the Sensors tool (rtl_433: weather stations, tyre sensors, meters ...), at /tools/sensors/
-#   exposure      the Exposure tool (cellular field vs exposure limits, from the Observatory), at /tools/exposure/
-#   drones        the Drones tool (Remote ID over Bluetooth LE on 2.4 GHz: drones and their pilots), at /tools/drones/
-#   satellites    the Satellites tool (weather pictures and recordings of passing satellites, SatDump), at /tools/satellites/
-#   science       the Science tool (hydrogen line, meteor echoes, ionospheric Doppler), at /tools/science/
-#   wildlife      the Wildlife tool (radio tags on animals: Motus coded tags, collar beacons), at /tools/wildlife/
-#   relay         (profile "relay", Linux) the Relay: status, activity and alerts over Bluetooth LE to ESP32 displays, at /tools/relay/
-#   receiver      the Receiver (OpenWebRX+ receiver and decoders), served through Labs at /tools/receiver/
-#   flight-feeds  the Flight trackers connector (Aircraft's messages to Flightradar24, off until turned on), at /tools/flight-feeds/
-#   ship-feeds    the Vessel trackers connector (Vessels' AIS to MarineTraffic, VesselFinder, AISHub, off until turned on), at /tools/ship-feeds/
-#   assistant     the Assistant connector (answers from the Handbook and Labs, commands, a model server's analysis when set up), at /tools/assistant/
-#   radios        (profile "radios", Linux) a radio host: SoapySDRServer with the USB radios
-#   radios-sim    (profile "sim") a radio host with three simulated radios, for trying it without hardware
+#   db             TimescaleDB (PostgreSQL 17); keeps the name "observatory" and the pgdata volume
+#   labs           Diphy Labs: home page, radios and radio hosts, tool registry, events  → http://localhost:8080
+#   observatory    the Observatory tool, served through Labs at /tools/observatory/
+#   aircraft       the Aircraft tool (ADS-B on 1090 MHz), served through Labs at /tools/aircraft/
+#   vessels        the Vessels tool (AIS on 161.975 / 162.025 MHz), served through Labs at /tools/vessels/
+#   sensors        the Sensors tool (rtl_433: weather stations, tyre sensors, meters ...), at /tools/sensors/
+#   exposure       the Exposure tool (cellular field vs exposure limits, from the Observatory), at /tools/exposure/
+#   drones         the Drones tool (Remote ID over Bluetooth LE on 2.4 GHz: drones and their pilots), at /tools/drones/
+#   satellites     the Satellites tool (weather pictures and recordings of passing satellites, SatDump), at /tools/satellites/
+#   science        the Science tool (hydrogen line, meteor echoes, ionospheric Doppler), at /tools/science/
+#   wildlife       the Wildlife tool (radio tags on animals: Motus coded tags, collar beacons), at /tools/wildlife/
+#   receiver       the Receiver (OpenWebRX+ receiver and decoders), served through Labs at /tools/receiver/
+#   aircraft-feeds the Aircraft trackers connector (Aircraft's messages to Flightradar24, off until turned on), at /tools/aircraft-feeds/
+#   vessel-feeds   the Vessel trackers connector (Vessels' AIS to MarineTraffic, VesselFinder, AISHub, off until turned on), at /tools/vessel-feeds/
+#   assistant      the Assistant connector (answers from the Handbook and Labs, commands, a model server's analysis when set up), at /tools/assistant/
+#   radios         (profile "radios", Linux) a radio host: SoapySDRServer with the USB radios
+#   radios-sim     (profile "sim") a radio host with three simulated radios, for trying it without hardware
 #
 # Each tool has its own profile, named after it, and all of them share "all". setup.sh
 # writes the tools chosen as COMPOSE_PROFILES in .env, so a plain "docker compose up -d"
@@ -50,7 +49,7 @@
 #   docker save --platform linux/amd64 -o labs.tar $(docker compose --profile all config --images)
 # A build here (--build) makes images for DIPHY_PLATFORM only, under the same names.
 #
-# Each release (a v* tag) publishes every image but relay to ghcr.io/diphylabs/diphy/<service>. With
+# Each release (a v* tag) publishes every image to ghcr.io/diphylabs/diphy/<service>. With
 # DIPHY_IMAGES=ghcr.io/diphylabs/diphy/ in .env (setup.sh's "download" answer), the services
 # use those: "docker compose pull" fetches them in place of a build. Unset, the names are the
 # local diphy-<service> that "--build" makes from this folder.
@@ -98,7 +97,6 @@ services:
       RADIO_HOSTS: ${RADIO_HOSTS:-This computer=host.docker.internal:55132}
       EVENTS_RETENTION_DAYS: ${EVENTS_RETENTION_DAYS:-90}
       DIPHY_TOOLS: ${DIPHY_TOOLS:-}           # the tools installed (setup.sh); the home page offers the rest to install. Empty: all
-      DIPHY_MODE: ${DIPHY_MODE:-}             # how the station runs (setup.sh): linux, macos or sim
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
       # Regional extracts for street detail on the maps (maps/region.sh makes them; docs/tools.md, Maps).
@@ -245,13 +243,10 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
     stop_grace_period: 10s
 
-  # The Relay needs the host's Bluetooth: BlueZ (bluetoothd) running on the host, reached over its
-  # D-Bus system socket. Linux only (Docker Desktop on a Mac has no Bluetooth: run it natively, docs/tools.md).
-  relay:
-    profiles: ["relay"]
-    build: { context: ., target: relay }
-    image: diphy-relay:latest
-    platform: ${DIPHY_PLATFORM:-linux/amd64}
+  aircraft-feeds:
+    profiles: ["aircraft-feeds", "all"]
+    build: { context: ., target: aircraft-feeds }
+    image: ${DIPHY_IMAGES:-diphy-}aircraft-feeds:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -262,43 +257,17 @@ services:
       DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
       LABS_URL: http://labs:8080
       LABS_TOKEN: ${LABS_TOKEN:-}
-      TOOL_URL: http://relay:8080            # where Labs reaches this service
-      RELAY_ALERTS: ${RELAY_ALERTS:-}        # more alerts, "kind=level,...", or "-kind" to leave one out (docs/tools.md, Relay)
-      RELAY_ADAPTER: ${RELAY_ADAPTER:-}      # the Bluetooth adapter: hci1 for a USB dongle beside the built-in one (empty: the first)
-      LOG_LEVEL: ${LOG_LEVEL:-info}
-    volumes:
-      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket
-    # Docker's AppArmor profile has no D-Bus rules, so where dbus-daemon applies AppArmor (Ubuntu)
-    # it refuses the Relay's first message ("An AppArmor policy prevents this sender ...").
-    security_opt:
-      - apparmor=unconfined
-    stop_grace_period: 10s
-
-  flight-feeds:
-    profiles: ["flight-feeds", "all"]
-    build: { context: ., target: flight-feeds }
-    image: ${DIPHY_IMAGES:-diphy-}flight-feeds:latest
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-      labs:
-        condition: service_started
-    environment:
-      DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
-      LABS_URL: http://labs:8080
-      LABS_TOKEN: ${LABS_TOKEN:-}
-      TOOL_URL: http://flight-feeds:8080     # where Labs reaches this service
+      TOOL_URL: http://aircraft-feeds:8080     # where Labs reaches this service
       AIRCRAFT_URL: http://aircraft:8080/    # Aircraft itself, not through Labs: the Beast stream is long
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
       - fr24feed:/var/lib/fr24feed           # fr24feed, downloaded from Flightradar24 when it is turned on
     stop_grace_period: 10s
 
-  ship-feeds:
-    profiles: ["ship-feeds", "all"]
-    build: { context: ., target: ship-feeds }
-    image: ${DIPHY_IMAGES:-diphy-}ship-feeds:latest
+  vessel-feeds:
+    profiles: ["vessel-feeds", "all"]
+    build: { context: ., target: vessel-feeds }
+    image: ${DIPHY_IMAGES:-diphy-}vessel-feeds:latest
     platform: ${DIPHY_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
@@ -310,7 +279,7 @@ services:
       DATABASE_URL: postgres://observatory:${POSTGRES_PASSWORD:-observatory}@db:5432/observatory?sslmode=disable
       LABS_URL: http://labs:8080
       LABS_TOKEN: ${LABS_TOKEN:-}
-      TOOL_URL: http://ship-feeds:8080       # where Labs reaches this service
+      TOOL_URL: http://vessel-feeds:8080       # where Labs reaches this service
       VESSELS_URL: http://vessels:8080/      # Vessels itself, not through Labs: the sentence stream is long
       LOG_LEVEL: ${LOG_LEVEL:-info}
     stop_grace_period: 10s

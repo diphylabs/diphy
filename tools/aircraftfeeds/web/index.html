@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Aircraft trackers · Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<style>
+  /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 var(--font); }
+  header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px 14px; padding: 8px 16px;
+    border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  .stat { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .stat b { color: var(--strong); font-weight: 600; }
+  button, input, select { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 9px; min-height: 28px; }
+  input, select { border-color: var(--field-line); caret-color: var(--accent2); }
+  ::placeholder { color: var(--muted); opacity: 1; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--line-hi); }
+  button:disabled { cursor: default; opacity: .55; }
+  button.primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); font-weight: 600; }
+  button.primary:hover { border-color: var(--primary); }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  a { color: var(--text); }
+  a:hover { color: var(--primary); }
+  code { font: 12px/1.5 var(--font-mono); background: var(--panel2); border-radius: 4px; padding: 1px 5px; overflow-wrap: anywhere; }
+
+  main { display: grid; grid-template-columns: minmax(320px, 560px) minmax(0, 1fr); gap: 18px; padding: 18px 16px; max-width: 1440px; margin: 0 auto; align-items: start; }
+  .col { display: grid; gap: 18px; min-width: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+  .panel > h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  .panel > h2 .note { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); }
+  .intro { color: var(--text-soft); margin: 0 0 12px; max-width: 70ch; }
+  .notice { grid-column: 1 / -1; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--primary-line); background: var(--primary-bg); color: var(--primary-text); }
+  .notice[hidden] { display: none; }
+
+  .state { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 4px 10px; align-items: baseline; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 8px; }
+  .state .t { color: var(--strong); font-weight: 600; overflow-wrap: anywhere; }
+  .state .x { grid-column: 2; color: var(--text-soft); overflow-wrap: anywhere; }
+  .sdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--dot-off); align-self: center; }
+  .sdot.ok { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .sdot.wait { background: var(--warn); }
+  .sdot.bad { background: var(--bad, #ff6b6b); }
+  .sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .sum div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  .sum b { display: block; font: 600 16px/1.3 var(--font-display); color: var(--strong); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sum span { color: var(--muted); font-size: 11.5px; }
+  .sum[hidden] { display: none; }
+
+  form { display: grid; gap: 10px; margin-top: 14px; }
+  form label.f { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+  form .hint { color: var(--muted); font-size: 11.5px; }
+  label.chk { display: inline-flex; gap: 8px; align-items: center; color: var(--text); cursor: pointer; }
+  input[type="checkbox"] { min-height: 0; width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--primary); }
+  .key { font-variant-numeric: tabular-nums; letter-spacing: .5px; }
+  form .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .msg { font-size: 12px; color: var(--muted); }
+  .msg.bad { color: var(--bad, #ff6b6b); }
+  details { margin-top: 14px; color: var(--text-soft); }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12px; min-height: 24px; display: inline-flex; align-items: center; }
+  details summary:hover { color: var(--primary); }
+  details p, details ol { margin: 8px 0 0; max-width: 70ch; }
+  details ol { padding-left: 20px; }
+  details li { margin: 4px 0; }
+  .log { margin-top: 10px; font: 12px/1.5 var(--font-mono); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .log[hidden] { display: none; }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 520px) { .sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Aircraft trackers</h1>
+  <span class="stat" id="stat"></span>
+  <span style="flex:1"></span>
+  <div class="hbtns"><span id="view-mount"></span></div>
+</header>
+
+<main>
+  <div class="notice" id="load-msg" hidden></div>
+  <div class="col">
+    <section class="panel" aria-labelledby="fr-h">
+      <h2 id="fr-h">Flightradar24<span class="note" id="fr-note"></span></h2>
+      <p class="intro">Flightradar24 puts the aircraft this station hears on its public map, and gives stations that feed it a free Business account.
+        It gets what Aircraft decodes as it happens. While the station has no internet nothing is sent, and what was missed is not sent later.
+        Turning it on downloads fr24feed, Flightradar24's feeder, from Flightradar24 once: its license lets the station use it, not Diphy pass it on.</p>
+      <div class="state" id="fr-state"><span class="sdot"></span><span class="t">Loading…</span></div>
+      <div class="sum" id="fr-sum" hidden></div>
+      <div class="log" id="fr-log" hidden></div>
+      <form id="fr-form" autocomplete="off">
+        <label class="chk"><input type="checkbox" name="enabled" />Send the aircraft to Flightradar24</label>
+        <label class="f">Sharing key
+          <input class="key" name="key" maxlength="64" spellcheck="false" />
+          <span class="hint" id="key-hint">The key Flightradar24 gave this station when it signed up.</span></label>
+        <label class="chk"><input type="checkbox" name="mlat" />Take part in multilateration</label>
+        <span class="hint">Flightradar24 then also places aircraft that send no position, from the times several stations heard them. It needs the antenna position you gave at sign up to be exact.</span>
+        <div class="row"><button type="submit" class="primary">Save</button><span class="msg" id="fr-msg"></span></div>
+      </form>
+      <details>
+        <summary>No sharing key yet?</summary>
+        <p>Make a free account at flightradar24.com, then sign the station up once. On the station, run</p>
+        <p><code>docker compose exec -it aircraft-feeds aircraft-feeds fr24feed --signup --config-file=/tmp/signup.ini</code></p>
+        <p>This first downloads fr24feed, Flightradar24's feeder, from Flightradar24, if the station does not have it yet.</p>
+        <ol>
+          <li>Give the email of your Flightradar24 account, and leave the old sharing key empty.</li>
+          <li>Give the antenna's latitude, longitude and height above sea level. Multilateration depends on them.</li>
+          <li>For the receiver choose ModeS Beast (TCP), with host 127.0.0.1 and port 30005. Say no to the extra outputs.</li>
+        </ol>
+        <p>At the end it shows the sharing key and emails it to you. Paste it above. Flightradar24 allows three stations per account.</p>
+      </details>
+    </section>
+  </div>
+  <div class="col">
+    <section class="panel" aria-labelledby="ac-h">
+      <h2 id="ac-h">From Aircraft<span class="note" id="ac-note"></span></h2>
+      <p class="intro">The trackers get the messages of one of Aircraft's radios, with the times it heard them. Simulated radios are never sent: their aircraft are made up.</p>
+      <div class="state" id="ac-state"><span class="sdot"></span><span class="t">Loading…</span></div>
+      <form id="ac-form">
+        <label class="f">Radio
+          <select name="radio" id="radio"></select>
+          <span class="hint">One radio per station, as Flightradar24 expects. A second antenna in the same place adds little.</span></label>
+        <div class="row"><button type="submit">Use this radio</button><span class="msg" id="ac-msg"></span></div>
+      </form>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function ago(t) {
+  if (!t) return '';
+  const s = Math.max(0, (Date.now() - new Date(t)) / 1000);
+  if (s < 5) return 'just now';
+  if (s < 60) return Math.floor(s) + ' s ago';
+  if (s < 3600) return Math.floor(s / 60) + ' min ago';
+  return Math.floor(s / 3600) + ' h ago';
+}
+
+let S = null, filled = false, lastBytes = null, rate = 0;
+
+// How the Flightradar24 feed is doing: [dot, headline, more].
+function frState() {
+  const f = S.fr24, feed = f.feed, set = S.settings.fr24, br = S.bridge;
+  if (f.state === 'off') return set.key ? ['', 'Off', 'Nothing is sent to Flightradar24.'] : ['', 'Off', 'Add the station\'s sharing key below to send the aircraft.'];
+  if (f.state === 'backoff' || f.state === 'error') return ['bad', 'fr24feed stopped', `${f.error || 'It exited'}. It starts again shortly.`];
+  if (f.state === 'installing') return ['wait', 'Downloading fr24feed', 'From Flightradar24, the first time only.'];
+  if (f.state === 'starting' || !feed) return ['wait', 'Starting fr24feed', ''];
+  const rx = feed.receiver ? '' : `fr24feed gets no aircraft yet. ${br.error || 'Waiting for Aircraft.'}`;
+  if (feed.status === 'connected') return [rx ? 'wait' : 'ok', `Sending to Flightradar24${feed.alias ? ' as ' + feed.alias : ''}`, rx];
+  return ['wait', 'Not connected to Flightradar24', `${feed.status ? 'fr24feed says ' + feed.status + '. ' : ''}It keeps trying while the network is down. ${rx}`];
+}
+
+function renderFR() {
+  const [cls, t, x] = frState(), feed = S.fr24.feed;
+  $('fr-state').innerHTML = `<span class="sdot ${cls}"></span><span class="t">${esc(t)}</span>${x ? `<span class="x">${esc(x)}</span>` : ''}`;
+  $('fr-note').textContent = S.fr24.restarts ? `${S.fr24.restarts} restart${S.fr24.restarts === 1 ? '' : 's'}` : '';
+  $('fr-sum').hidden = !feed;
+  if (feed) {
+    const mlat = !S.settings.fr24.mlat ? 'off' : feed.mlat ? `${feed.mlat_seen} seen` : 'not yet';
+    $('fr-sum').innerHTML = [[feed.tracked, 'aircraft sent now'], [feed.messages.toLocaleString(), 'messages read'],
+      [mlat, 'multilateration'], [feed.mode || '', 'link']]
+      .map(([v, l]) => `<div><b>${esc(v === '' ? 'none' : v)}</b><span>${esc(l)}</span></div>`).join('');
+  }
+  const log = S.fr24.state !== 'off' && S.fr24.state !== 'running' ? (S.fr24.log || []).slice(-4).join('\n') : '';
+  $('fr-log').hidden = !log;
+  $('fr-log').textContent = log;
+  $('key-hint').textContent = S.settings.fr24.key ? `Saved as ${S.settings.fr24.key}. Leave it empty to keep it.` : 'The key Flightradar24 gave this station when it signed up.';
+}
+
+function renderAircraft() {
+  const br = S.bridge, ac = S.aircraft, radios = ac.radios || [], real = radios.filter(r => !r.simulated);
+  let st;
+  if (ac.error) st = ['bad', ac.error, 'Start the Aircraft tool to send its aircraft.'];
+  else if (br.radio) st = ['ok', `Forwarding ${br.radio}`, `${rate ? (rate / 1024).toFixed(1) + ' kB/s, ' : ''}last message ${ago(br.last_data) || 'not yet'}`];
+  else if (!real.length) st = ['', radios.length ? 'Only simulated radios' : 'No radio', radios.length
+    ? 'Aircraft decodes with simulated radios only, and their aircraft are never sent.' : 'Assign a radio with a 1090 MHz antenna to Aircraft.'];
+  else if (br.error) st = ['wait', 'Not forwarding', br.error];
+  else st = ['', 'Ready', S.fr24.state === 'off' ? 'Nothing asks for the aircraft while every tracker is off.' : 'Waiting for fr24feed to connect.'];
+  $('ac-state').innerHTML = `<span class="sdot ${st[0]}"></span><span class="t">${esc(st[1])}</span>${st[2] ? `<span class="x">${esc(st[2])}</span>` : ''}`;
+  $('ac-note').textContent = real.length ? `${real.length} real radio${real.length === 1 ? '' : 's'}` : '';
+  const sel = $('radio');
+  if (document.activeElement !== sel) {
+    const want = S.settings.radio;
+    const opts = [['', 'The first real radio decoding', false], ...radios.map(r => [r.name, `${r.name}${r.simulated ? ' (simulated, never sent)' : r.state !== 'decoding' ? ` (${r.state})` : ''}`, !!r.simulated])];
+    if (want && !radios.some(r => r.name === want)) opts.push([want, `${want} (not in Aircraft now)`, false]);
+    sel.innerHTML = opts.map(([v, l, off]) => `<option value="${esc(v)}"${off ? ' disabled' : ''}${v === want ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  }
+}
+
+function render() {
+  if (!filled && !document.activeElement?.closest?.('form')) {
+    const f = $('fr-form');
+    f.enabled.checked = S.settings.fr24.enabled;
+    f.mlat.checked = S.settings.fr24.mlat;
+    filled = true;
+  }
+  renderFR();
+  renderAircraft();
+  const feed = S.fr24.feed;
+  $('stat').innerHTML = feed?.status === 'connected' ? `Flightradar24 <b>${feed.tracked}</b> aircraft` : '';
+}
+
+async function load() {
+  try {
+    const r = await fetch('api/status', { cache: 'no-store' });
+    S = await r.json();
+    const b = S.bridge.bytes;
+    rate = lastBytes != null && b >= lastBytes ? (b - lastBytes) / 3 : 0;
+    lastBytes = b;
+    $('load-msg').hidden = true;
+    render();
+  } catch (e) {
+    $('load-msg').hidden = false;
+    $('load-msg').textContent = 'The connector does not answer. Is its service running?';
+  }
+}
+
+async function save(body, msg) {
+  msg.className = 'msg';
+  msg.textContent = 'Saving…';
+  const r = await fetch('api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { msg.className = 'msg bad'; msg.textContent = j.error || 'That did not work.'; return false; }
+  msg.textContent = 'Saved.';
+  setTimeout(() => { if (msg.textContent === 'Saved.') msg.textContent = ''; }, 3000);
+  load();
+  return true;
+}
+
+$('fr-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!S) return;
+  const f = e.target;
+  const ok = await save({ radio: S.settings.radio, fr24: { enabled: f.enabled.checked, key: f.key.value.trim(), mlat: f.mlat.checked } }, $('fr-msg'));
+  if (ok) f.key.value = '';
+});
+$('ac-form').addEventListener('submit', e => {
+  e.preventDefault();
+  if (!S) return;
+  // The key stays as stored: the masked one is never taken for a new key.
+  save({ radio: $('radio').value, fr24: { ...S.settings.fr24, key: '' } }, $('ac-msg'));
+});
+
+Diphy.view({ mount: $('view-mount') });
+load();
+setInterval(load, 3000);
+</script>
+</body>
+</html>

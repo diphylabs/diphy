@@ -14,12 +14,11 @@ Each part runs as its own container. Tools reach the radios over **SoapyRemote**
 | `exposure` | Exposure: the cellular field estimated from the Observatory's sweeps, against the EU, US and Chinese limits, with history and alerts (no radio of its own) | http://localhost:8080/tools/exposure/ |
 | `drones` | Drones: Bluetooth LE Remote ID received by `diphy-soapy ble` on the radios assigned to it, drones and pilots on a live map, flight history | http://localhost:8080/tools/drones/ |
 | `satellites` | Satellites: passes predicted and planned, recorded by `diphy-soapy satrec` on the radios assigned to it, decoded by SatDump, pictures and recordings kept | http://localhost:8080/tools/satellites/ |
-| `relay` | profile `relay` (Linux): the Relay. Radios, tools, alerts and what was heard, sent over Bluetooth LE to ESP32 displays that show it on the shack's Wi-Fi (no radio of its own) | http://localhost:8080/tools/relay/ |
 | `science` | Science: meteor echoes, the hydrogen line and carrier Doppler, measured by `diphy-soapy` on the radios assigned to it, kept over time | http://localhost:8080/tools/science/ |
 | `wildlife` | Wildlife: the pulses of animal radio tags found by `diphy-soapy pulses` on the radios assigned to it, Motus coded tags and collar beacons told apart, every detection kept | http://localhost:8080/tools/wildlife/ |
 | `receiver` | the Receiver: OpenWebRX+ (receiver, demodulators, decoders) run by the tool, behind its own page | http://localhost:8080/tools/receiver/ |
-| `flight-feeds` | the Flight trackers connector: Aircraft's messages sent to Flightradar24 with fr24feed, off until turned on in its page (no radio of its own) | http://localhost:8080/tools/flight-feeds/ |
-| `ship-feeds` | the Vessel trackers connector: Vessels' AIS sentences sent over UDP to MarineTraffic, VesselFinder and AISHub, each off until turned on in its page (no radio of its own) | http://localhost:8080/tools/ship-feeds/ |
+| `aircraft-feeds` | the Aircraft trackers connector: Aircraft's messages sent to Flightradar24 with fr24feed, off until turned on in its page (no radio of its own) | http://localhost:8080/tools/aircraft-feeds/ |
+| `vessel-feeds` | the Vessel trackers connector: Vessels' AIS sentences sent over UDP to MarineTraffic, VesselFinder and AISHub, each off until turned on in its page (no radio of its own) | http://localhost:8080/tools/vessel-feeds/ |
 | `assistant` | the Assistant connector: questions about the station answered from the Handbook and Labs' own pages, and commands such as `/listen 145.5`, with a language model's analysis when a model server such as Ollama is set up (no radio of its own) | http://localhost:8080/tools/assistant/ |
 | `db` | TimescaleDB (PostgreSQL 17), database `observatory`, volume `pgdata` | localhost:5432 |
 | `radios` | profile `radios` (Linux): SoapySDRServer with the USB radios, on the host network | :55132 |
@@ -39,8 +38,8 @@ cmd/science/            the Science service
 cmd/drones/             the Drones service
 cmd/satellites/         the Satellites service
 cmd/wildlife/           the Wildlife service
-cmd/flightfeeds/        the Flight trackers connector (the flight-feeds service)
-cmd/shipfeeds/          the Vessel trackers connector (the ship-feeds service)
+cmd/aircraftfeeds/        the Aircraft trackers connector (the aircraft-feeds service)
+cmd/vesselfeeds/          the Vessel trackers connector (the vessel-feeds service)
 cmd/assistant/          the Assistant connector (the assistant service)
 internal/core/          platform: config, db, models (devices, radio hosts), sdr runners, band plan, ident, iq,
                         broker (inventory, assignments, expiring leases), events, labs (API, discovery, proxy),
@@ -67,20 +66,15 @@ tools/wildlife/         Wildlife: decoder (runs diphy-soapy pulses), tags (burst
                         their rates), receivers (assigned radios), track (live picture, detections, scope, events), api
                         (live, scope, detections, CSV export, registry and its import), model (registry, transmitters,
                         detections, hits), web/
-tools/relay/            Relay: feed (what the displays are sent, read from Labs' API), link (the Bluetooth protocol: frames,
-                        signing, chunks; the manager that finds displays and keeps a session with each), api, model
-                        (links), web/
-tools/flightfeeds/      Flight trackers: bridge (Aircraft's Beast stream on 127.0.0.1:30005 for the feeders), fr24 (runs
+tools/aircraftfeeds/      Aircraft trackers: bridge (Aircraft's Beast stream on 127.0.0.1:30005 for the feeders), fr24 (runs
                         fr24feed, its configuration and status file), api, model (settings), web/
-tools/shipfeeds/        Vessel trackers: relay (Vessels' AIS sentences sent over UDP to each tracker that is on), api,
+tools/vesselfeeds/        Vessel trackers: relay (Vessels' AIS sentences sent over UDP to each tracker that is on), api,
                         model (settings), web/
 tools/assistant/        the Assistant: actions (instructions and commands such as /listen 145.5, turned into links by
                         rules), station (what Labs shows now, for questions about the station), llm (the model server's
                         client: its models, the chat stream), api (settings, chat, answers without a model, the prompt),
                         model (settings, missed questions), web/
 ui/ask.js               the C key's quick question on every page, and the Handbook search the Assistant uses
-firmware/relay/         the Relay's display: firmware for a Seeed XIAO ESP32 (PlatformIO; NimBLE, its page on the LAN, setup)
-firmware/btdongle/      a Bluetooth adapter for the Labs server from a Nordic nRF52840 Dongle (Zephyr hci_usb, built in Docker)
 tools/receiver/         Receiver: owrx (OpenWebRX+ settings, band presets, process), manager (assigned radios), api
                         (bridge to OpenWebRX+'s receiver WebSocket), web/
 radios/                 radio host: diphy-soapy helper (find, sweep, capture, settle, fm, hline, meteors, doppler, pulses, ble, satrec), SoapyRemote patch,

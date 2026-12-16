@@ -26,14 +26,14 @@ Aircraft, under `/tools/aircraft/`:
 | `GET /api/radios` | the radios assigned to Aircraft and their decoders (state, messages, command, errors, whether simulated) |
 | `GET /api/beast?radio=` | one radio's Mode S messages in the Beast binary format, as dump1090 sends them, until its decoder stops: the named radio, or the first real one decoding. 404 when none is, 409 for a simulated radio |
 
-Flight trackers, under `/tools/flight-feeds/`:
+Aircraft trackers, under `/tools/aircraft-feeds/`:
 
 | | |
 |---|---|
 | `GET /api/status` | the settings (the sharing key masked), Aircraft's radios, the Beast bridge (feeders connected, radio, bytes, why it is not forwarding) and fr24feed (state, last log lines, the feed: status, radar id, aircraft sent, messages, multilateration) |
 | `GET /api/settings`, `PUT /api/settings` | `{"radio", "fr24": {"enabled", "key", "mlat"}}`; an empty or masked key keeps the stored one |
 
-Vessel trackers, under `/tools/ship-feeds/`:
+Vessel trackers, under `/tools/vessel-feeds/`:
 
 | | |
 |---|---|

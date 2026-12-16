@@ -21,13 +21,13 @@ DEFAULT_LAT=52.3105 # the simulator's reference point when none is given
 DEFAULT_LON=4.7683
 
 # The tools the wizard can start. The ID is both the compose service and the
-# tool's ID in Labs. Flags: hackrf (an RTL-SDR does not reach 2.4 GHz), linux
-# (runs on Linux only), off (not ticked unless chosen).
-TOOL_IDS=(observatory aircraft vessels sensors receiver drones satellites science wildlife exposure flight-feeds ship-feeds assistant relay)
-TOOL_NAMES=(Observatory Aircraft Vessels Sensors Receiver Drones Satellites Science Wildlife Exposure "Flight trackers" "Vessel trackers" Assistant Relay)
-TOOL_NEEDS=("" "" "" "" "" aircraft "" "" "" observatory aircraft vessels "" "")
-TOOL_FLAGS=("" "" "" "" "" "hackrf off" "" off off off off off "" "linux off")
-TOOL_NOTES=("" "" "" "" "" "" "keeps up to 50 GB of pictures and recordings" "" "" "" "" "" "" "needs Bluetooth on this computer")
+# tool's ID in Labs. Flags: hackrf (an RTL-SDR does not reach 2.4 GHz), off (not
+# ticked unless chosen).
+TOOL_IDS=(observatory aircraft vessels sensors receiver drones satellites science wildlife exposure aircraft-feeds vessel-feeds assistant)
+TOOL_NAMES=(Observatory Aircraft Vessels Sensors Receiver Drones Satellites Science Wildlife Exposure "Aircraft trackers" "Vessel trackers" Assistant)
+TOOL_NEEDS=("" "" "" "" "" aircraft "" "" "" observatory aircraft vessels "")
+TOOL_FLAGS=("" "" "" "" "" "hackrf off" "" off off off off off "")
+TOOL_NOTES=("" "" "" "" "" "" "keeps up to 50 GB of pictures and recordings" "" "" "" "" "" "")
 
 usage() {
 	cat <<'EOF'
@@ -159,6 +159,10 @@ first_of() {
 has() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; } # has "a b c" b
 split_list() { printf '%s' "$1" | tr ',' '\n' | while IFS= read -r f || [ -n "$f" ]; do f=$(trim "$f"); [ -n "$f" ] && printf '%s\n' "$f"; done; }
 
+# tool_ids splits a list of tool IDs, giving the connectors' names before 0.3.0 their new ones
+# (flight-feeds, ship-feeds), so an older .env keeps its trackers on.
+tool_ids() { split_list "$1" | sed 's/^flight-feeds$/aircraft-feeds/; s/^ship-feeds$/vessel-feeds/'; }
+
 tool_index() {
 	local i
 	for i in "${!TOOL_IDS[@]}"; do
@@ -173,7 +177,6 @@ tool_flag() { local i; i=$(tool_index "$1") && has "${TOOL_FLAGS[$i]}" "$2"; }
 offered() {
 	local i
 	for i in "${!TOOL_IDS[@]}"; do
-		if has "${TOOL_FLAGS[$i]}" linux && [ "$MODE" != linux ]; then continue; fi
 		printf '%s ' "${TOOL_IDS[$i]}"
 	done
 }
@@ -687,9 +690,9 @@ pick_tools() {
 	local list id i n f mark note gb
 	list=$(offered)
 	if [ -n "$OPT_TOOLS" ]; then
-		CHOSEN=$(split_list "$OPT_TOOLS" | tr '\n' ' ')
+		CHOSEN=$(tool_ids "$OPT_TOOLS" | tr '\n' ' ')
 	elif [ -n "$(env_get DIPHY_TOOLS)" ]; then
-		CHOSEN=$(split_list "$(env_get DIPHY_TOOLS)" | tr '\n' ' ')
+		CHOSEN=$(tool_ids "$(env_get DIPHY_TOOLS)" | tr '\n' ' ')
 	else
 		CHOSEN=""
 		for id in $list; do
@@ -743,7 +746,7 @@ pick_tools() {
 }
 
 # get_images downloads or builds the database, Labs, the radios and the chosen tools.
-# Downloading, what CI does not publish is still built here: Relay.
+# Downloading, anything CI does not publish is still built here.
 get_images() {
 	[ -n "$NO_BUILD" ] && return
 	if [ "$IMAGES_FROM" = build ]; then

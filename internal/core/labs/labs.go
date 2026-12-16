@@ -45,8 +45,6 @@ type Tool struct {
 	Experimental bool `json:"experimental,omitempty"`
 	// Builtin tools are pages of Labs itself (served from the shell), so always available.
 	Builtin bool `json:"-"`
-	// LinuxOnly tools are installed only on a Linux station (the Relay needs its Bluetooth).
-	LinuxOnly bool `json:"-"`
 	// Radioless tools never use a radio (they read other tools' data): no radio status,
 	// so their card never asks for one.
 	Radioless bool `json:"radioless,omitempty"`
@@ -127,8 +125,8 @@ const (
 
 // Groups lists the launcher groups in order. System holds Labs itself (Logbook,
 // Watchlist, the radios); the home page shows it above the tools. Connectors link
-// the station to something outside it (the community networks, the
-// Relay's displays, messaging, the Assistant's model server) and use no radio; the
+// the station to something outside it (the community networks, messaging,
+// the Assistant's model server) and use no radio; the
 // home page shows them below the tools.
 var Groups = []string{"System", "Observe", "Decode", "Analyse", "Monitor", "Connectors"}
 
@@ -170,18 +168,15 @@ var Catalog = []Tool{
 		Uses: []string{"every tool"}},
 	{ID: "watch", Name: "Watchlist", Group: "System", Status: Offline, Path: "/watch/", Icon: "bell", Builtin: true, Radioless: true,
 		Summary: "Alerts when a watched signal appears, changes or goes quiet.", Uses: []string{"Logbook filters"}},
-	{ID: "flight-feeds", Name: "Flight trackers", Group: "Connectors", Status: Offline, Path: "/tools/flight-feeds/", Icon: "plane",
+	{ID: "aircraft-feeds", Name: "Aircraft trackers", Group: "Connectors", Status: Offline, Path: "/tools/aircraft-feeds/", Icon: "plane",
 		Summary: "Aircraft heard here sent to Flightradar24. FlightAware, ADSBexchange, OpenSky and airplanes.live come next.",
 		Uses:    []string{"Aircraft", "fr24feed"}, Radioless: true},
-	{ID: "ship-feeds", Name: "Vessel trackers", Group: "Connectors", Status: Offline, Path: "/tools/ship-feeds/", Icon: "ship",
-		Summary: "Ships heard here sent to MarineTraffic, VesselFinder and AISHub.",
+	{ID: "vessel-feeds", Name: "Vessel trackers", Group: "Connectors", Status: Offline, Path: "/tools/vessel-feeds/", Icon: "ship",
+		Summary: "Vessels heard here sent to MarineTraffic, VesselFinder and AISHub.",
 		Uses:    []string{"Vessels", "NMEA over UDP"}, Radioless: true},
 	{ID: "assistant", Name: "Assistant", Group: "Connectors", Status: Offline, Path: "/tools/assistant/", Icon: "chat",
 		Summary: "Ask how to use the station or what it is doing. It answers from the Handbook and Labs, and links the pages it used.",
 		Uses:    []string{"Handbook", "Logbook", "a model server"}, Radioless: true},
-	{ID: "relay", Name: "Relay", Group: "Connectors", Status: Offline, Path: "/tools/relay/", Icon: "display", Radioless: true, LinuxOnly: true,
-		Summary: "Status, activity and alerts sent over Bluetooth to displays in the shack, no network needed.",
-		Uses:    []string{"Bluetooth LE", "Seeed XIAO ESP32"}},
 	{ID: "ham-feeds", Name: "Amateur networks", Group: "Connectors", Status: Planned, Icon: "antenna",
 		Summary: "FT8 and other digital modes to PSKReporter, WSPR to WSPRnet, APRS to APRS-IS."},
 	{ID: "weather-feeds", Name: "Weather networks", Group: "Connectors", Status: Planned, Icon: "sensor",
@@ -217,9 +212,6 @@ type Server struct {
 	// Installed is the tools set up on this station (DIPHY_TOOLS, which setup.sh
 	// writes); the others are left out of the launcher. Nil: all of them.
 	Installed map[string]bool
-	// Mode is how the station runs (DIPHY_MODE: linux, macos or sim), which decides
-	// what setup.sh can install on it. Empty: not known.
-	Mode string
 
 	tries tries // wrong passwords, by address
 
@@ -398,7 +390,7 @@ func (s *Server) Installable() []Tool {
 		shown[t.ID] = true
 	}
 	for _, t := range Catalog {
-		if !shown[t.ID] && !(t.LinuxOnly && s.Mode != "" && s.Mode != "linux") {
+		if !shown[t.ID] {
 			out = append(out, t)
 		}
 	}

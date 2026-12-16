@@ -1,25 +1,24 @@
 # syntax=docker/dockerfile:1
 #
-# One Dockerfile, seventeen images (docker compose builds each by target):
-#   db           the database: PostgreSQL 17 with TimescaleDB, one release of it
-#   labs         Diphy Labs: shell, tool registry, radio hosts and assignments, events
-#   observatory  the Observatory tool: sweeps, detection, identification, its page
-#   aircraft     the Aircraft tool: dump1090-fa on its radios, live map, flight history
-#   vessels      the Vessels tool: AIS-catcher on its radios, live map, passage history
-#   sensors      the Sensors tool: rtl_433 on its radios, ISM devices and their readings
-#   exposure     the Exposure tool: cellular field estimate from the Observatory's sweeps, against the limits
-#   science      the Science tool: hydrogen line, meteor echoes and carrier Doppler, measured by diphy-soapy
-#   drones       the Drones tool: Bluetooth LE Remote ID received by diphy-soapy, drones and pilots on a map
-#   satellites   the Satellites tool: passes predicted, recorded by diphy-soapy, decoded by SatDump
-#   wildlife     the Wildlife tool: pulses of animal radio tags found by diphy-soapy, Motus tags and collars
-#   relay        the Relay: status, activity and alerts sent over Bluetooth LE to ESP32 displays (firmware/relay)
-#   flight-feeds the Flight trackers connector: Aircraft's messages forwarded to Flightradar24 with fr24feed,
-#                which the station downloads from Flightradar24 itself (its license allows no passing on)
-#   ship-feeds   the Vessel trackers connector: Vessels' AIS sentences sent to MarineTraffic, VesselFinder and AISHub
-#   assistant    the Assistant connector: answers from the Handbook and Labs, commands, a model server's analysis
-#   receiver     the Receiver: OpenWebRX+ as receiver and decoder engine, behind its own Labs page
-#   radios       a radio host: SoapySDRServer with RTL-SDR, HackRF and simulator modules
-#                (only this one touches USB; tools reach radios over SoapyRemote)
+# One Dockerfile, sixteen images (docker compose builds each by target):
+#   db             the database: PostgreSQL 17 with TimescaleDB, one release of it
+#   labs           Diphy Labs: shell, tool registry, radio hosts and assignments, events
+#   observatory    the Observatory tool: sweeps, detection, identification, its page
+#   aircraft       the Aircraft tool: dump1090-fa on its radios, live map, flight history
+#   vessels        the Vessels tool: AIS-catcher on its radios, live map, passage history
+#   sensors        the Sensors tool: rtl_433 on its radios, ISM devices and their readings
+#   exposure       the Exposure tool: cellular field estimate from the Observatory's sweeps, against the limits
+#   science        the Science tool: hydrogen line, meteor echoes and carrier Doppler, measured by diphy-soapy
+#   drones         the Drones tool: Bluetooth LE Remote ID received by diphy-soapy, drones and pilots on a map
+#   satellites     the Satellites tool: passes predicted, recorded by diphy-soapy, decoded by SatDump
+#   wildlife       the Wildlife tool: pulses of animal radio tags found by diphy-soapy, Motus tags and collars
+#   aircraft-feeds the Aircraft trackers connector: Aircraft's messages forwarded to Flightradar24 with fr24feed,
+#                  which the station downloads from Flightradar24 itself (its license allows no passing on)
+#   vessel-feeds   the Vessel trackers connector: Vessels' AIS sentences sent to MarineTraffic, VesselFinder and AISHub
+#   assistant      the Assistant connector: answers from the Handbook and Labs, commands, a model server's analysis
+#   receiver       the Receiver: OpenWebRX+ as receiver and decoder engine, behind its own Labs page
+#   radios         a radio host: SoapySDRServer with RTL-SDR, HackRF and simulator modules
+#                  (only this one touches USB; tools reach radios over SoapyRemote)
 #
 # Each image carries the license texts of what it holds under /usr/share/doc: Labs' own and
 # THIRD_PARTY_NOTICES.md in /usr/share/doc/diphy, with the licenses of the Go modules compiled into
@@ -183,7 +182,7 @@ COPY tools/ ./tools/
 RUN set -e; \
     known="diphy:diphy observatory:observatory aircraft:aircraft vessels:vessels sensors:sensors \
            receiver:receiver exposure:exposure science:science drones:drones satellites:satellites \
-           wildlife:wildlife relay:relay flight-feeds:flightfeeds ship-feeds:shipfeeds assistant:assistant"; \
+           wildlife:wildlife aircraft-feeds:aircraftfeeds vessel-feeds:vesselfeeds assistant:assistant"; \
     built=0; \
     for entry in $known; do \
         name=${entry%%:*} dir=${entry#*:}; \
@@ -376,74 +375,40 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=30s \
     CMD wget -qO- --header="Authorization: Bearer $LABS_TOKEN" http://127.0.0.1:8080/api/settings >/dev/null || exit 1
 ENTRYPOINT ["/usr/local/bin/exposure"]
 
-# ---- the displays' firmware (firmware/relay), for the three Seeed XIAO ESP32 boards, built on the
-#      build machine's own architecture (the images are the same either way); parts.py collects each
-#      board's parts and where they go, for the Relay's page to write them over USB
-FROM --platform=$BUILDPLATFORM python:3.15-slim AS relay-firmware
-RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir platformio==6.2.0
-COPY firmware/relay/ /fw/
-RUN cd /fw && RELAY_DIST=/out pio run -e xiao_esp32s3 -e xiao_esp32c3 -e xiao_esp32c6
-
-# ---- esptool-js (Apache-2.0), which writes the firmware from the browser: its one-file bundle
-FROM --platform=$BUILDPLATFORM debian:trixie-slim AS esptool-js
-ADD --checksum=sha256:55f8ba42667bcf913d5f58a62cb0b19dda498e7a8bc280878f9e9aa39f08fae4 \
-    https://registry.npmjs.org/esptool-js/-/esptool-js-0.6.1.tgz /tmp/esptool-js.tgz
-RUN mkdir -p /out && tar xzf /tmp/esptool-js.tgz -C /tmp \
-    && cp /tmp/package/bundle.js /out/esptool.js && cp /tmp/package/LICENSE /out/esptool-LICENSE
-
-# ---- the Relay: reads Labs, writes to its displays over Bluetooth LE through the host's BlueZ
-#      (the container gets the host's D-Bus system socket; see docker-compose.yml). No radio.
-FROM runtime AS relay
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata wget \
-    && rm -rf /var/lib/apt/lists/*
-COPY --from=build /out/relay /usr/local/bin/relay
-COPY --from=licenses /licenses/ /usr/share/doc/diphy/
-COPY tools/relay/web/ /app/web/
-COPY ui/ /app/web/ui/
-COPY --from=esptool-js /out/ /app/web/vendor/
-COPY --from=relay-firmware /out/ /app/firmware/
-WORKDIR /app
-ENV HTTP_ADDR=:8080 WEB_DIR=/app/web FIRMWARE_DIR=/app/firmware
-EXPOSE 8080
-HEALTHCHECK --interval=15s --timeout=5s --start-period=30s \
-    CMD wget -qO- --header="Authorization: Bearer $LABS_TOKEN" http://127.0.0.1:8080/api/state >/dev/null || exit 1
-ENTRYPOINT ["/usr/local/bin/relay"]
-
-# ---- the Flight trackers connector: no radio. It reads Aircraft's Beast stream and runs fr24feed
+# ---- the Aircraft trackers connector: no radio. It reads Aircraft's Beast stream and runs fr24feed
 #      on it, once the operator turns Flightradar24 on in its page with the station's sharing key.
 #      fr24feed (closed source, amd64 and arm64) is not in the image: its license lets a station use
 #      it, not anyone pass it on. The connector downloads it from Flightradar24 into FR24_DIR then
-#      (tools/flightfeeds/fr24/install.go), checked against the SHA-256 Flightradar24's index gives.
-FROM runtime AS flight-feeds
+#      (tools/aircraftfeeds/fr24/install.go), checked against the SHA-256 Flightradar24's index gives.
+FROM runtime AS aircraft-feeds
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata wget \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=build /out/flight-feeds /usr/local/bin/flight-feeds
+COPY --from=build /out/aircraft-feeds /usr/local/bin/aircraft-feeds
 COPY --from=licenses /licenses/ /usr/share/doc/diphy/
-COPY tools/flightfeeds/web/ /app/web/
+COPY tools/aircraftfeeds/web/ /app/web/
 COPY ui/ /app/web/ui/
 WORKDIR /app
 ENV HTTP_ADDR=:8080 WEB_DIR=/app/web FR24_DIR=/var/lib/fr24feed
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s \
     CMD wget -qO- --header="Authorization: Bearer $LABS_TOKEN" http://127.0.0.1:8080/api/settings >/dev/null || exit 1
-ENTRYPOINT ["/usr/local/bin/flight-feeds"]
+ENTRYPOINT ["/usr/local/bin/aircraft-feeds"]
 
 # ---- the Vessel trackers connector: no radio. It reads Vessels' AIS sentences and sends them over UDP
 #      to the vessel trackers the operator turns on in its page. No program of the trackers is needed.
-FROM runtime AS ship-feeds
+FROM runtime AS vessel-feeds
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata wget \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=build /out/ship-feeds /usr/local/bin/ship-feeds
+COPY --from=build /out/vessel-feeds /usr/local/bin/vessel-feeds
 COPY --from=licenses /licenses/ /usr/share/doc/diphy/
-COPY tools/shipfeeds/web/ /app/web/
+COPY tools/vesselfeeds/web/ /app/web/
 COPY ui/ /app/web/ui/
 WORKDIR /app
 ENV HTTP_ADDR=:8080 WEB_DIR=/app/web
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s \
     CMD wget -qO- --header="Authorization: Bearer $LABS_TOKEN" http://127.0.0.1:8080/api/settings >/dev/null || exit 1
-ENTRYPOINT ["/usr/local/bin/ship-feeds"]
+ENTRYPOINT ["/usr/local/bin/vessel-feeds"]
 
 # ---- the Assistant connector: no radio. It answers from the Handbook and Labs with no language model; a model
 #      server the station reaches (Ollama, LM Studio, llama.cpp, vLLM) can add its analysis. Nothing runs a model here.

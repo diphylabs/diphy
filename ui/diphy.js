@@ -210,7 +210,7 @@
   // enough, its radios must work too. radios: Labs' radio list (/api/labs/devices), which tells
   // an assigned radio that is offline from no radio at all.
   // A connector's service running is not enough either: what it links to must be set up and work
-  // (t.links: the networks it feeds, the displays, the model server).
+  // (t.links: the networks it feeds, the model server).
   // → [badge class: on | warn | idle | off | '', badge text, what is wrong ('' when all is well)]
   function toolState(t, radios = []) {
     if (t.status === 'planned') return ['', 'planned', ''];
@@ -247,7 +247,6 @@
     pulse: '<path d="M2 12h4l2-6 4 12 3-9 2 3h5"/>',
     gauge: '<path d="M3.5 17a8.5 8.5 0 1 1 17 0M12 17l4.5-5.5M3.5 17h17"/>',
     bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
-    display: '<rect x="2" y="9" width="13" height="10" rx="2"/><path d="M6 22h5M17.5 9.5a3 3 0 0 1 0 4M20 7a6.5 6.5 0 0 1 0 9"/>',
     chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>',
     book: '<path d="M4 4h7a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-5a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h5z"/>',
     map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>',

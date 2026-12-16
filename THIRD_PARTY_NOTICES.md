@@ -39,7 +39,6 @@ In every image this file and Labs' license are in `/usr/share/doc/diphy/`. Image
 | Protomaps basemaps (the map's style) | 5.7.2 | BSD-3-Clause | labs, `/usr/share/doc/protomaps-basemaps/` |
 | Noto Sans (the map's labels, from protomaps/basemaps-assets) | | OFL-1.1 | labs, `/app/map/fonts/OFL.txt` |
 | Red Hat Display and Red Hat Text | | OFL-1.1 | every page, `ui/fonts/OFL.txt` |
-| esptool-js | 0.6.1 | Apache-2.0 | relay |
 
 The license text of each sits next to it, as listed.
 
@@ -49,14 +48,12 @@ Go's standard library (BSD-3-Clause) and:
 
 | Module | License |
 |---|---|
-| github.com/godbus/dbus/v5 | BSD-2-Clause |
 | github.com/gorilla/websocket | BSD-2-Clause |
 | github.com/jackc/pgpassfile, pgservicefile, pgx/v5, puddle/v2 | MIT |
 | github.com/jinzhu/inflection, now | MIT |
 | golang.org/x/sync, golang.org/x/text | BSD-3-Clause |
 | gopkg.in/yaml.v3 | MIT and Apache-2.0 |
 | gorm.io/gorm, gorm.io/driver/postgres | MIT |
-| tinygo.org/x/bluetooth | BSD-3-Clause |
 
 The images build this list from go.mod and fail on a module without a license file, so their `go-modules/` directory is always complete. This table is a summary of it.
 
@@ -72,9 +69,5 @@ The images build this list from go.mod and fail on a module without a license fi
 
 These are downloaded by the station itself, from their publisher, for its own use. Diphy does not pass them on.
 
-- **fr24feed**, Flightradar24's feeder (closed source). The Flight trackers connector downloads it from Flightradar24 when the operator turns Flightradar24 on, and keeps its license texts next to it (`/var/lib/fr24feed/fr24feed-<version>/licences/`).
+- **fr24feed**, Flightradar24's feeder (closed source). The Aircraft trackers connector downloads it from Flightradar24 when the operator turns Flightradar24 on, and keeps its license texts next to it (`/var/lib/fr24feed/fr24feed-<version>/licences/`).
 - **ICAO's aircraft type designators** (Doc 8643). Aircraft fetches them from ICAO for full type names (`AIRCRAFT_TYPES`).
-
-## Relay firmware (not published)
-
-The Relay image (a trial, not published) also holds firmware for its displays (`firmware/relay`), built with the Arduino core for the ESP32 (LGPL-2.1-or-later), ESP-IDF (Apache-2.0), NimBLE-Arduino 2.5.1 (Apache-2.0) and ArduinoJson 7.3.2 (MIT). Their license texts are not yet copied into that image; that is needed before it is published.

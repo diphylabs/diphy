@@ -1,8 +1,0 @@
-# Kept for stations set up before v0.2.0, whose .env still names this file in COMPOSE_FILE:
-# it runs their Receiver natively on Apple Silicon, as before. setup.sh no longer uses it: it
-# sets DIPHY_PLATFORM=linux/arm64 in .env instead, which runs every service natively (see
-# docker-compose.yml). Running ./setup.sh again moves a station over.
-
-services:
-  receiver:
-    platform: linux/arm64

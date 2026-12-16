@@ -56,7 +56,7 @@ func TestToolsLeavesOutWhatIsNotInstalled(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", id, shown[id], want)
 		}
 	}
-	for _, id := range []string{"observatory", "drones", "science", "relay"} {
+	for _, id := range []string{"observatory", "drones", "science"} {
 		if _, ok := shown[id]; ok {
 			t.Errorf("%s is shown, but it is not installed", id)
 		}
@@ -65,7 +65,7 @@ func TestToolsLeavesOutWhatIsNotInstalled(t *testing.T) {
 	for _, tl := range s.Installable() {
 		offer[tl.ID] = true
 	}
-	for _, id := range []string{"observatory", "drones", "science", "relay"} {
+	for _, id := range []string{"observatory", "drones", "science"} {
 		if !offer[id] {
 			t.Errorf("%s is not offered to install", id)
 		}
@@ -73,12 +73,6 @@ func TestToolsLeavesOutWhatIsNotInstalled(t *testing.T) {
 	for _, id := range []string{"aircraft", "wildlife", "logbook", "future"} {
 		if offer[id] {
 			t.Errorf("%s is offered to install, but it is installed, running, built in or planned", id)
-		}
-	}
-	s.Mode = "macos"
-	for _, tl := range s.Installable() {
-		if tl.ID == "relay" {
-			t.Error("the Relay is offered on a Mac, where it does not install")
 		}
 	}
 	if n := len((&Server{}).Installable()); n != 0 {

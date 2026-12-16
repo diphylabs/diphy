@@ -48,10 +48,6 @@ go.work.sum
 .DS_Store
 __pycache__/
 
-# Firmware build output: the image builds the relay firmware itself
-/firmware/relay/dist/
-/firmware/btdongle/out/
-/firmware/relay/.pio/
 
 # Planning notes, kept local
 /TODO.md

@@ -4,10 +4,12 @@ package main
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"diphy/internal/core/labs"
+	"diphy/tools/observatory/detect"
 	"diphy/tools/observatory/model"
 )
 
@@ -24,7 +26,7 @@ func TestWatchRecorder(t *testing.T) {
 		}
 		calls = append(calls, call{id, band})
 		return nil
-	})
+	}, nil)
 	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
 	w.now = func() time.Time { return now }
 	w.set([]labs.RecordRule{
@@ -59,5 +61,45 @@ func TestWatchRecorder(t *testing.T) {
 	w.signal("signal.new", sig, now)
 	if len(calls) != 5 || calls[3].band != nil || calls[4].band != nil {
 		t.Fatalf("an hour later: %+v", calls)
+	}
+}
+
+// A broadcast band never goes quiet: a watch starting to record it takes what is on
+// the air then, the strongest first, within its hour, and only once.
+func TestWatchRecorderOnAirNow(t *testing.T) {
+	var calls []uint
+	live := []detect.LiveSignal{
+		{ID: 1, Fc: 90.4e6, SNR: 20, Active: true},
+		{ID: 2, Fc: 94.2e6, SNR: 35, Active: true},
+		{ID: 3, Fc: 96.1e6, SNR: 10, Active: false}, // tracked, but not on the air
+		{ID: 4, Fc: 101.0e6, SNR: 40, Active: true}, // outside the band
+		{ID: 5, Fc: 92.0e6, SNR: 5, Active: true},
+	}
+	w := newWatchRecorder(nil, func(id uint, band *[2]float64) error {
+		if band == nil || band[0] != 87.6e6 {
+			t.Errorf("signal %d recorded for band %v", id, band)
+		}
+		calls = append(calls, id)
+		return nil
+	}, func() []detect.LiveSignal { return slices.Clone(live) })
+	now := time.Date(2026, 12, 16, 19, 0, 0, 0, time.UTC)
+	w.now = func() time.Time { return now }
+	rule := labs.RecordRule{Watch: 1, Name: "FM", PerHour: 2, Bands: [][2]float64{{87.6e6, 97.4e6}}}
+
+	w.set([]labs.RecordRule{rule})
+	if !slices.Equal(calls, []uint{2, 1}) {
+		t.Fatalf("on the air when the watch started: %v, want the two strongest in the band", calls)
+	}
+	// Read again with the same rules: nothing new is covered, nothing is recorded.
+	now = now.Add(2 * time.Hour)
+	w.set([]labs.RecordRule{rule})
+	if len(calls) != 2 {
+		t.Fatalf("recorded again on a reread: %v", calls)
+	}
+	// The watch stops recording and starts again: it covers the band anew.
+	w.set(nil)
+	w.set([]labs.RecordRule{rule})
+	if !slices.Equal(calls, []uint{2, 1, 2, 1}) {
+		t.Fatalf("started again: %v", calls)
 	}
 }

@@ -545,7 +545,7 @@ function openForm(w, preset = {}) {
         minutes unheard.</span></div>
       <p class="hint" style="margin-top:-4px">Make it a little longer than the gap between its transmissions, or a beacon will keep coming and going.</p>
       <div class="when" id="rec-row"><label><input type="checkbox" id="f-record" ${chk(v('record', false))} /><span><span class="lb">Also record its IQ</span>
-        <small>The Observatory records a few seconds of each of its signals the moment it comes on the air. The recordings go on the entries, as SigMF.</small></span></label>
+        <small>The Observatory records a few seconds of each of its signals the moment it comes on the air, and of those already on the air when you tick this. The recordings go on the entries, as SigMF.</small></span></label>
         <div class="more" data-for="f-record">At most
           <input class="num" id="f-per" type="number" min="1" max="60" step="1" value="${w ? w.record_per_hour || 6 : 6}" inputmode="numeric" aria-label="Recordings an hour at most" />
           recordings an hour</div></div>

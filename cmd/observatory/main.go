@@ -107,7 +107,7 @@ func runServer(ctx context.Context) error {
 		}
 		var rec *watchRecorder
 		if identifier.Recordings.Enabled() {
-			rec = newWatchRecorder(lc.RecordRules, identifier.Record)
+			rec = newWatchRecorder(lc.RecordRules, identifier.Record, func() []detect.LiveSignal { l, _ := tracker.Live(); return l })
 			go rec.run(trackCtx)
 		}
 		tracker.Emit = func(kind string, s model.Signal, at time.Time) {

@@ -20,7 +20,7 @@
 
 <h3 align="center">A place where the radios are shared, and the waves that pass are not forgotten.</h3>
 
-<p align="center"><img src="docs/images/home.png" width="100%" alt="The Diphy Labs home page with three radios connected. System cards for the Logbook (1,349 things on record), the Watchlist and the Radios; tool cards for the Observatory (24 MHz to 2 GHz swept), Aircraft (34 aircraft, nearest 23 km) and Vessels (2 ships, nearest 8 km); and connectors sending to flight and vessel trackers, beside the Assistant"></p>
+<p align="center"><img src="docs/images/home.png" width="100%" alt="The Diphy Labs home page with three radios connected. System cards for the Logbook (2,210 things on record), the Watchlist and the Radios; tool cards for the Observatory (24 MHz to 2 GHz swept), Aircraft (78 aircraft, nearest 19 km), Vessels (10 ships, nearest 3 km) and Exposure (3.2 mV/m), with the Receiver and Satellites waiting for a radio; and connectors sending to aircraft and vessel trackers, beside the Assistant"></p>
 
 <p align="center"><em>The home page: every radio, tool and connector at a glance.</em></p>
 

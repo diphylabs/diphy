@@ -1258,13 +1258,13 @@ function row(e) {
   return `<tr data-id="${id}" aria-selected="false" class="${SEL.has(id) ? 'picked' : ''}">
     <td class="c hide-s"><input type="checkbox" data-sel="${id}" aria-label="Select ${esc(name)}"${SEL.has(id) ? ' checked' : ''} /></td>
     <td class="c"><button type="button" class="fav" data-fav="${id}" aria-pressed="${fav}" aria-label="Favorite: ${esc(name)}" title="${fav ? 'A favorite: click to unmark' : 'Mark as a favorite'}">${star(fav)}</button></td>
-    <td><div class="who">${icon(e.kind)}<span><button type="button" data-open="${id}" title="${esc(kindOf(e.kind)[3])}">${esc(name)}</button><small><span class="show-s">${esc(ago(e.last_seen))} · </span>${noteH}${chipsH}${esc(sub)}</small></span></div></td>
+    <td><div class="who">${icon(e.kind)}<span><button type="button" data-open="${id}" title="${esc(kindOf(e.kind)[3])}">${esc(name)}</button><small><span class="show-s"><span data-ago="${id}">${esc(ago(e.last_seen))}</span> · </span>${noteH}${chipsH}${esc(sub)}</small></span></div></td>
     <td class="r f">${e.freq_hz ? `${esc(num)} <span class="muted">${esc(unit)}</span>` : '–'}</td>
     <td class="r t hide-s">${bn ? `${esc(bn)} <span class="muted">${esc(bu)}</span>` : '<span class="muted">–</span>'}</td>
     <td class="a hide-s hide-e hide-l">${esc(APP[appOf(e, a)] || appOf(e, a) || '–')}</td>
     <td class="r hide-s">${e.heard.toLocaleString()}</td>
     <td class="t hide-m hide-l hide-e" title="${esc(fullTime(e.first_seen))}">${esc(when(e.first_seen))}</td>
-    <td class="t hide-s" title="${esc(fullTime(e.last_seen))}">${esc(ago(e.last_seen))}</td>
+    <td class="t hide-s" data-ago="${id}" title="${esc(fullTime(e.last_seen))}">${esc(ago(e.last_seen))}</td>
     <td class="hide-s hide-e muted">${esc(TOOL_NAME[e.source] || e.source)}</td>
     <td class="acts">${actButton(act, name)}${watchLink(e, name)}</td></tr>`;
 }
@@ -1486,7 +1486,7 @@ async function openEntry(id, { keepFocus = false } = {}) {
     ['Application', APP[appOf(e, a)] || appOf(e, a)],
     ['Band', a.band],
     ['First heard', fullTime(e.first_seen)],
-    ['Last heard', `${fullTime(e.last_seen)} (${ago(e.last_seen)})`],
+    ['Last heard', { html: `<span id="e-last">${esc(fullTime(e.last_seen))} (${esc(ago(e.last_seen))})</span>` }],
     ['In the record', `${d.heard.toLocaleString()} ${d.heard === 1 ? 'time' : 'times'}`],
     ['Recorded by', TOOL_NAME[e.source] || e.source],
     ['Callsign', e.kind === 'aircraft' || e.kind === 'vessel' ? a.callsign : ''],
@@ -2138,7 +2138,7 @@ function renderHistory() {
   const rows = [];
   for (const it of items.filter(x => TL_FILTER === 'all' || x.cat === TL_FILTER)) {
     const last = rows[rows.length - 1];
-    if (it.v && /\.active$/.test(it.v.kind) && last?.v && last.v.kind === it.v.kind) { last.n++; last.from = it.t; continue; }
+    if (it.v && /\.(active|heard)$/.test(it.v.kind) && last?.v && last.v.kind === it.v.kind) { last.n++; last.from = it.t; continue; }
     rows.push({ ...it, n: 1, from: it.t });
   }
   // The latest few, and the rest on asking.
@@ -2251,6 +2251,33 @@ async function checkFresh() {
 }
 $('fresh').onclick = () => load();
 
+// What is on the air stays heard: every half minute the list's entries are read again for when
+// they were last heard, and the times shown follow, in place (the rows keep their order, what
+// is picked and focused stays). "… ago" moves on with the clock between.
+function showHeard() {
+  const byId = new Map(ROWS.map(e => [String(e.id), e]));
+  for (const el of document.querySelectorAll('#rows [data-ago]')) {
+    const e = byId.get(el.dataset.ago); if (!e) continue;
+    el.textContent = ago(e.last_seen);
+    if (el.title) el.title = fullTime(e.last_seen);
+  }
+  if (OPEN && $('e-last')) $('e-last').textContent = `${fullTime(OPEN.last_seen)} (${ago(OPEN.last_seen)})`;
+}
+async function refreshHeard() {
+  if (document.hidden || !ROWS.length) { showHeard(); return; }
+  const p = apiParams(), mine = loading;
+  p.set('limit', Math.min(ROWS.length, 1000)); p.set('offset', 0); p.set('sort', SORT.sort);
+  if (SORT.dir) p.set('dir', SORT.dir);
+  try {
+    const j = await getJSON('/api/labs/entities?' + p);
+    if (mine !== loading) return; // a new search meanwhile: it has its own times
+    const seen = new Map((j.entities || []).map(e => [e.id, e.last_seen]));
+    for (const e of ROWS) if (seen.has(e.id)) e.last_seen = seen.get(e.id);
+    if (OPEN && seen.has(OPEN.id)) OPEN.last_seen = seen.get(OPEN.id);
+  } catch { /* the times stay; next time */ }
+  showHeard();
+}
+
 // ---------------------------------------------------------------- start
 async function loadStat() {
   try {
@@ -2269,6 +2296,7 @@ getJSON('/api/labs/tools').then(j => { TOOLS = j.tools; }).catch(() => {}).final
 loadSaved(); loadStat();
 setInterval(loadStat, 30000);
 setInterval(checkFresh, 30000);
+setInterval(refreshHeard, 30000);
 setInterval(countViews, 30000);
 </script>
 </body>

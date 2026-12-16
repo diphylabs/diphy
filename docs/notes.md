@@ -15,12 +15,8 @@
   - envelope kurtosis and duty;
   - FM-discriminator FSK levels and shift;
   - symbol rate (cyclostationary lines);
-  - PSK order (power-law lines), and QAM against QPSK from the spread of the symbol amplitudes (matched filter, noise taken out);
-  - OFDM useful-symbol length (cyclic-prefix correlation);
-  - chirps (one steady frequency sweep rate, as LoRa sends), with the spreading factor when the sweep fits LoRa's;
-  - single sideband (speech leans towards its suppressed carrier: USB or LSB).
-
-  Each result carries a confidence from how clearly its deciding test passed and how strong the signal is. Below 40 % the capture is called *Unknown*, with the class it would have been as a guess: unknown rather than wrong.
+  - PSK order (power-law lines);
+  - OFDM useful-symbol length (cyclic-prefix correlation).
 
   With agents, the capture and analysis run on the agent machine. This is a clean implementation from the public standards.
 - **IQ recordings.** When a capture is of a signal in the Logbook, the Observatory keeps its samples as SigMF (`RECORDINGS_DIR`, the `iq` Docker volume; the oldest go first beyond `IQ_RECORDINGS_MAX_MB`): 8 bit IQ as the radio gave it (`cu8` from an RTL-SDR, `ci8` from a HackRF or SoapySDR), with metadata on the radio, the tuning and the signal (its label and who gave it, service, modulation, SNR and the IQ fingerprint). The entry shows each one under *What happened* with a SigMF download, and **Record IQ** on the entry records it again while it is on the air. **Export IQ** in the Logbook downloads the recordings of the signals shown as one SigMF archive, with what the Logbook says of each: its *Identified as* label (which becomes `core:label`), the note and the tags. A watch with **Record its IQ** ticked records automatically: Labs tells the Observatory which signals and bands the watch covers (`/api/labs/recording-rules`, read every 15 s), and the Observatory queues a capture, ahead of its automatic ones, the moment one of those signals comes on the air, new or back after going quiet. A band the watch names brings every signal that comes on the air in it, logged or not; those recordings go on the band's entry, and Export IQ on a band brings them. Each watch records at most its number an hour (6 unless set, up to 60). With agents, the samples come back from the agent machine, only for signals in the Logbook.

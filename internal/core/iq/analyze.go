@@ -14,34 +14,22 @@ func sortFloats(v []float64) { sort.Float64s(v) }
 
 // Features is the measured fingerprint of one capture.
 type Features struct {
-	Mod           string     `json:"mod"` // Noise, Carrier, CW, AM, FM, GMSK, 2FSK, 4FSK, BPSK, QPSK, 8PSK, QAM, OFDM, Chirp, SSB, Voice, Unknown
-	SNRDb         float64    `json:"snr_db"`
-	ObwHz         float64    `json:"obw_hz"` // 99 % occupied bandwidth
-	Bw3Hz         float64    `json:"bw3_hz"`
-	CarrierDb     float64    `json:"carrier_db"` // centre line over the in-band median
-	EnvKurt       float64    `json:"env_kurt"`   // E|x|^4 / (E|x|^2)^2 while on: 1 constant envelope, ~2 Gaussian (OFDM)
-	Duty          float64    `json:"duty"`
-	SymRate       float64    `json:"sym_rate,omitempty"`
-	SymLineDb     float64    `json:"sym_line_db,omitempty"`
-	FSKLevels     int        `json:"fsk_levels,omitempty"`
-	FSKShiftHz    float64    `json:"fsk_shift_hz,omitempty"` // 2FSK: mark-space; 4FSK: outer to outer
-	DevHz         []float64  `json:"dev_hz,omitempty"`
-	PSKLineDb     [4]float64 `json:"psk_line_db"` // strongest line of (x/|x|)^1, ^2, ^4, ^8 over its neighbourhood
-	OFDMTuSec     float64    `json:"ofdm_tu_sec,omitempty"`
-	OFDMCorr      float64    `json:"ofdm_corr,omitempty"`
-	AmpKurt       float64    `json:"amp_kurt,omitempty"`       // E|s|^4/(E|s|^2)^2 at the symbol instants, noise removed: 1 PSK, 1.32 16-QAM
-	SpecAsym      float64    `json:"spec_asym,omitempty"`      // power centroid off the middle of the occupied band, in half-widths: SSB leans to its carrier
-	Sideband      string     `json:"sideband,omitempty"`       // SSB: USB or LSB
-	ChirpHzPerSec float64    `json:"chirp_hz_per_s,omitempty"` // the steady sweep rate of a chirp
-	ChirpFrac     float64    `json:"chirp_frac,omitempty"`     // share of the time on that rate
-	LoRaSF        int        `json:"lora_sf,omitempty"`        // spreading factor, when the sweep fits LoRa's
-	// Confidence in Mod, 0 to 1. Below minConfidence Mod is Unknown and Guess holds what it would have been.
-	Confidence float64 `json:"confidence"`
-	Guess      string  `json:"guess,omitempty"`
-	Summary    string  `json:"summary"`
-
-	noiseVar float64 // per-sample variance of the noise in the analysed (downconverted) signal
-	fskSep   float64 // FSK: gap between levels over their spread
+	Mod        string     `json:"mod"` // Noise, Carrier, CW, AM, FM, GMSK, 2FSK, 4FSK, BPSK, QPSK, 8PSK, OFDM, Voice, Unknown
+	SNRDb      float64    `json:"snr_db"`
+	ObwHz      float64    `json:"obw_hz"` // 99 % occupied bandwidth
+	Bw3Hz      float64    `json:"bw3_hz"`
+	CarrierDb  float64    `json:"carrier_db"` // centre line over the in-band median
+	EnvKurt    float64    `json:"env_kurt"`   // E|x|^4 / (E|x|^2)^2 while on: 1 constant envelope, ~2 Gaussian (OFDM)
+	Duty       float64    `json:"duty"`
+	SymRate    float64    `json:"sym_rate,omitempty"`
+	SymLineDb  float64    `json:"sym_line_db,omitempty"`
+	FSKLevels  int        `json:"fsk_levels,omitempty"`
+	FSKShiftHz float64    `json:"fsk_shift_hz,omitempty"` // 2FSK: mark-space; 4FSK: outer to outer
+	DevHz      []float64  `json:"dev_hz,omitempty"`
+	PSKLineDb  [4]float64 `json:"psk_line_db"` // strongest line of (x/|x|)^1, ^2, ^4, ^8 over its neighbourhood
+	OFDMTuSec  float64    `json:"ofdm_tu_sec,omitempty"`
+	OFDMCorr   float64    `json:"ofdm_corr,omitempty"`
+	Summary    string     `json:"summary"`
 }
 
 // OFDM useful-symbol lengths worth testing (seconds): DRM A-D, DRM+, DAB I-IV,
@@ -88,8 +76,6 @@ func Analyze(x []complex64, fs, offsetHz, bwHint float64) (f Features) {
 		return f
 	}
 
-	f.noiseVar = noiseNear(x, fs, offsetHz, f.ObwHz) * fs2 / fs
-
 	// 3. Envelope: duty cycle and kurtosis while on.
 	on := envelope(y, fs2, &f)
 
@@ -100,25 +86,9 @@ func Analyze(x []complex64, fs, offsetHz, bwHint float64) (f Features) {
 	// 5. Symbol rate: clock line of the discriminator's transitions or of |x|^2.
 	symbolRate(y, on, disc, fs2, &f)
 
-	// 6. PSK order and OFDM; QAM against PSK from the symbols' amplitudes.
+	// 6. PSK order and OFDM.
 	pskLines(y, on, fs2, &f)
 	ofdm(y, on, fs2, &f)
-	if f.SymRate > 0 && f.PSKLineDb[2] >= linePresent {
-		// The clock line sometimes shows at twice the symbol rate; sampling that fast
-		// lands between symbols too and spreads the amplitudes like QAM. At half the
-		// rate a true rate still samples symbols only, so the lower spread is right.
-		k1 := ampKurt(y, on, fs2, f.SymRate, f.noiseVar)
-		k2 := ampKurt(y, on, fs2, f.SymRate/2, f.noiseVar)
-		f.AmpKurt = k1
-		if k2 > 0 && (k1 == 0 || k2 < k1-0.05) {
-			f.AmpKurt, f.SymRate = k2, f.SymRate/2
-		}
-	}
-
-	// 7. Chirps: a constant envelope whose frequency sweeps at one rate.
-	if f.EnvKurt < 1.3 {
-		chirp(disc, fs2, &f)
-	}
 
 	classify(&f)
 	return f
@@ -162,57 +132,6 @@ func downconvert(x []complex64, fs, offset float64, D int, cutoff float64) ([]co
 		out = append(out, acc)
 	}
 	return out, fs / float64(D)
-}
-
-// noiseNear returns the per-sample variance of white noise at the level found
-// just beside the signal (centred offsetHz, obw wide) in the raw capture x. The
-// raw capture is used because the downconverted one has been shaped by its
-// filter, whose roll-off would read as a lower floor. 0 when there is too little
-// room beside the signal.
-func noiseNear(x []complex64, fs, offsetHz, obw float64) float64 {
-	if obw <= 0 {
-		return 0
-	}
-	nfft := min(65536, max(256, nextPow2(int(16*fs/obw))), nextPow2(len(x)/8))
-	res := fs / float64(nfft)
-	inner := 0.6*obw + 2*res
-	outer := inner + math.Max(1.5*obw, 32*res)
-	var idx []int
-	for i := 0; i < nfft; i++ {
-		f := (float64(i) - float64(nfft/2)) * res
-		if d := math.Abs(f - offsetHz); d >= inner && d <= outer && math.Abs(f) <= 0.45*fs {
-			idx = append(idx, i)
-		}
-	}
-	if len(idx) < 16 {
-		return 0
-	}
-	win := make([]float64, nfft)
-	w2 := 0.0
-	for i := range win {
-		win[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/float64(nfft))
-		w2 += win[i] * win[i]
-	}
-	ps := make([]float64, nfft)
-	buf := make([]complex128, nfft)
-	segs := 0
-	for s := 0; s+nfft <= len(x); s += nfft / 2 {
-		for i := range buf {
-			buf[i] = complex128(x[s+i]) * complex(win[i], 0)
-		}
-		fft(buf)
-		for i, v := range buf {
-			ps[(i+nfft/2)%nfft] += real(v)*real(v) + imag(v)*imag(v)
-		}
-		segs++
-	}
-	v := make([]float64, len(idx))
-	for k, i := range idx {
-		v[k] = ps[i]
-	}
-	// The median, not the mean: another signal beside this one should not count as noise.
-	// An average of many periodograms has its median within a few % of its mean.
-	return median(v) / (float64(segs) * w2)
 }
 
 // spectralFeatures fills the spectral measurements and returns the centre of the
@@ -280,14 +199,6 @@ func spectralFeatures(y []complex128, fs, cut float64, f *Features) float64 {
 		}
 		f.ObwHz = float64(hi-lo+1) * res
 		centre = (float64(lo+hi)/2 - float64(c)) * res
-		var m, w float64
-		for i := lo; i <= hi; i++ {
-			m += excess[i] * float64(i)
-			w += excess[i]
-		}
-		if w > 0 && hi > lo {
-			f.SpecAsym = (m/w - float64(lo+hi)/2) / (float64(hi-lo) / 2)
-		}
 	}
 	a, b := pki, pki
 	for a > 0 && ps[a-1] >= pk/2 {
@@ -471,9 +382,9 @@ func fskLevels(d []float64, f *Features) {
 	ok2 := minFrac(fr2) > 0.2 && minGap(c2) > 4*w2
 	switch {
 	case ok4:
-		f.FSKLevels, f.DevHz, f.FSKShiftHz, f.fskSep = 4, c4, c4[3]-c4[0], minGap(c4)/w4
+		f.FSKLevels, f.DevHz, f.FSKShiftHz = 4, c4, c4[3]-c4[0]
 	case ok2:
-		f.FSKLevels, f.DevHz, f.FSKShiftHz, f.fskSep = 2, c2, c2[1]-c2[0], minGap(c2)/w2
+		f.FSKLevels, f.DevHz, f.FSKShiftHz = 2, c2, c2[1]-c2[0]
 	}
 }
 
@@ -605,118 +516,45 @@ const (
 	minSNR      = 10 // below this the capture is not worth classifying
 )
 
-// minConfidence: below it a class is more likely wrong than right to be worth
-// stating, and the capture is called Unknown (with the class kept as Guess).
-const minConfidence = 0.4
-
-// Thresholds of the newer tests.
-const (
-	qamKurt  = 1.16 // AmpKurt above it: QAM (PSK 1, 16-QAM 1.32)
-	ssbAsym  = 0.2  // |SpecAsym| above it: one sideband
-	voiceObw = 3500 // Hz
-)
-
-// ramp maps x from a..b onto 0..1, clamped.
-func ramp(x, a, b float64) float64 { return math.Max(0, math.Min(1, (x-a)/(b-a))) }
-
 func classify(f *Features) {
-	// Each case also says how clearly its deciding measurement passed (m, 0 at
-	// the threshold, 1 well past it). The confidence is that, scaled down for a
-	// weak signal when the test reads the spectrum's shape (carrier, widths,
-	// sidebands, FSK levels): noise bends those. Tests for a spectral line (PSK
-	// powers, cyclic prefix, chirp rate) set their thresholds against what noise
-	// alone reaches, and in trials hardly ever pass wrongly, so they keep theirs.
-	m, line := 0.0, false
-	lines := func(present float64, absent ...float64) float64 {
-		a := math.Inf(-1)
-		for _, v := range absent {
-			a = math.Max(a, v)
-		}
-		return math.Min(ramp(present, linePresent, linePresent+10), ramp(lineAbsent-a, 0, 3))
-	}
-	// OFDM and AM are symmetric about their centre; voiced speech in one sideband
-	// is not, though its pitch can mimic a cyclic prefix and its harmonics a carrier.
-	sym := math.Abs(f.SpecAsym) < ssbAsym
 	switch {
-	case f.OFDMTuSec > 0 && sym:
-		f.Mod, m, line = "OFDM", ramp(f.OFDMCorr, 0.06, 0.3), true
-	case f.ChirpFrac >= chirpFrac:
-		f.Mod, m, line = "Chirp", ramp(f.ChirpFrac, chirpFrac, 0.85), true
+	case f.OFDMTuSec > 0:
+		f.Mod = "OFDM"
 	case f.CarrierDb >= 15 && f.ObwHz <= 200 && f.FSKLevels == 0:
 		if f.Duty < 0.9 {
 			f.Mod = "CW"
 		} else {
 			f.Mod = "Carrier"
 		}
-		m = ramp(f.CarrierDb, 15, 25)
-	case f.CarrierDb >= 8 && f.FSKLevels == 0 && sym:
-		f.Mod, m = "AM", ramp(f.CarrierDb, 8, 15)
+	case f.CarrierDb >= 8 && f.FSKLevels == 0:
+		f.Mod = "AM"
 	case f.FSKLevels == 4:
-		f.Mod, m = "4FSK", ramp(f.fskSep, 3.5, 7)
+		f.Mod = "4FSK"
 	case f.FSKLevels == 2:
-		f.Mod, m = "2FSK", ramp(f.fskSep, 4, 8)
+		f.Mod = "2FSK"
 	// PSK: the carrier is suppressed (no x^1 line) and the first power that
 	// strips the modulation shows a line.
 	// The largest of ~2^18 random spectrum bins already stands ~13 dB above its
 	// neighbours, hence "absent" < lineAbsent and "present" >= linePresent.
 	case f.PSKLineDb[0] < lineAbsent && f.PSKLineDb[1] >= linePresent && f.SymRate > 0:
-		f.Mod, m, line = "BPSK", lines(f.PSKLineDb[1], f.PSKLineDb[0]), true
+		f.Mod = "BPSK"
 	case f.PSKLineDb[0] < lineAbsent && f.PSKLineDb[1] < lineAbsent && f.PSKLineDb[2] >= linePresent && f.SymRate > 0:
-		// QPSK and QAM both show the 4th-power line: the symbol amplitudes decide.
-		m, line = lines(f.PSKLineDb[2], f.PSKLineDb[0], f.PSKLineDb[1]), true
-		if f.AmpKurt > qamKurt {
-			f.Mod, m = "QAM", math.Min(m, ramp(f.AmpKurt, qamKurt, qamKurt+0.1))
-		} else {
-			f.Mod = "QPSK"
-			if f.AmpKurt > 0 {
-				m = math.Min(m, ramp(qamKurt-f.AmpKurt, 0, 0.08))
-			}
-		}
+		f.Mod = "QPSK"
 	case f.PSKLineDb[0] < lineAbsent && f.PSKLineDb[2] < lineAbsent && f.PSKLineDb[3] >= linePresent && f.SymRate > 0:
-		f.Mod, m, line = "8PSK", lines(f.PSKLineDb[3], f.PSKLineDb[0], f.PSKLineDb[2]), true
+		f.Mod = "8PSK"
 	case f.EnvKurt < 1.2 && f.SymRate > 0:
-		f.Mod, m = "GMSK", math.Min(ramp(1.2-f.EnvKurt, 0, 0.1), ramp(f.SymLineDb, linePresent-4, linePresent+6))
+		f.Mod = "GMSK"
 	case f.EnvKurt < 1.2:
-		f.Mod, m = "FM", ramp(1.2-f.EnvKurt, 0, 0.1)
-	case f.ObwHz <= voiceObw && math.Abs(f.SpecAsym) >= ssbAsym:
-		// Speech carries most of its power low in the audio band, so a single
-		// sideband leans towards its suppressed carrier: low for USB, high for LSB.
-		f.Mod, m = "SSB", ramp(math.Abs(f.SpecAsym), ssbAsym, 0.45)
-		f.Sideband = "USB"
-		if f.SpecAsym > 0 {
-			f.Sideband = "LSB"
-		}
-	case f.ObwHz <= voiceObw:
-		f.Mod = "Voice" // by elimination: no test passed, m stays 0
+		f.Mod = "FM"
+	case f.ObwHz <= 3500:
+		f.Mod = "Voice"
 	default:
 		f.Mod = "Unknown"
 	}
-	if f.Mod != "Unknown" {
-		f.Confidence = 0.5 + 0.5*m
-		if !line {
-			f.Confidence *= 0.6 + 0.4*ramp(f.SNRDb, minSNR, minSNR+10)
-		}
-		f.Confidence = math.Round(f.Confidence*100) / 100
-		if f.Confidence < minConfidence {
-			f.Guess, f.Mod = f.Mod, "Unknown"
-		}
-	}
 	parts := []string{f.Mod}
 	switch {
-	case f.Mod == "OFDM" || (f.Mod == "Unknown" && f.Guess == "OFDM"):
+	case f.Mod == "OFDM":
 		parts = append(parts, fmt.Sprintf("Tu %s", fmtSec(f.OFDMTuSec)))
-	case f.Mod == "Chirp":
-		parts = append(parts, fmt.Sprintf("sweeps %s in %s", fmtHz(f.ObwHz), fmtSec(f.ObwHz/math.Abs(f.ChirpHzPerSec))))
-		if f.ChirpHzPerSec < 0 {
-			parts = append(parts, "falling")
-		}
-		if f.LoRaSF > 0 {
-			parts = append(parts, fmt.Sprintf("LoRa-like SF%d", f.LoRaSF))
-		}
-	case f.Mod == "SSB":
-		parts[0] = f.Sideband
-	case f.Mod == "Unknown" && f.Guess != "":
-		parts = append(parts, "perhaps "+f.Guess)
 	case f.SymRate > 0 && f.Mod != "AM" && f.Mod != "FM" && f.Mod != "Carrier" && f.Mod != "Voice" && f.Mod != "Unknown":
 		parts = append(parts, fmtRate(f.SymRate))
 	}
@@ -730,9 +568,6 @@ func classify(f *Features) {
 		parts = append(parts, "continuous")
 	}
 	parts = append(parts, fmt.Sprintf("SNR %.0f dB", f.SNRDb))
-	if f.Confidence > 0 {
-		parts = append(parts, fmt.Sprintf("confidence %.0f %%", f.Confidence*100))
-	}
 	f.Summary = strings.Join(parts, ", ")
 }
 
@@ -769,7 +604,7 @@ func (f *Features) sanitize() {
 		}
 	}
 	for _, v := range []*float64{&f.SNRDb, &f.ObwHz, &f.Bw3Hz, &f.CarrierDb, &f.EnvKurt, &f.Duty, &f.SymRate, &f.SymLineDb,
-		&f.FSKShiftHz, &f.OFDMTuSec, &f.OFDMCorr, &f.AmpKurt, &f.SpecAsym, &f.ChirpHzPerSec, &f.ChirpFrac, &f.Confidence, &f.PSKLineDb[0], &f.PSKLineDb[1], &f.PSKLineDb[2], &f.PSKLineDb[3]} {
+		&f.FSKShiftHz, &f.OFDMTuSec, &f.OFDMCorr, &f.PSKLineDb[0], &f.PSKLineDb[1], &f.PSKLineDb[2], &f.PSKLineDb[3]} {
 		fix(v)
 	}
 	for i := range f.DevHz {

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -178,23 +179,36 @@ func (b *bandActivity) run(ctx context.Context) {
 		}
 		live, _ := b.tr.Live()
 		for _, l := range b.logged() {
-			n, best := 0, -1
-			for i, s := range live {
+			var on []detect.LiveSignal
+			for _, s := range live {
 				if s.Active && s.Fc >= l.Lo && s.Fc <= l.Hi {
-					n++
-					if best < 0 || s.SNR > live[best].SNR {
-						best = i
-					}
+					on = append(on, s)
 				}
 			}
-			if n > 0 {
-				b.heard(l, live[best].Fc, live[best].Label, n, time.Now())
+			if len(on) > 0 {
+				b.heard(l, on, time.Now())
 			}
 		}
 	}
 }
 
-func (b *bandActivity) heard(l model.Lock, fc float64, label string, n int, at time.Time) {
+// onAirMax: the most signals one band.active names, the strongest first.
+const onAirMax = 64
+
+// onAir is a signal on the air in a band, as band.active records it: the band's
+// Logbook entry keeps which frequencies were busy, minute by minute.
+type onAir struct {
+	ID     uint    `json:"id"`
+	FreqHz float64 `json:"freq_hz"`
+	BwHz   float64 `json:"bw_hz,omitempty"`
+	SNRDb  float64 `json:"snr_db"`
+	Label  string  `json:"label,omitempty"`
+	Src    string  `json:"src,omitempty"`     // where the label comes from: iq, spectrum or band (the band plan)
+	ByHand bool    `json:"by_hand,omitempty"` // someone gave the label
+}
+
+// heard reports band l heard now, with the signals on the air in it.
+func (b *bandActivity) heard(l model.Lock, on []detect.LiveSignal, at time.Time) {
 	b.mu.Lock()
 	if at.Sub(b.sent[l.ID]) < bandAtMost {
 		b.mu.Unlock()
@@ -202,18 +216,47 @@ func (b *bandActivity) heard(l model.Lock, fc float64, label string, n int, at t
 	}
 	b.sent[l.ID] = at
 	b.mu.Unlock()
-	what := fmt.Sprintf("%.4f MHz", fc/1e6)
-	if label != "" {
-		what = label + " on " + what
+	slices.SortFunc(on, func(x, y detect.LiveSignal) int { return cmp.Compare(y.SNR, x.SNR) })
+	best := on[0]
+	sigs := make([]onAir, 0, min(len(on), onAirMax))
+	for _, s := range on[:min(len(on), onAirMax)] {
+		sigs = append(sigs, onAir{ID: s.ID, FreqHz: s.Fc, BwHz: math.Round(s.Bw), SNRDb: s.SNR, Label: s.Label, Src: s.Src, ByHand: s.Locked})
 	}
-	if n > 1 {
-		what += fmt.Sprintf(" and %d more", n-1)
-	}
+	slices.SortFunc(sigs, func(x, y onAir) int { return cmp.Compare(x.FreqHz, y.FreqHz) })
 	b.emit(events.Event{
-		Time: at, Kind: "band.active", Source: "observatory", FreqHz: fc, Summary: text.Truncate("Active: "+what, 255),
-		Data:   events.JSON(map[string]any{"signals": n, "freq_hz": fc, "label": label}),
-		Entity: b.entity(l, at),
+		Time: at, Kind: "band.active", Source: "observatory", FreqHz: best.Fc, LevelDb: best.SNR,
+		Summary: text.Truncate("Active: "+onAirText(on), 255),
+		Data:    events.JSON(map[string]any{"signals": len(on), "freq_hz": best.Fc, "label": best.Label, "on_air": sigs}),
+		Entity:  b.entity(l, at),
 	})
+}
+
+// onAirText says what is on the air in a band (on, the strongest first), in short:
+// the Logbook's band views show each signal, from the report's on_air. "FM broadcast on
+// 98.0000 MHz", or "5 signals, 3 identified; strongest FM broadcast on 98.0000 MHz".
+func onAirText(on []detect.LiveSignal) string {
+	best := fmt.Sprintf("%.4f MHz", on[0].Fc/1e6)
+	if on[0].Label != "" {
+		best = on[0].Label + " on " + best
+	}
+	if len(on) == 1 {
+		return best
+	}
+	named := 0
+	for _, s := range on {
+		if s.Label != "" {
+			named++
+		}
+	}
+	what := fmt.Sprintf("%d signals", len(on))
+	switch named {
+	case 0:
+	case len(on):
+		what += ", all identified"
+	default:
+		what += fmt.Sprintf(", %d identified", named)
+	}
+	return what + "; strongest " + best
 }
 
 func loggedBands(entities func(context.Context, url.Values) ([]events.Entity, error)) func(context.Context) ([]events.Entity, error) {

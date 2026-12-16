@@ -9,6 +9,8 @@ Observatory, served by its own service and reached through Labs under `/tools/ob
 | `GET /api/signals?lo=&hi=&active=&service=&q=&since=1h&order=freq\|last\|first\|power&limit=` | stored signals |
 | `GET/PATCH /api/signals/{id}` | one signal; PATCH `{"label": "...", "notes": "..."}` |
 | `GET /api/signals/{id}/observations` | its history |
+| `POST /api/signals/{id}/record` `{"lo", "hi"}` | record its IQ now for the band saved at lo–hi (Hz); the recording goes on the band's Logbook entry |
+| `GET /api/recordings/{name}.sigmf`, `/api/recordings/{name}.wav?mode=wfm\|nfm\|am\|usb\|lsb` | a kept IQ recording as a SigMF archive, or demodulated to sound (16 bit mono WAV; wide FM de-emphasised 50 µs, as mono) |
 | `GET /api/devices`, `POST /api/devices/{name}/start\|stop` | scanner status and control |
 | `GET /api/hardware` | runs `hackrf_info` / `rtl_test` |
 | `GET /api/sweeps`, `/api/coverage`, `/api/stats`, `/api/bands` | summaries and the band plan |
@@ -134,6 +136,7 @@ Labs:
 | `POST /api/labs/leases` `{"device","holder","mode"}`, `DELETE /api/labs/leases/{device}?holder=` | take or return a radio (`409` if someone else holds it) |
 | `GET /api/labs/entities?ident=&note=&kind=&source=&app=&mod=&q=&lo=&hi=&bw_lo=&bw_hi=&min_heard=&tag=&hide=&since=&first_since=&sort=&dir=&limit=&offset=&counts=1` | entities with their tags and notes (kind, source, app, mod, tag and hide comma-separated, `!value` to leave one out, `none` for no app or modulation; ident = yes or no (identified by someone), note = yes or no (has a note); `q` also searches identifications and notes; `lo`/`hi` and `bw_lo`/`bw_hi` in Hz; `tag` = has any of these, `hide` = has none; `since` = heard since, `first_since` = first heard since; `sort` = last, first, freq, name, heard, bw, app, mod or source, `dir` = asc or desc; `counts=1` adds how often each was heard) |
 | `GET /api/labs/entities/facets?…` | with the same filters: how many entities each identification, note, kind, application, modulation, tool and tag would leave, histograms of frequency and bandwidth (log scale), and every tag in use |
+| `GET /api/labs/entities/{id}/band?since=24h&rows=&cols=&lo=&hi=` | for a band saved from the Observatory (or `lo`–`hi` in it, zoomed in on): which frequencies in it were on the air, and when. `cells` are `[row, col, minutes on the air, best SNR]` on a grid of `rows` stretches of `row_s` seconds from `from` by `cols` slices of `lo`–`hi`; `signals` are the frequencies seen (frequency, width, identity, minutes on the air, times it came on the air, best SNR, first and last heard) |
 | `GET /api/labs/entities/{id}/suggest` | what its neighbours on the frequency and the entries of the same name are tagged and identified as, and the neighbours' ids |
 | `GET`, `POST /api/labs/views`, `DELETE /api/labs/views/{id}` | the team's saved Logbook views: `{"name", "query", "by"}` (same origin only to change) |
 | `POST /api/labs/tags/rename`, `/api/labs/tags/delete` | `{"from", "to", "by"}` renames a tag everywhere (merging); `{"tag", "by"}` deletes it; both noted in the history |

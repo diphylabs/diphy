@@ -62,6 +62,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/signals/{id}", s.patchSignal)
 	mux.HandleFunc("GET /api/signals/{id}/observations", s.observations)
 	mux.HandleFunc("POST /api/signals/{id}/identify", s.identify)
+	mux.HandleFunc("POST /api/signals/{id}/record", s.recordForBand)
 	mux.HandleFunc("GET /api/identify", s.identifyStatus)
 	mux.HandleFunc("GET /api/signals/{id}/recordings", s.signalRecordings)
 	mux.HandleFunc("GET /api/recordings/{file}", s.serveRecording)

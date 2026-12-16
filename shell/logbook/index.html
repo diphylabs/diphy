@@ -294,7 +294,7 @@
   .keys { color: var(--muted); font-size: 11px; margin-top: 10px; line-height: 1.9; }
   .keys span { white-space: nowrap; margin-right: 8px; }
   /* The open entry's actions: the same icon buttons as a row's, named on hover. */
-  .e-act { display: flex; gap: 6px; margin: 12px 0 0; }
+  .e-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 0; }
   .e-act .ibtn { box-sizing: border-box; width: 32px; height: 30px; margin: 0; padding: 0; line-height: 0; cursor: pointer; }
   .e-act .ibtn svg { display: block; }
   .e-act .ibtn:disabled { color: var(--muted); cursor: default; }
@@ -302,11 +302,12 @@
   .e-act .ibtn.rm:hover { color: var(--err); }
   #entry h3 { margin: 18px 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
   #entry h3 .note { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); margin-left: 6px; }
-  .e-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .e-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+  .e-tags > button, .e-tags .chip { box-sizing: border-box; min-height: 30px; }
   .e-tags > button[aria-pressed] { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
   .e-tags > button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); border-color: var(--sel-line); }
   .e-tags > button[aria-pressed="true"] svg.star { color: var(--star); }
-  .e-tags .chip { min-height: 28px; }
+  .e-tags .chip { min-height: 30px; }
   .e-tags .chip .t { padding: 0 2px 0 8px; color: var(--text-soft); }
   .e-tags .chip .x { width: 24px; }
   dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; font-size: 12.5px; }
@@ -324,6 +325,70 @@
   .heat i { aspect-ratio: 1; border-radius: 2px; background: var(--chip); }
   .heat span { line-height: 1; align-self: center; }
   .heat .hx { grid-column: span 6; }
+  /* A band: its history (frequency across, time down, the newest at the top, as the Observatory's
+     waterfall), the band at one moment under it, on the same frequency axis, and what was on the air */
+  /* The entry's left edge: drag to make it wider or narrower, as the Observatory's sidebar */
+  #e-resizer { flex: none; width: 8px; margin: 0 -4px; position: relative; cursor: col-resize; z-index: 6; touch-action: none; }
+  #e-resizer:has(+ #entry[hidden]) { display: none; }
+  #e-resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background .15s; }
+  #e-resizer:hover::after, #e-resizer:focus-visible::after, #e-resizer.dragging::after { background: var(--primary); }
+  body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; }
+  .bh-head { display: flex; align-items: center; gap: 6px; margin: 18px 0 8px; }
+  .bh-head h3 { margin: 0 !important; }
+  .bh-head .sp { flex: 1; }
+  .bh-head button { padding: 2px 8px; min-height: 26px; font-size: 12px; }
+  .bh-head .seg button { padding: 2px 7px; font-size: 11.5px; min-height: 24px; }
+  .bh-head .ibtn { width: 28px; height: 26px; padding: 0; }
+  .bh-plot { position: relative; }
+  .bh-plot canvas { display: block; width: 100%; height: 150px; border-radius: 4px; background: var(--chip); image-rendering: pixelated; cursor: crosshair; touch-action: none; }
+  #entry.wide .bh-plot canvas { height: 240px; }
+  .bh-over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  .bh-over .rec { pointer-events: auto; cursor: pointer; fill: var(--rec); stroke: var(--card); stroke-width: 1.5; paint-order: stroke; }
+  .bh-over .rec:hover, .bh-over .rec.on { stroke: var(--text); stroke-width: 1.5; }
+  .bh-over .now { stroke: var(--text); stroke-width: 1; opacity: .75; }
+  .bh-over .col { fill: var(--text); opacity: .16; }
+  .bh-over .sel { fill: var(--text); opacity: .14; stroke: var(--text); }
+  .bh-ax { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 3px; }
+  .bh-tip { position: absolute; pointer-events: none; z-index: 2; max-width: 92%; padding: 3px 7px; border-radius: 5px; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: var(--tooltip-bg); color: var(--text); border: 1px solid var(--line); box-shadow: 0 4px 12px var(--shadow); font-variant-numeric: tabular-nums; }
+  .bh-tip[hidden] { display: none; }
+  .bh-at { display: flex; align-items: center; gap: 6px; margin: 8px 0 2px; font-size: 12px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+  .bh-at .t { font-size: 13px; color: var(--strong); font-weight: 600; }
+  .bh-at .sp { flex: 1; }
+  .bh-at .ibtn { width: 26px; height: 24px; padding: 0; font-size: 15px; line-height: 1; }
+  .bh-at .ibtn:disabled { opacity: .35; cursor: default; }
+  .bh-at .link { font-size: 12px; }
+  .recn { color: var(--text-soft); }
+  .bh-strip { display: block; width: 100%; height: 76px; margin-top: 3px; border-radius: 4px; background: var(--chip); }
+  #entry.wide .bh-strip { height: 120px; }
+  .bh-strip .sig { cursor: pointer; stroke: transparent; stroke-width: 1.5; }
+  .bh-strip .sig:hover, .bh-strip .sig.on { stroke: var(--text); }
+  .bh-strip .lbl { font-size: 10px; fill: var(--text-soft); }
+  .bh-strip .lead { stroke: var(--line-hi); stroke-width: 1; }
+  .bh-strip .dot { fill: var(--rec); stroke: var(--chip); stroke-width: 2; paint-order: stroke; pointer-events: none; }
+  .bh-list { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .bh-list th { text-align: left; font-weight: 500; color: var(--muted); font-size: 11px; padding: 3px 4px; border-bottom: 1px solid var(--line); }
+  .bh-list td { padding: 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .bh-list td.n { text-align: right; white-space: nowrap; }
+  .bh-list tr:hover td, .bh-list tr.on td { background: var(--chip); }
+  .bh-list .what { overflow-wrap: anywhere; }
+  .bh-list .sub { color: var(--muted); font-size: 11px; margin-top: 1px; }
+  .bh-list td.f { white-space: nowrap; }
+  .bh-all { margin-top: 12px; font-size: 12px; }
+  .bh-all summary { cursor: pointer; color: var(--text-soft); padding: 4px 0; }
+  .bh-all summary:hover { color: var(--text); }
+
+  .bh-list a { color: inherit; }
+  .bh-list .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+  .bh-list .sw.unk { background: repeating-linear-gradient(45deg, var(--dot-off) 0 2px, transparent 2px 4px); outline: 1px solid var(--dot-off); outline-offset: -1px; }
+  .bh-rec { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .bh-rec .when { color: var(--muted); font-size: 11px; }
+  .bh-list button { padding: 1px 7px; min-height: 22px; font-size: 11.5px; }
+  .bh-list button.play { width: 24px; padding: 0; display: inline-grid; place-items: center; border-radius: 50%; color: var(--text); }
+  .bh-list button.play[aria-pressed="true"] { background: var(--text); color: var(--card); border-color: var(--text); }
+  .bh-acts { display: inline-flex; gap: 4px; white-space: nowrap; }
+  :root { --occ-lo: #1d3b45; --occ-hi: #5ee6cc; --rec: var(--strong); }
+  :root[data-theme="daylight"] { --occ-lo: #cdeee6; --occ-hi: #007a63; }
   ol.evs { list-style: none; margin: 0; padding: 0; }
   ol.evs li { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; padding: 6px 0; border-top: 1px solid var(--row-line); font-size: 12.5px; }
   ol.evs li:first-child { border-top: 0; }
@@ -332,6 +397,18 @@
   ol.evs .rec { grid-column: 2; display: flex; align-items: center; gap: 8px; margin-top: 4px; }
   ol.evs .rec audio { flex: 1; min-width: 0; height: 32px; }
   ol.evs .rec a { color: var(--primary); font-size: 12px; white-space: nowrap; }
+  .tl-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 18px 0 6px; }
+  .tl-head h3 { margin: 0 !important; }
+  .tl-f { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+  .tl-c { all: unset; cursor: pointer; font-size: 11px; color: var(--muted); padding: 1px 7px; border-radius: 10px; }
+  .tl-c span { opacity: .7; font-variant-numeric: tabular-nums; }
+  .tl-c:hover { color: var(--text); }
+  .tl-c[aria-pressed="true"] { background: var(--chip); color: var(--text); }
+  .tl-c:focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+  ol.evs li.tl-more { display: block; padding: 8px 0 2px; font-size: 12px; text-align: center; }
+  .tl-m { display: inline-block; width: 1.1em; margin-right: 3px; color: var(--muted); font-size: 11px; text-align: center; }
+  .tl-m.tl-rec { color: var(--text-soft); }
+  .tl-m.tl-alert { color: var(--warn); font-weight: 700; }
 
   /* ================================================================ the tag picker */
   #tagpop { width: 300px; padding: 8px; }
@@ -356,7 +433,8 @@
     .shell.rail-open .rail { display: block; }
     #rail-done { display: inline-flex; }
     .shell.rail-open .rail-shade { display: block; position: fixed; inset: 0; z-index: 35; background: var(--overlay); }
-    #entry { position: fixed; inset: 0; z-index: 30; width: auto; border: 0; }
+    #entry { position: fixed; inset: 0; z-index: 30; width: auto !important; border: 0; }
+    #e-resizer { display: none; }
     .hide-m { display: none; }
   }
   @media (max-width: 640px) {
@@ -451,6 +529,8 @@
         <div class="empty" id="empty" hidden></div>
         <button class="more" id="more" hidden>Show more</button>
       </div>
+      <div id="e-resizer" role="separator" aria-orientation="vertical" aria-controls="entry" tabindex="0"
+        aria-label="Entry width" title="Drag to resize the entry · double-click to reset · ←/→ when focused"></div>
       <aside id="entry" hidden aria-labelledby="e-name"></aside>
     </main>
   </div>
@@ -1395,7 +1475,7 @@ async function openEntry(id, { keepFocus = false } = {}) {
   if (state.id !== String(id)) return;
   const e = d.entity, a = Heard.attrsOf(e), act = Heard.action(e, running);
   e.tags = d.tags || []; e.notes = d.notes || null; e.history = d.history || []; e.watches = d.watches || [];
-  e.heard = d.heard; OPEN = e; SUGGEST = null;
+  e.heard = d.heard; e.events = evs.events || []; OPEN = e; SUGGEST = null;
   if (openIndex() >= 0) OPEN_AT = openIndex();
   const max = Math.max(1, ...d.hours.flat());
   const facts = [
@@ -1413,7 +1493,7 @@ async function openEntry(id, { keepFocus = false } = {}) {
     ['Grid', a.grid], ['MMSI', a.mmsi], ['IMO', a.imo], ['Flag', a.country], ['Ship type', a.ship_type],
     ['Destination', a.destination], ['Address', a.address],
     ['Passband', e.kind === 'channel' && a.hi_hz > a.lo_hz ? `${fmtF(a.lo_hz)} – ${fmtF(a.hi_hz)}` : ''],
-    ['Range', e.kind === 'band' && a.hi_hz > a.lo_hz ? `${fmtF(a.lo_hz)} – ${fmtF(a.hi_hz)}` : ''],
+    ['Range', e.kind === 'band' && a.hi_hz > a.lo_hz ? { html: `${esc(fmtF(a.lo_hz))} – ${esc(fmtF(a.hi_hz))} · <a href="${esc(`/logbook/?${new URLSearchParams({ f: `${Math.round(a.lo_hz)}-${Math.round(a.hi_hz)}` })}`)}" title="The Logbook's entries in this range: signals logged one by one, channels, other bands">entries in it</a>` } : ''],
     ['Logs', e.kind === 'channel' ? [a.log_decodes && 'what the decoder reads', a.log_recordings && 'recordings'].filter(Boolean).join(', ') || 'nothing (saved only)' : ''],
     ['Position', a.lat != null && a.lon != null ? `${(+a.lat).toFixed(4)}, ${(+a.lon).toFixed(4)}` : ''],
   ].filter(([, v]) => v);
@@ -1423,13 +1503,12 @@ async function openEntry(id, { keepFocus = false } = {}) {
         { Receiver: 'Open in the Receiver', Map: 'Open the map' }[act.label] || act.title) : ''}
       ${e.watches.map(w => `<a class="ibtn on" href="/watch/?w=${w.id}" aria-label="Watched by ${esc(w.name)}: open the watch" title="Watched by “${esc(w.name)}”: open the watch">${svg(ICON.glasses, 16)}</a>`).join('') ||
         (watchHref([e]) ? `<a class="ibtn" href="${esc(watchHref([e]))}" aria-label="Watch it" title="Watch it: get an alert when it comes on the air, is identified or goes quiet">${svg(ICON.glasses, 16)}</a>` : '')}
+      <div class="e-tags" id="e-tags" role="group" aria-label="Tags"></div>
       <button type="button" class="ibtn rm" id="e-remove" aria-label="Remove from the Logbook" title="Remove it from the Logbook">${svg(ICON.trash, 16)}</button></div>
-    ${e.kind === 'channel' ? channelCard(e, a) : e.kind === 'band' ? bandCard(e, a) : ''}
-    <h3 id="e-tags-h">Tags</h3>
-    <div class="e-tags" id="e-tags" role="group" aria-labelledby="e-tags-h"></div>
     <div class="ideas" id="tag-ideas"></div>
     <h3>Facts</h3>
-    <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v.html ?? esc(v)}</dd>`).join('')}</dl>
+    ${e.kind === 'channel' ? channelCard(e, a) : e.kind === 'band' ? bandCard(e, a) : ''}
     <div id="near"></div>
     <h3>When it is heard <span class="note">${esc(d.tz.replace(/_/g, ' '))} time</span></h3>
     <div class="heat" role="img" aria-label="${esc(heatLabel(d.hours))}">
@@ -1437,11 +1516,8 @@ async function openEntry(id, { keepFocus = false } = {}) {
         style="${n ? `background:rgb(${Diphy.colormap()[Math.round(70 + 185 * n / max)].join(',')})` : ''}"></i>`).join('')).join('')}
       <span></span>${[0, 6, 12, 18].map(h => `<span class="hx">${String(h).padStart(2, '0')}:00</span>`).join('')}
     </div>
-    <h3>History</h3>
-    <ol class="evs" id="e-hist"></ol>
-    <h3>What happened <span class="note">${evs.events.length >= 100 ? 'latest 100' : ''}</span></h3>
-    <ol class="evs">${evs.events.map(v => `<li><time datetime="${esc(v.time)}" title="${esc(fullTime(v.time))}">${esc(when(v.time))}</time>
-      <span class="s">${esc(v.summary || v.kind)}</span>${recording(v)}</li>`).join('') || '<li class="muted">No events kept for it.</li>'}</ol>
+    <div class="tl-head"><h3 id="tl-h">Timeline</h3><span class="tl-f" id="tl-f" role="group" aria-label="Show on the timeline"></span></div>
+    <ol class="evs" id="e-hist" aria-labelledby="tl-h"></ol>
     <section class="card" aria-labelledby="rv-h">
       <h3 id="rv-h">Notes</h3>
       <form id="rv-form">
@@ -1456,6 +1532,7 @@ async function openEntry(id, { keepFocus = false } = {}) {
       <div class="keys" aria-hidden="true"><span><kbd>J</kbd><kbd>K</kbd> next, previous</span><span><kbd>L</kbd> identify</span><span><kbd>E</kbd> note</span><span><kbd>T</kbd> tags</span><span><kbd>F</kbd> favorite</span></div>
     </section>`;
   renderNav(); renderNotes(true); renderEntryTags(); renderHistory(); loadNear(e, a); loadSuggest(e.id);
+  if (e.kind === 'band') loadBand(e); else stopAudio();
   if (keepFocus) { if (!document.activeElement || document.activeElement === document.body) $('e-next')?.focus({ preventScroll: true }); }
   else if (narrow()) $('e-close').focus();
 }
@@ -1491,11 +1568,389 @@ async function saveChannel() {
   } catch (err) { $('ch-saved').textContent = `Could not save: ${err.message}`; $('ch-save').disabled = false; }
 }
 // A band saved from the Observatory: its range, and what it is for. Removing it leaves what was logged in it.
+// A band saved from the Observatory: the signals seen in it. (The Logbook's own entries in its
+// range are a link on its Range, in the facts.)
 function bandCard(e, a) {
-  const list = `/logbook/?${new URLSearchParams({ f: `${Math.round(a.lo_hz)}-${Math.round(a.hi_hz)}` })}`;
-  return `<section class="card" aria-labelledby="bd-h"><h3 id="bd-h">Band</h3>
-    <p class="hint">Saved from the Observatory, which hears it whenever a signal in it is on the air, identified or not. Watching it alerts on each signal that comes on the air in it, and when the band goes quiet. <a href="${esc(list)}">What the Logbook has in it</a>.</p></section>`;
+  return `<div class="bh-head"><h3 id="bh-h" title="The Observatory hears the band whenever a signal in it is on the air, identified or not, and reports each one">Signals seen</h3><span class="sp"></span>
+      <div class="seg" role="group" aria-label="How far back">${BH_RANGES.map(([v, t]) =>
+        `<button type="button" data-bh="${v}" aria-pressed="${v === BH.since}">${t}</button>`).join('')}</div>
+</div>
+    <div class="bh-plot"><canvas id="bh-c" tabindex="0" role="img" aria-labelledby="bh-h"
+      title="Click a moment to see the band then · drag across to zoom in · ◆ an IQ recording · ← → the reports before and after"></canvas>
+      <svg class="bh-over" id="bh-over" aria-hidden="true"></svg><div class="bh-tip" id="bh-tip" hidden></div></div>
+    <svg class="bh-strip" id="bh-strip" role="img" aria-labelledby="bh-at-t"></svg>
+    <div class="bh-ax" id="bh-ax"></div>
+    <div class="bh-at"><button type="button" class="ibtn" id="bh-prev" aria-label="The report before (←)" title="The report before (←)">‹</button>
+      <span id="bh-at-t" aria-live="polite"></span><span class="sp"></span>
+      <button type="button" class="link" id="bh-now" hidden>Latest</button><button type="button" class="link" id="bh-whole" hidden>Whole band</button>
+      <button type="button" class="ibtn" id="bh-next" aria-label="The report after (→)" title="The report after (→)">›</button></div>
+    <div id="bh-at-list"></div>
+    <details class="bh-all"><summary id="bh-all-s">All frequencies seen</summary><div id="bh-list"></div></details>`;
 }
+
+// A band's history (GET /api/labs/entities/{id}/band), its IQ recordings (signal.recording
+// events on its entry) and the band at one moment (the Observatory's band.active report
+// then, which names each signal on the air in it).
+const BH_RANGES = [['1h', '1 h'], ['24h', '24 h'], ['168h', '7 d'], ['720h', '30 d']];
+const BH_RANGE_WORDS = { '1h': 'hour', '24h': '24 hours', '168h': '7 days', '720h': '30 days' };
+const BH = {
+  since: '24h', id: 0, band: null, view: null, // the band's range, and the part of it shown (zoomed in)
+  data: null, recs: [], rep: null, mark: null, // the history, the recordings, the report shown, the frequency pointed at
+  drag: null, audio: null, playing: '',
+};
+// The entry panel made wide (dragged out past 700 px): the band view takes more room.
+const bhWide = () => $('entry')?.classList.contains('wide');
+const minutesText = m => m < 120 ? `${m} min` : m < 48 * 60 ? `${+(m / 60).toFixed(1)} h` : `${+(m / 1440).toFixed(1)} days`;
+const evData = v => { try { return typeof v.data === 'string' ? JSON.parse(v.data) : v.data || {}; } catch { return {}; } };
+const bandEvents = (kinds, q) => getJSON(`/api/labs/events?entity=${BH.id}&kinds=${kinds}&${q}`).then(j => j.events || []);
+const isoQ = t => encodeURIComponent(new Date(t).toISOString());
+
+// The colour of what a signal is identified as: the same in every view, and from one visit to the next.
+// A signal identified is drawn in the green of the history above it (what is on the air
+// there), one not identified hatched: the name, on the strip and in the lists, says what it is.
+const identColour = () => 'var(--occ-hi)';
+// Where a label came from: someone, or how the Observatory worked it out.
+const PROVENANCE = { iq: 'from its IQ', spectrum: 'from its spectrum', band: 'band plan' };
+const provenance = g => g.by_hand ? 'by hand' : PROVENANCE[g.src] || '';
+
+const axisHTML = (lo, hi) => `<span>${esc(fmtF(lo))}</span><span>${esc(fmtF((lo + hi) / 2))}</span><span>${esc(fmtF(hi))}</span>`;
+
+async function loadBand(e) {
+  const c = $('bh-c'); if (!c) return;
+  const a = Heard.attrsOf(e);
+  if (BH.id !== e.id) { BH.id = e.id; BH.view = null; BH.rep = null; BH.mark = null; stopAudio(); }
+  BH.band = { lo: a.lo_hz, hi: a.hi_hz };
+  const v = BH.view || BH.band, id = e.id;
+  const rows = bhWide() ? 130 : 90, cols = Math.max(40, Math.min(1000, Math.round(c.clientWidth / 2)));
+  $('bh-whole').hidden = !BH.view;
+  $('bh-ax').innerHTML = axisHTML(v.lo, v.hi);
+  let d, recs;
+  try {
+    const zoom = BH.view ? `&lo=${Math.round(v.lo)}&hi=${Math.round(v.hi)}` : '';
+    d = await getJSON(`/api/labs/entities/${id}/band?since=${BH.since}&rows=${rows}&cols=${cols}${zoom}`);
+    recs = await bandEvents('signal.recording', `since=${isoQ(d.from)}&limit=1000`);
+  } catch (err) { if (BH.id === id && $('bh-at-t')) $('bh-at-t').textContent = `Could not load the band's history: ${err.message}`; return; }
+  if (BH.id !== id || !$('bh-c')) return;
+  BH.data = d;
+  BH.recs = recs.map(r => ({ ...r, d: evData(r), t: new Date(r.time).getTime() }))
+    .filter(r => /^\/tools\/observatory\/api\/recordings\/[\w.-]+\.sigmf$/.test(r.d.url || ''));
+  drawBand();
+  renderSeen();
+  if (BH.rep) showReport(BH.rep); else bandAt(null);
+}
+
+// The history: each cell coloured by how much of its time something was on the air there.
+function drawBand() {
+  const c = $('bh-c'), d = BH.data; if (!c || !d) return;
+  c.width = d.cols; c.height = d.rows;
+  const g = c.getContext('2d'), img = g.createImageData(d.cols, d.rows), perRow = d.row_s / 60;
+  // One hue, faint to strong with how much of the row's time something was on the air there.
+  const css = getComputedStyle(document.documentElement), hex = v => (v.trim().match(/[0-9a-f]{2}/gi) || ['0', '0', '0']).map(x => parseInt(x, 16));
+  const lo = hex(css.getPropertyValue('--occ-lo')), hi = hex(css.getPropertyValue('--occ-hi'));
+  for (const [t, col, minutes] of d.cells) {
+    const y = d.rows - 1 - t, k = (y * d.cols + col) * 4, f = Math.min(1, minutes / perRow), rgb = lo.map((v, i) => Math.round(v + (hi[i] - v) * f));
+    img.data[k] = rgb[0]; img.data[k + 1] = rgb[1]; img.data[k + 2] = rgb[2]; img.data[k + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  drawOver();
+}
+// Over the history, in the page's own pixels: the recordings, the moment shown, the
+// frequency pointed at and a zoom being dragged.
+function drawOver() {
+  const o = $('bh-over'), c = $('bh-c'), d = BH.data; if (!o || !d) return;
+  const W = c.clientWidth, H = c.clientHeight, from = new Date(d.from).getTime(), span = d.rows * d.row_s * 1000;
+  const x = f => (f - d.lo) / (d.hi - d.lo) * W, y = t => (1 - (t - from) / span) * H;
+  o.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  let s = '';
+  const mark = BH.mark != null ? BH.mark : null;
+  if (mark != null && mark >= d.lo && mark <= d.hi) s += `<rect class="col" x="${(x(mark) - 2).toFixed(1)}" y="0" width="4" height="${H}"/>`;
+  if (BH.rep) { const yy = y(new Date(BH.rep.time).getTime()); if (yy >= 0 && yy <= H) s += `<line class="now" x1="0" x2="${W}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}"/>`; }
+  if (BH.drag?.x1 != null) { const [a, b] = [BH.drag.x0, BH.drag.x1].sort((p, q) => p - q); s += `<rect class="sel" x="${a}" y="0" width="${b - a}" height="${H}"/>`; }
+  for (const r of BH.recs) {
+    const f = r.freq_hz || r.d.center_hz; if (!(f >= d.lo && f <= d.hi) || r.t < from) continue;
+    const cx = x(f), cy = y(r.t);
+    s += `<path class="rec${BH.focusRec === r.id ? ' on' : ''}" data-rec="${r.id}" d="M${cx.toFixed(1)} ${(cy - 5).toFixed(1)}l5 5-5 5-5-5z"><title>${esc(`IQ recording of ${fmtF(f)}, ${when(r.time)}${r.d.seconds ? `, ${r.d.seconds} s` : ''}`)}</title></path>`;
+  }
+  o.innerHTML = s;
+}
+
+// The frequencies seen in the time shown, folded away under the moment.
+function renderSeen() {
+  const d = BH.data, n = d.signals.length;
+  const recsNear = g => BH.recs.filter(r => Math.abs((r.freq_hz || 0) - g.freq_hz) <= Math.max((g.bw_hz || 0) / 2, 12.5e3)).length;
+  $('bh-all-s').textContent = `All ${n} ${n === 1 ? 'frequency' : 'frequencies'} seen in the last ${BH_RANGE_WORDS[BH.since]}${BH.view ? ', zoomed in' : ''}`;
+  $('bh-list').innerHTML = n ? `<table class="bh-list" aria-label="Frequencies seen"><tbody>${d.signals.map(g => { const k = recsNear(g); return `<tr data-bh-f="${g.freq_hz}">
+        <td class="f">${swatch(g.label)}${esc(fmtF(g.freq_hz))}</td>
+        <td class="what">${g.label ? esc(g.label) : '<span class="muted">not identified</span>'}
+          <div class="sub" title="First heard ${esc(fullTime(g.first))}, last ${esc(fullTime(g.last))}; came on the air ${g.arrivals} ${g.arrivals === 1 ? 'time' : 'times'}">on air ${esc(minutesText(g.minutes))} · last ${esc(ago(g.last))}</div></td>
+        <td class="n">${k ? `<span class="recn" title="${k} IQ ${k === 1 ? 'recording' : 'recordings'}: ◆ on the chart">◆ ${k}</span>` : ''}</td></tr>`; }).join('')}</tbody></table>`
+    : `<p class="hint">Nothing on the air in it in this time.</p>`;
+}
+const swatch = label => label ? `<span class="sw" style="background:${identColour(label)}"></span>` : '<span class="sw unk"></span>';
+
+// The band at a moment (ms), or its latest report (null).
+async function bandAt(at) {
+  const id = BH.id;
+  let evs;
+  try { evs = await bandEvents('band.active', `limit=1${at != null ? '&until=' + isoQ(at + 1) : ''}`); }
+  catch (err) { if ($('bh-at-t')) $('bh-at-t').textContent = `Could not load: ${err.message}`; return; }
+  if (BH.id !== id || !$('bh-strip')) return;
+  const rep = evs[0] || null;
+  // A report more than two minutes before the moment: nothing was on the air then.
+  if (!rep || (at != null && at - new Date(rep.time).getTime() > 2 * 60e3)) {
+    BH.rep = null; drawOver();
+    $('bh-at-t').innerHTML = at == null ? 'No report on this band yet.' : `<span class="t">${esc(when(at))}</span> · nothing on the air`;
+    $('bh-strip').innerHTML = ''; $('bh-at-list').innerHTML = '';
+    $('bh-prev').disabled = $('bh-next').disabled = !rep; $('bh-now').hidden = at == null;
+    return;
+  }
+  showReport(rep);
+}
+async function bandStep(dir) {
+  const cur = BH.rep; if (!cur) return;
+  let evs;
+  try {
+    evs = dir < 0 ? await bandEvents('band.active', `limit=1&until=${encodeURIComponent(cur.time)}`)
+      : (await bandEvents('band.active', `limit=1000&since=${encodeURIComponent(cur.time)}&until=${isoQ(new Date(cur.time).getTime() + 2 * 3600e3)}`))
+        .filter(v => v.id !== cur.id).slice(-1);
+  } catch { return; }
+  if (BH.rep !== cur) return; // another moment was picked meanwhile
+  if (evs[0]) showReport(evs[0]);
+  else { // nothing further that way: the button says so
+    const b = $(dir < 0 ? 'bh-prev' : 'bh-next');
+    b.disabled = true; b.title = dir < 0 ? 'This is the first report kept' : 'This is the latest report';
+  }
+}
+
+// The recording of signal g nearest the moment t (ms): of that signal, or on its
+// frequency, within half a row of the chart and at least five minutes.
+function recordingNear(g, t) {
+  const win = Math.max((BH.data?.row_s || 0) * 500, 5 * 60e3), half = Math.max((g.bw_hz || 0) / 2, 12.5e3);
+  let best = null;
+  for (const r of BH.recs) {
+    const same = g.id && r.d.signal_id === g.id;
+    if (Math.abs(r.t - t) > win || (!same && Math.abs((r.freq_hz || 0) - g.freq_hz) > half)) continue;
+    if (!best || Math.abs(r.t - t) < Math.abs(best.t - t)) best = r;
+  }
+  return best;
+}
+
+function showReport(rep) {
+  const d = BH.data, dd = evData(rep), el = $('bh-strip'); if (!d || !el) return;
+  BH.rep = rep; drawOver();
+  const t = new Date(rep.time).getTime(), live = Date.now() - t < 2.5 * 60e3;
+  const old = !Array.isArray(dd.on_air); // a report from before they named each signal
+  const all = old ? [{ freq_hz: rep.freq_hz, label: dd.label || '', snr_db: rep.level_db || null }] : dd.on_air;
+  const sigs = all.filter(g => g.freq_hz >= d.lo && g.freq_hz <= d.hi);
+  const n = old ? dd.signals || 1 : all.length, named = all.filter(x => x.label).length;
+  const withRec = sigs.map(g => recordingNear(g, t));
+  const recs = withRec.filter(Boolean).length;
+  $('bh-at-t').innerHTML = `<span class="t">${live ? 'Now' : esc(when(rep.time))}</span> · ${n} on the air${named ? `, ${named} identified` : ''}${recs ? `, <span class="recn">● ${recs}</span>` : ''}`;
+  $('bh-at-t').title = `${fullTime(rep.time)}${old && n > 1 ? ' · this older report names only the strongest signal' : ''}${BH.view && sigs.length < all.length ? ` · ${all.length - sigs.length} more outside the part zoomed in on` : ''}`;
+  const pv = $('bh-prev'), nx = $('bh-next');
+  pv.disabled = false; pv.title = 'The report before (←)';
+  nx.disabled = live; nx.title = live ? 'This is the latest report' : 'The report after (→)';
+  $('bh-now').hidden = live;
+  // The strip: each signal as wide as it is and as tall as its SNR; the names over them in
+  // lanes, so they do not run into each other, with a line down to their signal.
+  const lanes = [-Infinity, -Infinity].slice(0, bhWide() ? 2 : 1), laneY = i => 10 + i * 11;
+  const W = el.clientWidth || 380, H = el.clientHeight || 90, top = 4 + lanes.length * 11 + 4, base = H - 2, x = f => (f - d.lo) / (d.hi - d.lo) * W;
+  el.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  let defs = `<defs><pattern id="bh-hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <rect width="4" height="4" fill="var(--chip)"/><rect width="2" height="4" fill="var(--dot-off)"/></pattern></defs>`;
+  const order = sigs.map((g, i) => i).sort((i, j) => sigs[i].freq_hz - sigs[j].freq_hz);
+  let marks = '';
+  for (const i of order) {
+    const g = sigs[i], w = Math.max(3, (g.bw_hz || 0) / (d.hi - d.lo) * W), snr = Math.max(0, Math.min(40, g.snr_db ?? 10));
+    const h = 8 + (base - top - 8) * snr / 40, cx = x(g.freq_hz), x0 = Math.max(0, Math.min(W - w, cx - w / 2)), rec = withRec[i];
+    const tip = `${g.label ? g.label + ' on ' : 'Not identified, '}${fmtF(g.freq_hz)}${g.bw_hz ? ', ' + fmtF(g.bw_hz) + ' wide' : ''}${g.snr_db != null ? `, SNR ${(+g.snr_db).toFixed(1)} dB` : ''}${rec ? ' · IQ recorded ' + when(rec.time) : ''}`;
+    marks += `<rect class="sig" data-bh-f="${g.freq_hz}" x="${x0.toFixed(1)}" y="${(base - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="1.5"
+      style="fill:${g.label ? identColour(g.label) : 'url(#bh-hatch)'}"><title>${esc(tip)}</title></rect>`;
+    if (rec) marks += `<circle class="dot" cx="${Math.min(W - 5, x0 + w).toFixed(1)}" cy="${(base - h).toFixed(1)}" r="4"/>`;
+    if (g.label) {
+      const text = g.label.length > 16 ? g.label.slice(0, 15) + '…' : g.label, tw = text.length * 5.6 + 6;
+      const lx = Math.max(0, Math.min(W - tw, cx - tw / 2)), lane = lanes.findIndex(end => lx > end);
+      if (lane >= 0) {
+        lanes[lane] = lx + tw;
+        marks += `<line class="lead" x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${laneY(lane) + 3}" y2="${(base - h).toFixed(1)}"/>
+          <text class="lbl" x="${lx.toFixed(1)}" y="${laneY(lane)}">${esc(text)}</text>`;
+      }
+    }
+  }
+  el.innerHTML = defs + marks;
+  // The list: what each is, how sure, and its recording or what to do next.
+  const canAct = live && running('observatory');
+  $('bh-at-list').innerHTML = sigs.length ? `<table class="bh-list" aria-label="On the air then"><tbody>${order.map(i => {
+      const g = sigs[i], rec = withRec[i], act = Heard.action({ freq_hz: g.freq_hz, name: g.label || '', attrs: { bandwidth_hz: g.bw_hz || 0 } }, running);
+      const mode = Heard.mode(g.label || '', { modulation: !g.label && g.bw_hz > 50e3 ? 'WFM' : '' }, g.freq_hz), by = provenance(g);
+      const sub = [by, g.bw_hz && fmtF(g.bw_hz) + ' wide', g.snr_db != null && `SNR ${(+g.snr_db).toFixed(0)} dB`].filter(Boolean).join(' · ');
+      let iq = '';
+      if (rec) {
+        const m = (mode || '').split('+')[0], wav = rec.d.url.replace(/\.sigmf$/, '.wav') + '?mode=' + m;
+        iq = `<span class="bh-rec">${mode ? `<button type="button" class="play" data-play="${esc(wav)}" aria-pressed="${BH.playing === wav}"
+            aria-label="Listen to its IQ recording of ${esc(fullTime(rec.time))}, as ${esc(m.toUpperCase())}" title="Listen: its IQ recording of ${esc(when(rec.time))}${rec.d.seconds ? `, ${rec.d.seconds} s` : ''}, as ${esc(m.toUpperCase())}">${BH.playing === wav ? '❚❚' : '▶'}</button>` : ''}
+          <a href="${esc(rec.d.url)}" download="${esc(rec.d.file || 'recording.sigmf')}" title="Download the IQ recording of ${esc(when(rec.time))}, as SigMF">SigMF</a></span>`;
+      } else if (canAct && g.id) {
+        iq = `<span class="bh-acts"><button type="button" class="link" data-rec-now="${g.id}" title="Record a few seconds of its IQ now">Record</button>${g.label ? '' :
+          `<button type="button" class="link" data-ident-now="${g.id}" title="Have the Observatory capture its IQ and work out what it is">Identify</button>`}</span>`;
+      }
+      return `<tr data-bh-f="${g.freq_hz}"><td class="f">${swatch(g.label)}${esc(fmtF(g.freq_hz))}</td>
+        <td class="what">${g.label ? esc(g.label) : '<span class="muted">not identified</span>'}${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</td>
+        <td class="n">${iq}</td>
+        <td class="n">${act ? `<a href="${esc(act.href)}" title="${esc(act.title)}" aria-label="${esc(act.title)}">${svg(ICON.signal, 14)}</a>` : ''}</td></tr>`;
+    }).join('')}</tbody></table>` : '';
+}
+
+// Listening: one recording at a time.
+function stopAudio() { if (BH.audio) { BH.audio.pause(); BH.audio = null; } BH.playing = ''; markPlaying(); }
+function markPlaying() {
+  for (const b of document.querySelectorAll('#bh-at-list [data-play]')) {
+    const on = b.dataset.play === BH.playing; b.setAttribute('aria-pressed', String(on)); b.textContent = on ? '❚❚' : '▶';
+  }
+}
+function play(url) {
+  if (BH.playing === url) { stopAudio(); return; }
+  stopAudio();
+  const a = new Audio(url); BH.audio = a; BH.playing = url; markPlaying();
+  a.onended = () => { if (BH.audio === a) stopAudio(); };
+  a.onerror = () => { if (BH.audio === a) { stopAudio(); note('That recording could not be played: it may have gone to make room for newer ones.'); } };
+  a.play().catch(() => {});
+}
+async function observatoryAct(btn, path, body, done) {
+  btn.disabled = true; const was = btn.textContent; btn.textContent = '…';
+  try { await postJSON(`/tools/observatory/api/signals/${path}`, body); btn.textContent = done; }
+  catch (err) { btn.textContent = was; btn.disabled = false; note(`The Observatory could not do it: ${err.message}`); return; }
+  // The recording takes a few seconds, then reaches Labs: look again.
+  const id = BH.id; setTimeout(() => { if (BH.id === id && OPEN?.id === id) loadBand(OPEN); }, 12000);
+}
+
+// The frequency nearest x (px) on the chart.
+const bandFreqAt = x => { const d = BH.data, c = $('bh-c'); return d.lo + x / c.clientWidth * (d.hi - d.lo); };
+function bandTip(ev) {
+  const c = $('bh-c'), d = BH.data; if (!c || !d) return;
+  const r = c.getBoundingClientRect(), col = Math.floor((ev.clientX - r.left) / r.width * d.cols), y = Math.floor((ev.clientY - r.top) / r.height * d.rows);
+  const t = d.rows - 1 - y, from = new Date(new Date(d.from).getTime() + t * d.row_s * 1000), to = new Date(from.getTime() + d.row_s * 1000);
+  const f = d.lo + (col + .5) / d.cols * (d.hi - d.lo), cell = d.cells.find(x => x[0] === t && x[1] === col);
+  const near = d.signals.reduce((b, g) => !b || Math.abs(g.freq_hz - f) < Math.abs(b.freq_hz - f) ? g : b, null);
+  const fmtT = x => x.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const what = cell && near && Math.abs(near.freq_hz - f) <= (d.hi - d.lo) / d.cols * 2 ? `${near.label ? near.label + ' on ' : ''}${fmtF(near.freq_hz)}` : fmtF(f);
+  const tip = $('bh-tip');
+  tip.textContent = `${when(from)}–${fmtT(to)} · ${what}${cell ? ` · on the air ${minutesText(cell[2])}` : ''}`;
+  tip.hidden = false;
+  const px = ev.clientX - r.left, py = ev.clientY - r.top;
+  tip.style.left = `${Math.max(0, Math.min(r.width - tip.offsetWidth, px - tip.offsetWidth / 2))}px`;
+  tip.style.top = `${py > 40 ? py - tip.offsetHeight - 8 : py + 14}px`;
+}
+
+// The chart: a click picks a moment, a drag across zooms in on that part of the band.
+document.addEventListener('pointerdown', ev => {
+  if (ev.target.id !== 'bh-c' || !BH.data) return;
+  const r = ev.target.getBoundingClientRect();
+  BH.drag = { x0: ev.clientX - r.left, x1: null, y: ev.clientY - r.top, left: r.left };
+  ev.target.setPointerCapture(ev.pointerId);
+});
+document.addEventListener('pointermove', ev => {
+  if (ev.target.id === 'bh-c') bandTip(ev); else if ($('bh-tip')) $('bh-tip').hidden = true;
+  if (!BH.drag) return;
+  const x = ev.clientX - BH.drag.left;
+  if (BH.drag.x1 != null || Math.abs(x - BH.drag.x0) > 6) { BH.drag.x1 = Math.max(0, Math.min($('bh-c').clientWidth, x)); drawOver(); }
+});
+document.addEventListener('pointerup', ev => {
+  const dr = BH.drag; if (!dr) return;
+  BH.drag = null;
+  const c = $('bh-c'), d = BH.data; if (!c || !d) return;
+  if (dr.x1 != null && Math.abs(dr.x1 - dr.x0) > 6) {
+    const [a, b] = [bandFreqAt(Math.min(dr.x0, dr.x1)), bandFreqAt(Math.max(dr.x0, dr.x1))];
+    if (b - a >= 1e3) { BH.view = { lo: a, hi: b }; loadBand(OPEN); return; }
+    drawOver(); return;
+  }
+  BH.focusRec = null;
+  bandAt(new Date(d.from).getTime() + (1 - dr.y / c.clientHeight) * d.rows * d.row_s * 1000);
+});
+document.addEventListener('keydown', ev => {
+  if (ev.target.id !== 'bh-c' || !['ArrowLeft', 'ArrowRight'].includes(ev.key)) return;
+  ev.preventDefault(); ev.stopPropagation();
+  bandStep(ev.key === 'ArrowLeft' ? -1 : 1);
+}, true);
+document.addEventListener('click', ev => {
+  const t = ev.target, b = t.closest?.('[data-bh]');
+  if (b && OPEN) {
+    BH.since = b.dataset.bh;
+    for (const x of document.querySelectorAll('[data-bh]')) x.setAttribute('aria-pressed', String(x === b));
+    loadBand(OPEN); return;
+  }
+  const rec = t.closest?.('[data-rec]');
+  if (rec) { const r = BH.recs.find(x => String(x.id) === rec.dataset.rec); if (r) { BH.focusRec = r.id; BH.mark = r.freq_hz; bandAt(r.t); } return; }
+  const p = t.closest?.('[data-play]'); if (p) { play(p.dataset.play); return; }
+  const rn = t.closest?.('[data-rec-now]');
+  if (rn && BH.band) { observatoryAct(rn, `${rn.dataset.recNow}/record`, { lo: BH.band.lo, hi: BH.band.hi }, 'Recording…'); return; }
+  const idn = t.closest?.('[data-ident-now]'); if (idn) { observatoryAct(idn, `${idn.dataset.identNow}/identify`, {}, 'Working it out…'); return; }
+  switch (t.closest?.('button')?.id) {
+    case 'bh-prev': BH.focusRec = null; bandStep(-1); break;
+    case 'bh-next': BH.focusRec = null; bandStep(1); break;
+    case 'bh-now': BH.focusRec = null; bandAt(null); break;
+    case 'bh-whole': BH.view = null; loadBand(OPEN); break;
+  }
+});
+// Pointing at a signal anywhere marks its frequency in every view.
+document.addEventListener('mouseover', ev => {
+  if (!BH.data) return;
+  const f = ev.target.closest?.('[data-bh-f]'), fv = f ? +f.dataset.bhF : null;
+  if (fv !== BH.mark && !(fv == null && BH.focusRec)) { BH.mark = fv; drawOver(); }
+  for (const x of document.querySelectorAll('#bh-strip .sig.on, .bh-list tr.on')) if (!f || x.dataset.bhF !== f.dataset.bhF) x.classList.remove('on');
+  if (f) for (const x of document.querySelectorAll(`#bh-strip [data-bh-f="${CSS.escape(f.dataset.bhF)}"], #bh-at-list tr[data-bh-f="${CSS.escape(f.dataset.bhF)}"]`)) x.classList.add('on');
+});
+// The entry's width: dragged at its left edge, remembered. Past 700 px it is "wide", and a
+// band's views take more room.
+const ENTRY_W_KEY = 'logbook.entrywidth', ENTRY_DEFAULT = 420, ENTRY_MIN = 340;
+const entryMax = () => Math.max(ENTRY_MIN, Math.min(1400, innerWidth * 0.8));
+function setEntryWidth(w, remember = true) {
+  w = Math.round(Math.min(Math.max(w, ENTRY_MIN), entryMax()));
+  $('entry').style.width = w + 'px';
+  $('entry').classList.toggle('wide', w >= 700);
+  $('e-resizer').setAttribute('aria-valuenow', String(w));
+  if (remember) store.set(ENTRY_W_KEY, String(w));
+}
+{
+  const rz = $('e-resizer');
+  rz.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    rz.setPointerCapture(e.pointerId);
+    rz.classList.add('dragging'); document.body.classList.add('resizing');
+    const right = $('entry').getBoundingClientRect().right;
+    const move = ev => setEntryWidth(right - ev.clientX - 4, false);
+    const up = ev => {
+      rz.releasePointerCapture(ev.pointerId);
+      rz.removeEventListener('pointermove', move); rz.removeEventListener('pointerup', up);
+      rz.classList.remove('dragging'); document.body.classList.remove('resizing');
+      setEntryWidth($('entry').getBoundingClientRect().width);
+    };
+    rz.addEventListener('pointermove', move); rz.addEventListener('pointerup', up);
+    e.preventDefault();
+  });
+  rz.addEventListener('dblclick', () => setEntryWidth(ENTRY_DEFAULT));
+  rz.addEventListener('keydown', e => {
+    const w = $('entry').getBoundingClientRect().width;
+    if (e.key === 'ArrowLeft') { setEntryWidth(w + 24); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { setEntryWidth(w - 24); e.preventDefault(); }
+    else if (e.key === 'Home') { setEntryWidth(ENTRY_DEFAULT); e.preventDefault(); }
+  });
+  rz.setAttribute('aria-valuemin', String(ENTRY_MIN));
+  rz.setAttribute('aria-valuemax', String(Math.round(entryMax())));
+  setEntryWidth(+store.get(ENTRY_W_KEY) || ENTRY_DEFAULT, false);
+  // A band's views are drawn for the width: drawn again once it stops changing.
+  let t = 0, lastW = 0;
+  new ResizeObserver(([en]) => {
+    const w = Math.round(en.contentRect.width);
+    if (!w || w === lastW) return;
+    lastW = w;
+    clearTimeout(t);
+    t = setTimeout(() => { if (OPEN?.kind === 'band' && BH.data && !document.body.classList.contains('resizing')) loadBand(OPEN); }, 200);
+  }).observe($('entry'));
+  // and once a drag ends
+  rz.addEventListener('pointerup', () => setTimeout(() => { if (OPEN?.kind === 'band' && BH.data) loadBand(OPEN); }, 0));
+}
+
 // Removing entries: their tags, notes and history go, what was logged stays on the timeline.
 // A logged Observatory signal stops being logged first, or it would come straight back; a
 // tool that hears anything else again adds it back as a new entry.
@@ -1658,11 +2113,51 @@ async function spread(what) {
   note(s.kind === 'tag' ? `Tagged ${s.ids.length} more “${s.value}”.` : `Identified the others on this frequency that nobody had as “${s.value}”.`);
   loadSuggest(OPEN.id);
 }
+// The timeline: what people did to the entry (its history: identified, noted, tagged) and
+// what the tools and watches recorded on it (its events), newest first, with a quiet filter.
+// A run of the same report (a busy band's "Active" every minute) is one line.
+const TL_KINDS = [['all', 'All'], ['edit', 'Edits'], ['alert', 'Alerts'], ['rec', 'Recordings'], ['activity', 'Activity']];
+const TL_MARK = { edit: '✎', alert: '!', rec: '◆' };
+let TL_FILTER = 'all', TL_ALL = false, TL_FOR = 0; // the filter; every line shown, or the latest TL_SHOWN; for which entry
+const TL_SHOWN = 10;
+const tlKind = v => v.source === 'watch' ? 'alert' : /\.recording$/.test(v.kind) ? 'rec' : 'activity';
 function renderHistory() {
   if (!$('e-hist') || !OPEN) return;
-  $('e-hist').innerHTML = OPEN.history.map(h => `<li><time datetime="${esc(h.time)}" title="${esc(fullTime(h.time))}">${esc(when(h.time))}</time>
-    <span class="s">${esc(h.what)}</span></li>`).join('') || '<li class="muted">Nobody has written about it or tagged it yet.</li>';
+  if (TL_FOR !== OPEN.id) { TL_FOR = OPEN.id; TL_ALL = false; } // another entry: its latest lines first
+  const items = [
+    ...OPEN.history.map(h => ({ t: h.time, cat: 'edit', h })),
+    ...(OPEN.events || []).map(v => ({ t: v.time, cat: tlKind(v), v })),
+  ].sort((x, y) => new Date(y.t) - new Date(x.t));
+  const count = { all: items.length };
+  for (const it of items) count[it.cat] = (count[it.cat] || 0) + 1;
+  if (TL_FILTER !== 'all' && !count[TL_FILTER]) TL_FILTER = 'all';
+  const shown = TL_KINDS.filter(([k]) => k !== 'all' && count[k]);
+  $('tl-f').innerHTML = shown.length > 1 ? TL_KINDS.filter(([k]) => count[k]).map(([k, t]) =>
+    `<button type="button" class="tl-c" data-tl="${k}" aria-pressed="${k === TL_FILTER}">${t} <span>${count[k]}</span></button>`).join('') : '';
+  // Runs of the same report, one after another, as one line: the latest, and since when.
+  const rows = [];
+  for (const it of items.filter(x => TL_FILTER === 'all' || x.cat === TL_FILTER)) {
+    const last = rows[rows.length - 1];
+    if (it.v && /\.active$/.test(it.v.kind) && last?.v && last.v.kind === it.v.kind) { last.n++; last.from = it.t; continue; }
+    rows.push({ ...it, n: 1, from: it.t });
+  }
+  // The latest few, and the rest on asking.
+  const hidden = TL_ALL ? 0 : Math.max(0, rows.length - TL_SHOWN);
+  const more = hidden ? `<li class="tl-more"><button type="button" class="link" id="tl-more">Show ${hidden} more</button></li>`
+    : TL_ALL && rows.length > TL_SHOWN ? `<li class="tl-more"><button type="button" class="link" id="tl-less">Show the latest ${TL_SHOWN}</button>${(OPEN.events || []).length >= 100 ? '<span class="muted"> · the latest 100 events are kept here</span>' : ''}</li>` : '';
+  $('e-hist').innerHTML = rows.slice(0, TL_ALL ? rows.length : TL_SHOWN).map(r => {
+    const mark = TL_MARK[r.cat] ? `<span class="tl-m tl-${r.cat}" aria-hidden="true">${TL_MARK[r.cat]}</span>` : '';
+    const text = r.h ? `${esc(r.h.what)}${r.h.who && !r.h.what.includes(r.h.who) ? ` <span class="muted">· ${esc(r.h.who)}</span>` : ''}`
+      : `${esc(r.v.summary || r.v.kind)}${r.n > 1 ? ` <span class="muted">· ${r.n} reports since ${esc(when(r.from))}</span>` : ''}`;
+    return `<li class="tl-${r.cat}"><time datetime="${esc(r.t)}" title="${esc(fullTime(r.t))}">${esc(when(r.t))}</time>
+      <span class="s">${mark}${text}</span>${r.v ? recording(r.v) : ''}</li>`;
+  }).join('') + more || `<li class="muted">${TL_FILTER === 'all' ? 'Nothing on it yet.' : 'None.'}</li>`;
 }
+document.addEventListener('click', ev => {
+  if (ev.target.id === 'tl-more' || ev.target.id === 'tl-less') { TL_ALL = ev.target.id === 'tl-more'; renderHistory(); return; }
+  const b = ev.target.closest?.('[data-tl]'); if (!b) return;
+  TL_FILTER = b.dataset.tl; TL_ALL = false; renderHistory();
+});
 async function loadHistory() {
   const id = OPEN?.id; if (!id) return;
   try { const d = await getJSON(`/api/labs/entities/${id}`); if (OPEN && OPEN.id === id) { OPEN.history = d.history || []; renderHistory(); } } catch { /* stays as it was */ }
@@ -1690,6 +2185,7 @@ function heatLabel(hours) {
 }
 async function closeEntry() {
   if (!(await saveEdits())) return;
+  stopAudio();
   state.id = ''; OPEN = null; SUGGEST = null; writeUrl(); markSelected();
   $('entry').hidden = true; $('main').classList.remove('split');
   if (lastFocus?.isConnected) lastFocus.focus();

@@ -447,6 +447,8 @@ open_folder() {
 	PLATFORM=linux/amd64 # the images' platform (DIPHY_PLATFORM in docker-compose.yml)
 	if [ "$OS" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
 		PLATFORM=linux/arm64 # Apple Silicon runs every image natively
+	elif [ "$OS" = Linux ]; then
+		case $(uname -m) in aarch64 | arm64) PLATFORM=linux/arm64 ;; esac # a Raspberry Pi with a 64-bit OS
 	fi
 	ENV_PATH="$DIR/.env"
 	read_env "$ENV_PATH"
@@ -460,7 +462,11 @@ check_machine() {
 	step "Checking this computer"
 	case $OS in
 	Linux)
-		case $(uname -m) in x86_64 | amd64) ;; *) die "Diphy Labs images are built for x86-64 for now. Images for arm64 (Raspberry Pi) come later." ;; esac ;;
+		case $(uname -m) in
+		x86_64 | amd64 | aarch64 | arm64) ;;
+		armv6l | armv7l) die "Diphy Labs needs a 64-bit system, and this one is 32-bit. On a Raspberry Pi, install the 64-bit Raspberry Pi OS." ;;
+		*) die "Diphy Labs images are built for x86-64 and arm64, not $(uname -m)." ;;
+		esac ;;
 	Darwin) ;;
 	*) die "Diphy Labs installs on Linux or macOS." ;;
 	esac

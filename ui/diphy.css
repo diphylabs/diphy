@@ -86,7 +86,7 @@ h1.crumbs { display: inline-flex; align-items: center; margin: 0; font-family: v
 .crumbs > span { margin: 0 8px; color: var(--line-hi); font-weight: 400; }
 .crumbs > a:not(.brand) { color: var(--text); text-decoration: none; }
 .crumbs > a:not(.brand):hover, .crumbs > a:not(.brand):focus-visible { color: var(--strong); }
-/* A tool not yet tested on real signals: a quiet dashed tag beside its name, on its card and its page. */
+/* A tool not yet tested or measured on real signals: a quiet dashed tag beside its name, on its card and its page. */
 .xp-tag { display: inline-flex; align-items: center; margin-left: 8px; padding: 0 7px; border: 1px dashed var(--line-hi); border-radius: 999px;
   font: 500 11px/1.6 var(--font); letter-spacing: 0; color: var(--muted); white-space: nowrap; cursor: default; }
 /* The app's name is a quiet switcher: it looks like the title until hovered. Clicked, the apps menu drops

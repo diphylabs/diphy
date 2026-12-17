@@ -8,7 +8,7 @@ Questions and chat: [Discord](https://discord.gg/Tjb8PrbCw5).
 
 ## Ways to help
 
-- **Field reports.** Run a tool on a real radio and an antenna, then tell us what it heard and what it missed. Aircraft, Vessels, Sensors, the Receiver and the Observatory need these most, and the tools marked *Experimental* lose that label after their first real test.
+- **Field reports.** Run a tool on a real radio and an antenna, then tell us what it heard and what it missed. Aircraft, Vessels, Sensors, the Receiver and the Observatory need these most, and the tools marked *Experimental* lose that label after their first real test. The Observatory loses it once its detection and identification are measured against known signals.
 - **Bug reports.** Open an issue with the version, how the station is installed, the radios, and what you saw. The issue form asks for each of these.
 - **Fixes and features.** For anything bigger than a small fix, open an issue first and say what you plan to do. That way nobody spends a weekend on something that won't be merged, or that someone else is already doing.
 - **Docs and the Handbook.** Corrections to [docs/](docs/) and to the in-app Handbook are as welcome as code.

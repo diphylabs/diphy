@@ -40,8 +40,8 @@ type Tool struct {
 	// Under is the tool whose page shows this one (Drones on the Aircraft map): it keeps
 	// its own service and radios but gets no card or menu entry of its own.
 	Under string `json:"under,omitempty"`
-	// Experimental tools are not yet tested on real signals; their card and page say so
-	// until their first real test.
+	// Experimental tools are not yet tested on real signals, or not yet measured against
+	// known ones (the Observatory); their card and page say so until they are.
 	Experimental bool `json:"experimental,omitempty"`
 	// Builtin tools are pages of Labs itself (served from the shell), so always available.
 	Builtin bool `json:"-"`
@@ -133,7 +133,7 @@ var Groups = []string{"System", "Observe", "Decode", "Analyse", "Monitor", "Conn
 // Catalog lists the tools Labs knows about. A tool is available while its
 // service checks in; a planned tool would show in the launcher as what comes next.
 var Catalog = []Tool{
-	{ID: "observatory", Name: "Observatory", Group: "Observe", Status: Offline, Path: "/tools/observatory/", Icon: "spiral",
+	{ID: "observatory", Name: "Observatory", Group: "Observe", Status: Offline, Path: "/tools/observatory/", Icon: "spiral", Experimental: true,
 		Summary: "Sweeps 500 kHz – 2 GHz, tracks every emitter and fingerprints it.",
 		Range:   "500 kHz – 2 GHz", Uses: []string{"RTL-SDR", "HackRF"}},
 	{ID: "aircraft", Name: "Aircraft", Group: "Decode", Status: Offline, Path: "/tools/aircraft/", Icon: "plane",

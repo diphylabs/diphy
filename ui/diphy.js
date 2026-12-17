@@ -196,8 +196,8 @@
     }
   }
 
-  // A tool not yet tested on real signals says so beside its name (Labs' catalog marks it).
-  const xpTag = () => '<span class="xp-tag" title="Not yet tested on real signals: it may miss or misread what it hears.">experimental</span>';
+  // A tool not yet tested or measured on real signals says so beside its name (Labs' catalog marks it).
+  const xpTag = () => '<span class="xp-tag" title="Not yet tested or measured on real signals: it may miss or misread what it hears.">experimental</span>';
   function experimental(h1) {
     fetch('/api/labs/tools', { cache: 'no-store' }).then(r => r.json()).then(j => {
       const here = (j.tools || []).filter(t => t.path && location.pathname.startsWith(t.path))

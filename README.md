@@ -27,7 +27,7 @@
 | Feature | What it does | Built on | Status |
 |---|---|---|---|
 | **Radios** | Lend each radio to one tool at a time, move it between tools without restarting, or free it for SDR++, GQRX or rtl_433 | [SoapyRemote](https://github.com/pothosware/SoapyRemote) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
-| **Observatory** | Sweeps the spectrum as far as your radios reach, up to 6 GHz on a HackRF, then detects, identifies and stores signals | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Observatory** | Sweeps the spectrum as far as your radios reach, up to 6 GHz on a HackRF, then detects, identifies and stores signals | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-FFDD00?style=flat-square"> |
 | **Logbook** | Everything every tool heard, searchable, with tags, notes and watches | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Receiver** | A web receiver with decoders | [OpenWebRX+](https://github.com/luarvique/openwebrx) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Aircraft** | ADS-B and Mode S on a live map, with flight history | [dump1090&#8209;fa](https://github.com/flightaware/dump1090) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
@@ -41,7 +41,7 @@
 | **Science** | Meteor echoes, the hydrogen line and ionospheric Doppler | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-FFDD00?style=flat-square"> |
 | **Wildlife** | Radio tags on birds, bats and insects (Motus), and tracking collars | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-FFDD00?style=flat-square"> |
 
-**Experimental** tools are not yet tested on real signals, so they may miss or misread what they hear. Each loses the label after its first real test: if you run one, [tell us how it went](CONTRIBUTING.md).
+**Experimental** tools are not yet tested on real signals, or, like the Observatory's identification, not yet measured against known ones, so they may miss or misread what they hear. Each loses the label after its first real test: if you run one, [tell us how it went](CONTRIBUTING.md).
 
 Labs doesn't reinvent the decoders the community already trusts: it runs them, shares the radios between them over [SoapySDR](https://github.com/pothosware/SoapySDR) and [SoapyRemote](https://github.com/pothosware/SoapyRemote), and keeps what they hear in [TimescaleDB](https://github.com/timescale/timescaledb). Each keeps its own license, listed with versions in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and each release has their source attached.
 

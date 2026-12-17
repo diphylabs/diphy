@@ -5,11 +5,14 @@
 # binaries) are built once. Each image is pushed to the job's own registry as
 #   localhost:5000/<target><suffix>:ci
 # where it is scanned, and copied to ghcr.io from there on a release (publish-images.sh).
+# With OUTPUT=cacheonly the images are only built into the build cache, not pushed anywhere
+# (the push to main, which keeps the cache like main for the pull requests after it).
 #   bake-file.sh PLATFORM SUFFIX TARGET... > bake.json
 #
 # Build cache: each image keeps its own cache on ghcr.io, ghcr.io/<owner>/<repo>/cache:<target><suffix>
 # (one cache shared by several targets would keep only the last target's). Every run reads it,
-# whatever the branch or tag; only runs with CACHE_WRITE=true (the weekly and manual runs) write it.
+# whatever the branch or tag; only runs with CACHE_WRITE=true (a push to main, the weekly and
+# manual runs) write it.
 # GitHub's own Actions cache does not do here: a pull request cannot read what a tag or another
 # branch saved, and one full build fills most of its 10 GB.
 #
@@ -28,6 +31,12 @@ case "${GITHUB_REF:-}" in
 esac
 cache=$(tr '[:upper:]' '[:lower:]' <<< "ghcr.io/${GITHUB_REPOSITORY:-diphylabs/diphy}/cache")
 cache_write=${CACHE_WRITE:-false}
+cacheonly=false
+case "${OUTPUT:-registry}" in
+  registry) ;;
+  cacheonly) cacheonly=true; [ "$cache_write" = true ] || { echo "bake-file.sh: OUTPUT=cacheonly needs CACHE_WRITE=true" >&2; exit 1; } ;;
+  *) echo "bake-file.sh: OUTPUT is registry or cacheonly, not $OUTPUT" >&2; exit 1 ;;
+esac
 # What the diphy and observatory binaries report as their version.
 case "${GITHUB_REF:-}" in
   refs/tags/v*) version=${GITHUB_REF#refs/tags/v} ;;
@@ -41,6 +50,7 @@ jq -n \
   --arg platform "$platform" --arg suffix "$suffix" --arg day "$day" --arg version "$version" \
   --arg source "${GITHUB_SERVER_URL:-https://github.com}/$repo" --arg revision "${GITHUB_SHA:-}" \
   --arg created "$(date -u +%FT%TZ)" --arg cache "$cache" --argjson cache_write "$cache_write" \
+  --argjson cacheonly "$cacheonly" \
   '$ARGS.positional as $targets | {
     group: {default: {targets: $targets}},
     target: (reduce $targets[] as $t ({}; .[$t] = {
@@ -63,11 +73,11 @@ jq -n \
         "org.opencontainers.image.created": $created,
         "org.opencontainers.image.licenses": "AGPL-3.0-or-later"
       },
-      tags: ["localhost:5000/\($t)\($suffix):ci"],
+      tags: (if $cacheonly then [] else ["localhost:5000/\($t)\($suffix):ci"] end),
       "cache-from": ["type=registry,ref=\($cache):\($t)\($suffix)"],
       "cache-to": (if $cache_write
         then ["type=registry,ref=\($cache):\($t)\($suffix),mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true"]
         else [] end),
-      output: ["type=registry,registry.insecure=true"]
+      output: (if $cacheonly then ["type=cacheonly"] else ["type=registry,registry.insecure=true"] end)
     }))
   }' --args "$@"

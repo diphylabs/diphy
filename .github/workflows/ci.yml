@@ -31,6 +31,10 @@
 #          attestation of every published image (verify: gh attestation verify
 #          oci://ghcr.io/<owner>/<repo>/<image>:<tag> -R <owner>/<repo>). A job of its own so that
 #          only it, never a job running a pull request's code, can write to releases or sign.
+#   cache  (push to main only; ubuntu-latest and ubuntu-24.04-arm) the images the push changed,
+#          code included, built into the build cache and nowhere else: no checks (they ran on the
+#          pull request), no scan, nothing published. It keeps the cache like main, so the pull
+#          requests after it build from warm layers.
 #   codeql (public repository only) CodeQL over the Go code, its findings under the Security tab.
 #          On a private repository it needs GitHub Advanced Security, so it is skipped there and
 #          costs no minutes.
@@ -43,9 +47,9 @@
 #                    made, with the third-party sources and the SBOMs attached
 #   Mondays, manual  the checks (all history for secrets), every image built and scanned
 #                    against fresh CVE data; nothing published
-# A push to main runs nothing: its commits were checked on their pull request.
-# Builds read their layer cache from ghcr.io/<owner>/<repo>/cache, which the weekly and manual runs
-# write (bake-file.sh); pull requests and tags only read it.
+#   push to main     only the cache job: its commits were checked on their pull request
+# Builds read their layer cache from ghcr.io/<owner>/<repo>/cache, which a push to main and the
+# weekly and manual runs write (bake-file.sh); pull requests and tags only read it.
 # Nothing with a HIGH or CRITICAL finding is merged or published. Once branch protection is
 # available (a paid plan, or a public repository), require "Checks and images" and "Images arm64"
 # (a skipped arm64 job counts as passed).
@@ -56,6 +60,7 @@ name: CI
 on:
   pull_request:
   push:
+    branches: [main] # the cache job only
     tags: ["v*"]
   schedule:
     - cron: "17 5 * * 1" # Mondays: full-history secret scan, fresh CVE data, every image rebuilt
@@ -79,8 +84,11 @@ env:
   TRIVY_IGNORE_UNFIXED: "true" # findings with no fixed version yet are reported only once a fix exists
   TRIVY_IGNOREFILE: .security/trivy-ignore.yaml
   PUBLISH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-  # Who writes the build cache on ghcr.io (bake-file.sh): the weekly run, and a manual run to fill it.
-  CACHE_WRITE: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+  # Who writes the build cache on ghcr.io (bake-file.sh): a push to main, the weekly run, and a
+  # manual run to fill it.
+  CACHE_WRITE: >-
+    ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
   changes:
@@ -104,11 +112,13 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: .github/scripts/changed-images.sh
 
   ci:
     name: Checks and images
     needs: [changes]
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -276,7 +286,7 @@ jobs:
   arm64:
     name: Images arm64
     needs: [changes]
-    if: needs.changes.outputs.arm64 != ''
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.changes.outputs.arm64 != '' }}
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
@@ -418,12 +428,60 @@ jobs:
         with:
           subject-checksums: ${{ runner.temp }}/published.sha256
 
+  # A push to main: the images it changed, built into the cache only (bake-file.sh OUTPUT=cacheonly).
+  cache:
+    name: Build cache (${{ matrix.arch }})
+    needs: [changes]
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.changes.outputs.any == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest, platform: linux/amd64, suffix: "" }
+          - { arch: arm64, runner: ubuntu-24.04-arm, platform: linux/arm64, suffix: "-arm64" }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write # to write the build cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Every image needs more disk than the runner leaves free; none of these SDKs is used.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/share/powershell
+          df -h /
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to ghcr.io (build cache)
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: docker login ghcr.io --username "$GHCR_USER" --password-stdin <<< "$GHCR_TOKEN"
+      - name: Bake definition
+        env:
+          TARGETS: ${{ needs.changes.outputs.amd64 }}
+          OUTPUT: cacheonly
+          PLATFORM: ${{ matrix.platform }}
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          .github/scripts/bake-file.sh "$PLATFORM" "$SUFFIX" "${targets[@]}" > "$RUNNER_TEMP/bake.json"
+      - name: Build into the cache
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+        with:
+          source: .
+          files: ${{ runner.temp }}/bake.json
+
   codeql:
     name: CodeQL
     # Free on a public repository; on a private one it needs GitHub Advanced Security. Until the
     # repository is public this job is skipped, which costs nothing. Its findings show under the
     # Security tab; a ruleset on main makes high and critical ones block the merge.
-    if: github.event.repository.visibility == 'public'
+    if: github.event.repository.visibility == 'public' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: read

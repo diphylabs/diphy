@@ -1,8 +1,9 @@
 # The images CI builds, scans and publishes, and the files each is made from.
 # .github/scripts/changed-images.sh picks the images a pull request builds and scans: those whose
 # files it changes, leaving out changes to code alone (see code below), and the published images
-# it scans again when it changes only the scan rules (see rescan below). A v* tag, the weekly run
-# and manual runs build every image; only a v* tag publishes them.
+# it scans again when it changes only the scan rules (see rescan below). A push to main builds the
+# images whose files it changes, code included, into the build cache only. A v* tag, the weekly
+# run and manual runs build every image; only a v* tag publishes them.
 #
 # A path ending in / is a directory (everything under it); any other path is one file.
 # @name stands for the paths listed under groups.name.

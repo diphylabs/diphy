@@ -5,6 +5,8 @@
 #                             changes to code alone (the paths under code); a change to a path
 #                             under always builds every image. A change to a path under rescan
 #                             (the scan rules) scans again the published images it does not build
+#   push to main              the images whose files the push changes, code included, to
+#                             build into the cache only (every image when the range is unknown)
 #   v* tag, schedule, manual  every image
 #   anything else             none
 # Writes to $GITHUB_OUTPUT:
@@ -96,6 +98,33 @@ case "${EVENT:-}:${GITHUB_REF:-}" in
       for i in "${images[@]}"; do
         [[ " ${selected[*]+"${selected[*]}"} " == *" $i "* ]] || rescan+=("$i")
       done
+    fi ;;
+  push:refs/heads/main)
+    # Builds only to keep the layer cache like main, for the pull requests after it: code counts.
+    # PUSH_BEFORE is all zeros when the branch is new
+    if [ -n "${PUSH_BEFORE:-}" ] && [ -n "${PUSH_BEFORE//0/}" ] && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+      mapfile -t changed < <(git diff --name-only "$PUSH_BEFORE" "${GITHUB_SHA:?}")
+      echo "Changed files (${#changed[@]}), $PUSH_BEFORE..$GITHUB_SHA:"
+      printf '  %s\n' "${changed[@]}"
+      rebuild_all=0
+      for f in "${changed[@]}"; do
+        if matches_any "$f" "${always[@]}"; then
+          echo "$f is used by every image"; rebuild_all=1; break
+        fi
+      done
+      if [ "$rebuild_all" = 1 ]; then
+        selected=("${images[@]}")
+      else
+        for i in "${images[@]}"; do
+          mapfile -t ps < <(paths_of "$i")
+          for f in "${changed[@]}"; do
+            if matches_any "$f" "${ps[@]}"; then selected+=("$i"); break; fi
+          done
+        done
+      fi
+    else
+      echo "push to main: the commits before are unknown, every image"
+      selected=("${images[@]}")
     fi ;;
   push:refs/tags/v*|schedule:*|workflow_dispatch:*)
     echo "${EVENT} ${GITHUB_REF:-}: every image"

@@ -82,6 +82,15 @@ Each tool runs in its own container. Labs lends the radios, collects what the to
 
 - **Vulnerabilities:** see [SECURITY.md](SECURITY.md), and please don't open a public issue for one.
 
+## Built with AI
+
+Labs is built by one person with an AI coding assistant (Claude Code). It helps write the code, tests and docs, and run the project's admin. Commits it helped write carry a `Co-Authored-By: Claude` line.
+
+- **A person answers for every change.** I read and run each change before it goes in, and it passes the same checks as any other. I've worked 11 years in application security and have a background in telecom engineering.
+- **Proven tools do the decoding.** dump1090-fa, AIS-catcher, OpenWebRX+ and rtl_433 decode the signals. Labs shares the radios between them and keeps what they hear.
+- **The Observatory's guesses are guesses.** I'm not a DSP engineer, and its detection and identification criteria were worked out with AI. They haven't been measured against known signals yet. If you know DSP, your help is very welcome.
+- **The Assistant is something else.** It's a tool in Labs that can use a language model, but only one you run on your own model server. Labs runs no model itself.
+
 ## Documentation
 
 - [Running a station](docs/install.md): setup, sign-in, macOS, Linux, offline use, remote radio hosts

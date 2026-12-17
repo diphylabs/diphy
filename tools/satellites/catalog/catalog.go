@@ -9,7 +9,6 @@ package catalog
 
 import (
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 	"time"
@@ -251,6 +250,3 @@ func ForGroups(all []Satellite, setting string) ([]Satellite, error) {
 func FormatFreq(f float64) string {
 	return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.4f", f/1e6), "0"), ".") + " MHz"
 }
-
-// Round to a kHz, for keys.
-func RoundKHz(f float64) float64 { return math.Round(f/1e3) * 1e3 }

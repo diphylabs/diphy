@@ -30,7 +30,6 @@ const (
 )
 
 var xke = 60.0 / math.Sqrt(earthRadiusKm*earthRadiusKm*earthRadiusKm/muKm3s2)
-var tumin = 1 / xke
 
 // Sat is an element set made ready to propagate.
 type Sat struct {

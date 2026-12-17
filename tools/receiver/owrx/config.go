@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -248,16 +247,6 @@ func stepFor(mode string) int {
 		return 12500
 	}
 	return 500
-}
-
-// SortedIDs lists the sdr ids of the radios, sorted.
-func SortedIDs(radios []Radio) []string {
-	ids := make([]string, 0, len(radios))
-	for _, r := range radios {
-		ids = append(ids, SdrID(r.Name))
-	}
-	sort.Strings(ids)
-	return ids
 }
 
 func parseHz(s string) (float64, error) {

@@ -197,31 +197,7 @@ func (m *Manager) RemoteGone(names []string) {
 	}
 }
 
-// IsRemote reports whether name belongs to a connected agent.
-func (m *Manager) IsRemote(name string) bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	r := m.remotes[name]
-	return r != nil && r.connected
-}
-
 func (m *Manager) DeviceID(name string) uint { return m.broker.DeviceID(name) }
-
-// Connected reports whether a scanner's radio is answering: it is producing sweep
-// rows (or capturing) right now. A scanner retrying a missing device is not.
-func (m *Manager) Connected(name string) bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	var st sdr.Status
-	if r := m.runners[name]; r != nil {
-		st = r.Status()
-	} else if r := m.remotes[name]; r != nil && r.connected {
-		st = r.st
-	} else {
-		return false
-	}
-	return st.State == "scanning" || st.State == "capturing" || (!st.LastRow.IsZero() && time.Since(st.LastRow) < 15*time.Second && st.State != "backoff" && st.State != "stopped")
-}
 
 func (m *Manager) Threshold(name string) float64 {
 	m.mu.RLock()
@@ -295,15 +271,6 @@ func (m *Manager) Statuses() []DeviceStatus {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
-}
-
-// TouchDevices stamps last_seen for scanners that produced data recently.
-func (m *Manager) TouchDevices() {
-	for _, st := range m.Statuses() {
-		if st.ID != 0 && time.Since(st.LastRow) < time.Minute {
-			m.broker.Touch(st.Name, st.LastRow)
-		}
-	}
 }
 
 // capturer is a scanner able to record a frequency right now.

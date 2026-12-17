@@ -200,12 +200,6 @@ func (d *Decoder) Status() sdr.Status {
 	return d.st
 }
 
-func (d *Decoder) Running() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.cancel != nil
-}
-
 func (d *Decoder) set(f func(*sdr.Status)) {
 	d.mu.Lock()
 	f(&d.st)

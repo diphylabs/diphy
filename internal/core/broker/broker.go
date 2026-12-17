@@ -279,19 +279,6 @@ func (b *Broker) Forget(name string) error {
 	return nil
 }
 
-// SetOnline marks a device reachable or not. A device going offline loses its lease.
-func (b *Broker) SetOnline(name string, on bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if _, ok := b.devices[name]; !ok {
-		return
-	}
-	b.online[name] = on
-	if !on {
-		delete(b.leases, name)
-	}
-}
-
 // ToolGone takes a tool's attached devices offline and ends all its leases.
 func (b *Broker) ToolGone(tool string) {
 	b.mu.Lock()

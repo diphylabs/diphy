@@ -2,26 +2,30 @@
 # scanned when a change can affect them, and published to ghcr.io/<owner>/<repo>/<target> only
 # on a release tag.
 #
-# Built to spend few runner minutes (a private fork is billed per job, in whole minutes), so
-# there is one job per architecture, not one per check or per image:
+# One job per architecture, not one per check or per image, so a private fork (billed per job, in
+# whole minutes) spends few minutes:
+#   changes (ubuntu-latest) the images to build, and the published ones to scan again
+#          (.github/images.yaml, changed-images.sh), so that both image jobs start at once
 #   ci     (ubuntu-latest) in order:
-#            changes     the images to build (.github/images.yaml, changed-images.sh)
 #            DCO (on a pull request, every commit it adds is signed off: CONTRIBUTING.md),
 #            exceptions, secrets (gitleaks over the commits the change adds; all history on the
 #            weekly run), SAST (Semgrep: Go, gosec, Dockerfile and GitHub Actions rules, ERROR
 #            severity), SCA (Trivy over go.mod and the Dockerfile), Go (build, vet, test),
 #            govulncheck (the vulnerabilities the code reaches): each runs and reports even
 #            when one before it failed
+#            rescan      when a pull request changes only the scan rules: the published images
+#                        it does not build, scanned again for amd64 and arm64 (no build)
 #            images      only once every check passed: built in one buildx bake (so shared stages
 #                        and the Go binaries are built once), pushed to the job's own registry,
 #                        scanned by Trivy (OS packages, Go binaries, other libraries, secrets),
 #                        and on a v* tag copied to ghcr.io exactly as scanned
-#   arm64  (ubuntu-24.04-arm) the same images again for linux/arm64, the same way, after ci
-#          passed. Native: under QEMU, apt in the Receiver's base fails to read its package
-#          lists ("getline (12: Cannot allocate memory)"). On a v* tag both jobs push their
-#          images by digest, and this one tags a multi-arch index of each pair
-#          (publish-index.sh), so labs:<tag> serves amd64 and arm64.
-#   release (v* tag only, once the images are published) the GitHub release, with the source of
+#   arm64  (ubuntu-24.04-arm) the same images again for linux/arm64, the same way, alongside ci.
+#          Native: under QEMU, apt in the Receiver's base fails to read its package lists
+#          ("getline (12: Cannot allocate memory)"). On a v* tag both jobs push their images by
+#          digest only, which nothing points at until the release job tags them.
+#   release (v* tag only, once the checks passed and the images are published) a multi-arch index
+#          of each pair of images, tagged (publish-index.sh), so labs:<tag> serves amd64 and
+#          arm64; then the GitHub release, with the source of
 #          the GPL and AGPL programs in the images (release-sources.sh) and the CycloneDX SBOM of
 #          each published image (release-sboms.sh) attached, and a signed SLSA build provenance
 #          attestation of every published image (verify: gh attestation verify
@@ -33,12 +37,15 @@
 #
 # When it runs:
 #   pull request     the checks; the images whose files it changes, leaving out changes to code
-#                    alone, which go build/vet/test and the scans cover (images.yaml)
+#                    alone, which go build/vet/test and the scans cover (images.yaml); when it
+#                    changes the scan rules, the published images it does not build, scanned again
 #   v* tag           the checks and every image, then the images are published and the release
 #                    made, with the third-party sources and the SBOMs attached
 #   Mondays, manual  the checks (all history for secrets), every image built and scanned
 #                    against fresh CVE data; nothing published
 # A push to main runs nothing: its commits were checked on their pull request.
+# Builds read their layer cache from ghcr.io/<owner>/<repo>/cache, which the weekly and manual runs
+# write (bake-file.sh); pull requests and tags only read it.
 # Nothing with a HIGH or CRITICAL finding is merged or published. Once branch protection is
 # available (a paid plan, or a public repository), require "Checks and images" and "Images arm64"
 # (a skipped arm64 job counts as passed).
@@ -72,24 +79,25 @@ env:
   TRIVY_IGNORE_UNFIXED: "true" # findings with no fixed version yet are reported only once a fix exists
   TRIVY_IGNOREFILE: .security/trivy-ignore.yaml
   PUBLISH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+  # Who writes the build cache on ghcr.io (bake-file.sh): the weekly run, and a manual run to fill it.
+  CACHE_WRITE: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
 jobs:
-  ci:
-    name: Checks and images
+  changes:
+    name: Images to build
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write # used only on a v* tag, to publish
     outputs:
       amd64: ${{ steps.changes.outputs.amd64 }}
       arm64: ${{ steps.changes.outputs.arm64 }}
-      untagged: ${{ steps.publish.outputs.untagged }} # <target>@<digest>, for the multi-arch index
+      any: ${{ steps.changes.outputs.any }}
+      rescan: ${{ steps.changes.outputs.rescan }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-
       - id: changes
         name: Images to build
         env:
@@ -98,10 +106,25 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: .github/scripts/changed-images.sh
 
+  ci:
+    name: Checks and images
+    needs: [changes]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # to read the build cache; to write it on the weekly run; to publish on a v* tag
+    outputs:
+      untagged: ${{ steps.publish.outputs.untagged }} # <target>@<digest>, for the multi-arch index
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       # The runner's preinstalled SDKs leave too little disk for every image; none is used here.
       # Deleting them takes a minute, so it runs in the background while the checks do.
       - name: Free disk space (in the background)
-        if: steps.changes.outputs.any == 'true'
+        if: needs.changes.outputs.any == 'true'
         run: |
           {
             sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
@@ -171,29 +194,49 @@ jobs:
       - name: Go vulnerabilities (govulncheck)
         if: ${{ !cancelled() }}
         run: .github/scripts/govulncheck.sh
+      # A pull request that changes only the scan rules: the published images it does not build,
+      # scanned again with them, instead of building every image (images.yaml, rescan).
+      - name: Scan the published images again
+        if: ${{ !cancelled() && needs.changes.outputs.rescan != '' }}
+        env:
+          TARGETS: ${{ needs.changes.outputs.rescan }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          published=ghcr.io/${GITHUB_REPOSITORY,,}
+          status=0
+          PUBLISHED=$published PLATFORM=linux/amd64 .github/scripts/scan-images.sh "" "${targets[@]}" || status=1
+          PUBLISHED=$published PLATFORM=linux/arm64 .github/scripts/scan-images.sh -arm64 "${targets[@]}" || status=1
+          exit "$status"
 
       # ---- images: only once every check passed
       - name: Wait for the disk space
-        if: steps.changes.outputs.any == 'true'
+        if: needs.changes.outputs.any == 'true'
         run: |
           for _ in $(seq 150); do [ -e "$RUNNER_TEMP/disk-freed" ] && break; sleep 2; done
           df -h /
       - name: Start the job's registry
-        if: steps.changes.outputs.any == 'true'
+        if: needs.changes.outputs.any == 'true'
         run: docker run -d --name registry -p 127.0.0.1:5000:5000 "$REGISTRY_IMAGE"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: steps.changes.outputs.any == 'true'
+        if: needs.changes.outputs.any == 'true'
         with:
           driver-opts: network=host # so the builder reaches the registry at localhost:5000
-      - name: Bake definition
-        if: steps.changes.outputs.any == 'true'
+      # The build cache on ghcr.io: read on every run, written on the weekly and manual runs.
+      - name: Log in to ghcr.io (build cache)
+        if: needs.changes.outputs.any == 'true'
         env:
-          TARGETS: ${{ steps.changes.outputs.amd64 }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: docker login ghcr.io --username "$GHCR_USER" --password-stdin <<< "$GHCR_TOKEN"
+      - name: Bake definition
+        if: needs.changes.outputs.any == 'true'
+        env:
+          TARGETS: ${{ needs.changes.outputs.amd64 }}
         run: |
           read -ra targets <<< "$TARGETS"
           .github/scripts/bake-file.sh linux/amd64 "" "${targets[@]}" > "$RUNNER_TEMP/bake.json"
       - name: Build
-        if: steps.changes.outputs.any == 'true'
+        if: needs.changes.outputs.any == 'true'
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         env:
           BUILDX_NO_DEFAULT_ATTESTATIONS: "1" # a plain image, as Trivy scans it and ghcr.io serves it
@@ -201,9 +244,9 @@ jobs:
           source: .
           files: ${{ runner.temp }}/bake.json
       - name: Scan images
-        if: steps.changes.outputs.any == 'true'
+        if: needs.changes.outputs.any == 'true'
         env:
-          TARGETS: ${{ steps.changes.outputs.amd64 }}
+          TARGETS: ${{ needs.changes.outputs.amd64 }}
         run: |
           read -ra targets <<< "$TARGETS"
           .github/scripts/scan-images.sh "" "${targets[@]}"
@@ -211,10 +254,10 @@ jobs:
       # tags the multi-arch index of each.
       - id: publish
         name: Publish
-        if: steps.changes.outputs.any == 'true' && env.PUBLISH == 'true'
+        if: needs.changes.outputs.any == 'true' && env.PUBLISH == 'true'
         env:
-          TARGETS: ${{ steps.changes.outputs.amd64 }}
-          MULTIARCH: ${{ steps.changes.outputs.arm64 }}
+          TARGETS: ${{ needs.changes.outputs.amd64 }}
+          MULTIARCH: ${{ needs.changes.outputs.arm64 }}
           REGISTRY_AUTH_FILE: ${{ runner.temp }}/registry-auth.json
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -232,14 +275,16 @@ jobs:
 
   arm64:
     name: Images arm64
-    needs: [ci]
-    if: needs.ci.outputs.arm64 != ''
+    needs: [changes]
+    if: needs.changes.outputs.arm64 != ''
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
-      packages: write # used only on a v* tag, to publish
+      packages: write # to read the build cache; to write it on the weekly run; to publish on a v* tag
+    outputs:
+      untagged: ${{ steps.publish.outputs.untagged }} # <target>@<digest>, for the multi-arch index
     env:
-      TARGETS: ${{ needs.ci.outputs.arm64 }}
+      TARGETS: ${{ needs.changes.outputs.arm64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -262,6 +307,11 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: network=host
+      - name: Log in to ghcr.io (build cache)
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: docker login ghcr.io --username "$GHCR_USER" --password-stdin <<< "$GHCR_TOKEN"
       - name: Bake definition
         run: |
           read -ra targets <<< "$TARGETS"
@@ -277,25 +327,18 @@ jobs:
         run: |
           read -ra targets <<< "$TARGETS"
           .github/scripts/scan-images.sh -arm64 "${targets[@]}"
+      # By digest only: the release job tags the multi-arch index once the checks passed.
       - id: publish
         name: Publish
         if: env.PUBLISH == 'true'
         env:
-          MULTIARCH: ${{ needs.ci.outputs.arm64 }}
+          MULTIARCH: ${{ needs.changes.outputs.arm64 }}
           REGISTRY_AUTH_FILE: ${{ runner.temp }}/registry-auth.json
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           read -ra targets <<< "$TARGETS"
           .github/scripts/publish-images.sh -arm64 "${targets[@]}"
-      - name: Publish multi-arch
-        if: env.PUBLISH == 'true'
-        env:
-          AMD64: ${{ needs.ci.outputs.untagged }}
-          ARM64: ${{ steps.publish.outputs.untagged }}
-          GHCR_USER: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .github/scripts/publish-index.sh "$AMD64" "$ARM64"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -306,7 +349,7 @@ jobs:
 
   release:
     name: Release
-    needs: [ci, arm64]
+    needs: [changes, ci, arm64]
     # arm64 is skipped when no image is built for arm64; a v* tag builds every image, so it runs.
     if: >-
       always() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -314,12 +357,23 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # the release and its files
+      packages: write # to tag the multi-arch images
       id-token: write # a Sigstore certificate for this workflow, to sign the attestation
       attestations: write # to store the attestation, under the repository's Attestations
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # One index of each image's amd64 and arm64 digests, tagged 1.2.0, latest ...: the step
+      # that makes the images visible, so it waits for both image jobs and the checks.
+      - name: Publish multi-arch
+        if: needs.arm64.result == 'success'
+        env:
+          AMD64: ${{ needs.ci.outputs.untagged }}
+          ARM64: ${{ needs.arm64.outputs.untagged }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/publish-index.sh "$AMD64" "$ARM64"
       - name: Release with the third-party sources
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -336,18 +390,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-          AMD64: ${{ needs.ci.outputs.amd64 }}
-          ARM64: ${{ needs.ci.outputs.arm64 }}
+          AMD64: ${{ needs.changes.outputs.amd64 }}
+          ARM64: ${{ needs.changes.outputs.arm64 }}
         run: .github/scripts/release-sboms.sh "$TAG" "$RUNNER_TEMP/artifacts" "$AMD64" "$ARM64"
       # Every image the ci and arm64 jobs published, by digest, and each multi-arch index: one
       # attestation, signed through Sigstore, that they were built by this workflow from this
       # tag's commit.
       - name: Images to attest
         env:
-          AMD64: ${{ needs.ci.outputs.amd64 }}
-          ARM64: ${{ needs.ci.outputs.arm64 }}
+          AMD64: ${{ needs.changes.outputs.amd64 }}
+          ARM64: ${{ needs.changes.outputs.arm64 }}
         run: |
-          cat "$RUNNER_TEMP"/artifacts/reports*/published.sha256 > "$RUNNER_TEMP/published.sha256"
+          # the images, from the image jobs' reports; the indexes, from Publish multi-arch above
+          { cat "$RUNNER_TEMP"/artifacts/reports*/published.sha256
+            [ ! -f reports/published.sha256 ] || cat reports/published.sha256; } > "$RUNNER_TEMP/published.sha256"
           cat "$RUNNER_TEMP/published.sha256"
           read -ra amd64 <<< "$AMD64"
           read -ra arm64 <<< "$ARM64"

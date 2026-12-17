@@ -6,14 +6,28 @@
 #   localhost:5000/<target><suffix>:ci
 # where it is scanned, and copied to ghcr.io from there on a release (publish-images.sh).
 #   bake-file.sh PLATFORM SUFFIX TARGET... > bake.json
-# Each image keeps its own GitHub Actions cache scope (<target><suffix>): one scope shared by
-# several targets would keep only the last target's cache.
+#
+# Build cache: each image keeps its own cache on ghcr.io, ghcr.io/<owner>/<repo>/cache:<target><suffix>
+# (one cache shared by several targets would keep only the last target's). Every run reads it,
+# whatever the branch or tag; only runs with CACHE_WRITE=true (the weekly and manual runs) write it.
+# GitHub's own Actions cache does not do here: a pull request cannot read what a tag or another
+# branch saved, and one full build fills most of its 10 GB.
+#
+# The dates passed to the Dockerfile (BASE_DATE and the others) make it fetch again what changes
+# outside the repository: Alpine and Debian updates, the map, the satellites' orbital elements, the
+# aircraft data. A release fetches them on its day. Other runs use the ISO week (2026-W51), so the
+# weekly run's cache serves the pull requests of the whole week.
 set -euo pipefail
 platform=$1 suffix=$2
 shift 2
 [ "$#" -gt 0 ] || { echo "bake-file.sh: no target" >&2; exit 1; }
 
-day=$(date -u +%F)
+case "${GITHUB_REF:-}" in
+  refs/tags/v*) day=$(date -u +%F) ;;
+  *) day=$(date -u +%G-W%V) ;;
+esac
+cache=$(tr '[:upper:]' '[:lower:]' <<< "ghcr.io/${GITHUB_REPOSITORY:-diphylabs/diphy}/cache")
+cache_write=${CACHE_WRITE:-false}
 # What the diphy and observatory binaries report as their version.
 case "${GITHUB_REF:-}" in
   refs/tags/v*) version=${GITHUB_REF#refs/tags/v} ;;
@@ -26,7 +40,7 @@ repo=${GITHUB_REPOSITORY:-diphylabs/diphy}
 jq -n \
   --arg platform "$platform" --arg suffix "$suffix" --arg day "$day" --arg version "$version" \
   --arg source "${GITHUB_SERVER_URL:-https://github.com}/$repo" --arg revision "${GITHUB_SHA:-}" \
-  --arg created "$(date -u +%FT%TZ)" \
+  --arg created "$(date -u +%FT%TZ)" --arg cache "$cache" --argjson cache_write "$cache_write" \
   '$ARGS.positional as $targets | {
     group: {default: {targets: $targets}},
     target: (reduce $targets[] as $t ({}; .[$t] = {
@@ -50,8 +64,10 @@ jq -n \
         "org.opencontainers.image.licenses": "AGPL-3.0-or-later"
       },
       tags: ["localhost:5000/\($t)\($suffix):ci"],
-      "cache-from": ["type=gha,scope=\($t)\($suffix)"],
-      "cache-to": ["type=gha,mode=max,ignore-error=true,scope=\($t)\($suffix)"],
+      "cache-from": ["type=registry,ref=\($cache):\($t)\($suffix)"],
+      "cache-to": (if $cache_write
+        then ["type=registry,ref=\($cache):\($t)\($suffix),mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true"]
+        else [] end),
       output: ["type=registry,registry.insecure=true"]
     }))
   }' --args "$@"

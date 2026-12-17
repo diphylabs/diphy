@@ -3,13 +3,15 @@
 # Picks the images to build and scan from .github/images.yaml:
 #   pull request              the images whose files the pull request changes, leaving out
 #                             changes to code alone (the paths under code); a change to a path
-#                             under always builds every image
+#                             under always builds every image. A change to a path under rescan
+#                             (the scan rules) scans again the published images it does not build
 #   v* tag, schedule, manual  every image
 #   anything else             none
 # Writes to $GITHUB_OUTPUT:
 #   amd64  the images to build for linux/amd64, space-separated
 #   arm64  the images to build for linux/arm64: the same ones
 #   any    true when amd64 is not empty
+#   rescan the published images to scan again (both platforms), space-separated
 # Also fails if a COPY source in the Dockerfile belongs to no image and is not unpublished.
 # Needs yq (v4), jq and the full git history.
 set -euo pipefail
@@ -42,6 +44,7 @@ paths_of() {
 mapfile -t images < <(yq -r '.images | keys | .[]' "$cfg")
 mapfile -t always < <(yq -r '.always[]' "$cfg")
 mapfile -t code < <(yq -r '.code // [] | .[]' "$cfg")
+mapfile -t rescan_paths < <(yq -r '.rescan // [] | .[]' "$cfg")
 
 # ---- every COPY source in the Dockerfile must belong to an image or be unpublished
 mapfile -t known < <({ for i in "${images[@]}"; do paths_of "$i"; done; yq -r '.always[], .unpublished[]' "$cfg"; } | sort -u)
@@ -61,16 +64,20 @@ done < <(grep -E '^(COPY|ADD) ' Dockerfile | grep -v -- '--from=' | grep -vE 'ht
 [ "$missing" = 0 ] || exit 1
 
 # ---- which images
-selected=()
+selected=() rescan=()
 case "${EVENT:-}:${GITHUB_REF:-}" in
   pull_request:*)
     mapfile -t changed < <(git diff --name-only "$PR_BASE...$PR_HEAD")
     echo "Changed files (${#changed[@]}), $PR_BASE...$PR_HEAD:"
     printf '  %s\n' "${changed[@]}"
-    rebuild_all=0 considered=()
+    rebuild_all=0 rescan_all=0 considered=()
     for f in "${changed[@]}"; do
       if matches_any "$f" "${always[@]}"; then
         echo "$f is used by every image"; rebuild_all=1; break
+      fi
+      # the scan rules: no image changes, the published ones are scanned again below
+      if [ "${#rescan_paths[@]}" -gt 0 ] && matches_any "$f" "${rescan_paths[@]}"; then
+        echo "$f changes how images are scanned"; rescan_all=1; continue
       fi
       # code alone is compiled, tested and scanned without building the images
       matches_any "$f" "${code[@]}" || considered+=("$f")
@@ -83,6 +90,11 @@ case "${EVENT:-}:${GITHUB_REF:-}" in
         for f in "${considered[@]}"; do
           if matches_any "$f" "${ps[@]}"; then selected+=("$i"); break; fi
         done
+      done
+    fi
+    if [ "$rescan_all" = 1 ]; then
+      for i in "${images[@]}"; do
+        [[ " ${selected[*]+"${selected[*]}"} " == *" $i "* ]] || rescan+=("$i")
       done
     fi ;;
   push:refs/tags/v*|schedule:*|workflow_dispatch:*)
@@ -103,3 +115,5 @@ else
 fi
 echo "amd64=${selected[*]+"${selected[*]}"}" >> "$out"
 echo "arm64=${arm64[*]+"${arm64[*]}"}" >> "$out"
+[ "${#rescan[@]}" -eq 0 ] || echo "Published images to scan again: ${rescan[*]}"
+echo "rescan=${rescan[*]+"${rescan[*]}"}" >> "$out"

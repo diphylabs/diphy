@@ -1,6 +1,7 @@
 # The images CI builds, scans and publishes, and the files each is made from.
 # .github/scripts/changed-images.sh picks the images a pull request builds and scans: those whose
-# files it changes, leaving out changes to code alone (see code below). A v* tag, the weekly run
+# files it changes, leaving out changes to code alone (see code below), and the published images
+# it scans again when it changes only the scan rules (see rescan below). A v* tag, the weekly run
 # and manual runs build every image; only a v* tag publishes them.
 #
 # A path ending in / is a directory (everything under it); any other path is one file.
@@ -19,15 +20,20 @@ always:
   - .github/workflows/ci.yml
   - .github/scripts/changed-images.sh
   - .github/scripts/bake-file.sh
-  - .github/scripts/scan-images.sh
-  - .github/scripts/trivy.sh
-  - .github/scripts/trivy-gate.sh
-  - .security/trivy-ignore.yaml
   - LICENSE
   - THIRD_PARTY_NOTICES.md
 
+# A change to any of these changes only how images are scanned, not what is in them: on a pull
+# request, the published images (<image>:latest, amd64 and arm64) that it does not build are
+# scanned again with the new rules, and nothing is built for them.
+rescan:
+  - .security/trivy-ignore.yaml
+  - .github/scripts/scan-images.sh
+  - .github/scripts/trivy.sh
+  - .github/scripts/trivy-gate.sh
+
 # On a pull request, a change to these paths alone builds no image: go build, go vet and go test
-# # compile and test the code, Semgrep and Trivy (go.mod) scan it, and every image is built and
+# compile and test the code, Semgrep and Trivy (go.mod) scan it, and every image is built and
 # scanned before a release is published. A change to anything else an image is made from (the
 # Dockerfile, the SoapySDR pieces, the CI files above) still builds it on the pull request.
 code:

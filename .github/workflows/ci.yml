@@ -37,7 +37,8 @@
 #          requests after it build from warm layers.
 #   codeql (public repository only) CodeQL over the Go code, its findings under the Security tab.
 #          On a private repository it needs GitHub Advanced Security, so it is skipped there and
-#          costs no minutes.
+#          costs no minutes. It also runs on each push to main: an alert is open or closed by
+#          what the analysis of main finds, so a fix closes its alert when it is merged.
 #
 # When it runs:
 #   pull request     the checks; the images whose files it changes, leaving out changes to code
@@ -47,7 +48,7 @@
 #                    made, with the third-party sources and the SBOMs attached
 #   Mondays, manual  the checks (all history for secrets), every image built and scanned
 #                    against fresh CVE data; nothing published
-#   push to main     only the cache job: its commits were checked on their pull request
+#   push to main     the cache job and CodeQL; the other checks ran on the pull request
 # Builds read their layer cache from ghcr.io/<owner>/<repo>/cache, which a push to main and the
 # weekly and manual runs write (bake-file.sh); pull requests and tags only read it.
 # Nothing with a HIGH or CRITICAL finding is merged or published. Once branch protection is
@@ -480,8 +481,9 @@ jobs:
     name: CodeQL
     # Free on a public repository; on a private one it needs GitHub Advanced Security. Until the
     # repository is public this job is skipped, which costs nothing. Its findings show under the
-    # Security tab; a ruleset on main makes high and critical ones block the merge.
-    if: github.event.repository.visibility == 'public' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # Security tab; a ruleset on main makes high and critical ones block the merge. On a pull
+    # request it reports only what the change touches; the run on main keeps the alerts current.
+    if: github.event.repository.visibility == 'public'
     runs-on: ubuntu-latest
     permissions:
       contents: read

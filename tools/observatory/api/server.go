@@ -99,7 +99,7 @@ func qInt(r *http.Request, k string, def, maxV int) int {
 }
 
 func pathID(r *http.Request) (uint, error) {
-	id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 0)
 	if err != nil {
 		return 0, errors.New("bad id")
 	}

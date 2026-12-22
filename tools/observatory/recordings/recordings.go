@@ -213,7 +213,7 @@ func (s *Store) List(ids ...uint) []Info {
 		if !ok || m == nil {
 			continue
 		}
-		id, _ := strconv.ParseUint(m[1], 10, 64)
+		id, _ := strconv.ParseUint(m[1], 10, 0)
 		if len(want) > 0 && !want[uint(id)] {
 			continue
 		}

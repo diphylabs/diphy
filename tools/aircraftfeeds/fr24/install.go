@@ -125,7 +125,10 @@ func unpack(deb []byte, dir string) error {
 		if err != nil {
 			return err
 		}
-		if h.Typeflag != tar.TypeReg {
+		// only plain files, and never one that climbs out of the package: what is written goes
+		// to fixed names under dir (fr24feed, licences/<base name>), but a name with .. is not
+		// even looked at
+		if h.Typeflag != tar.TypeReg || strings.Contains(h.Name, "..") {
 			continue
 		}
 		name := path.Clean(strings.TrimPrefix(h.Name, "./"))
@@ -169,15 +172,16 @@ func arMember(ar []byte, want string) ([]byte, error) {
 	for off := len(magic); off+60 <= len(ar); {
 		h := ar[off : off+60]
 		name := strings.TrimSuffix(strings.TrimSpace(string(h[0:16])), "/")
-		size, err := strconv.ParseInt(strings.TrimSpace(string(h[48:58])), 10, 64)
-		if err != nil || size < 0 || int64(off+60)+size > int64(len(ar)) {
+		// at most 10 digits, so it fits an int on the 64-bit platforms Diphy runs on
+		size, err := strconv.Atoi(strings.TrimSpace(string(h[48:58])))
+		if err != nil || size < 0 || size > len(ar)-off-60 {
 			return nil, errors.New("a damaged Debian package")
 		}
-		body := ar[off+60 : off+60+int(size)]
+		body := ar[off+60 : off+60+size]
 		if name == want {
 			return body, nil
 		}
-		off += 60 + int(size) + int(size%2)
+		off += 60 + size + size%2
 	}
 	return nil, fmt.Errorf("no %s in the package", want)
 }

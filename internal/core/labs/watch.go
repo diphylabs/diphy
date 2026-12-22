@@ -458,7 +458,7 @@ func watchedBy(db *gorm.DB) map[uint][]watchRef {
 	for _, w := range ws {
 		q, _ := url.ParseQuery(w.Query)
 		for _, v := range list(q.Get("entity")) {
-			if id, err := strconv.ParseUint(v, 10, 64); err == nil {
+			if id, err := strconv.ParseUint(v, 10, 0); err == nil {
 				out[uint(id)] = append(out[uint(id)], watchRef{w.ID, w.Name})
 			}
 		}
@@ -772,7 +772,7 @@ func (s *Server) recordRules(w http.ResponseWriter, _ *http.Request) {
 				}
 				continue
 			}
-			if id, err := strconv.ParseUint(strings.TrimPrefix(e.Key, "observatory/signal/"), 10, 64); err == nil && strings.HasPrefix(e.Key, "observatory/signal/") {
+			if id, err := strconv.ParseUint(strings.TrimPrefix(e.Key, signalEntity), 10, 0); err == nil && strings.HasPrefix(e.Key, signalEntity) {
 				rule.Signals = append(rule.Signals, uint(id))
 			}
 		}

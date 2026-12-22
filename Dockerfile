@@ -501,10 +501,13 @@ ENTRYPOINT ["/usr/local/bin/satellites"]
 # ---- Receiver: the OpenWebRX+ image (receiver, demodulators, decoders), run by the tool, which
 #      writes its settings from the Labs assignment and serves its own page; OpenWebRX+'s
 #      web pages are not reachable (only its receiver WebSocket, through the tool's bridge).
-#      Its Debian lags behind security updates (ImageMagick, apt), so they are taken here.
+#      Its Debian lags behind security updates (ImageMagick, apt, expat), so they are taken
+#      here. BASE_DATE, as for runtime above, runs them again each week and on each release:
+#      without it the layer stays cached and never takes a new fix.
 FROM slechev/openwebrxplus:1.2.133 AS receiver
+ARG BASE_DATE=unset
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* && echo "base: Debian updates ($BASE_DATE)"
 COPY --from=build /out/receiver /usr/local/bin/receiver
 COPY --from=licenses /licenses/ /usr/share/doc/diphy/
 COPY tools/receiver/web/ /app/web/

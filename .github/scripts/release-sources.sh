@@ -48,5 +48,7 @@ cp radios/soapyremote-client-gone.patch "$out/source-SoapyRemote-diphy.patch"
 # A pre-release tag (v1.3.0-rc.1) makes a pre-release, which never becomes the Latest release.
 pre=()
 [[ $tag == *-* ]] && pre=(--prerelease)
-gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --verify-tag --generate-notes "${pre[@]}"
+# Named as every release is: "Diphy Labs 1.2.0" for v1.2.0.
+gh release view "$tag" > /dev/null 2>&1 \
+  || gh release create "$tag" --verify-tag --title "Diphy Labs ${tag#v}" --generate-notes "${pre[@]}"
 gh release upload "$tag" --clobber "$out"/*

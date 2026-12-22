@@ -216,6 +216,10 @@ func filterEntities(tx *gorm.DB, q url.Values, r *http.Request, skip string) *go
 	return tx
 }
 
+// signalEntity starts the entity key of a signal the Observatory reported: observatory/signal/<id>.
+// (A named constant also keeps secret scanners from reading `Key, "observatory/…"` as a key.)
+const signalEntity = "observatory/signal/"
+
 func contains(list []string, v string) bool {
 	for _, s := range list {
 		if s == v {
@@ -233,8 +237,11 @@ func sortEntities(tx *gorm.DB, q url.Values) *gorm.DB {
 		by = sorts["last"]
 	}
 	dir := by[1]
-	if d := strings.ToUpper(q.Get("dir")); d == "ASC" || d == "DESC" {
-		dir = d
+	switch strings.ToUpper(q.Get("dir")) { // only these two words reach the query
+	case "ASC":
+		dir = "ASC"
+	case "DESC":
+		dir = "DESC"
 	}
 	return tx.Order(by[0] + " " + dir + " NULLS LAST").Order("id DESC")
 }
@@ -757,8 +764,8 @@ func (s *Server) entitiesSigMF(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		id, err := strconv.ParseUint(strings.TrimPrefix(e.Key, "observatory/signal/"), 10, 64)
-		if err != nil || !strings.HasPrefix(e.Key, "observatory/signal/") {
+		id, err := strconv.ParseUint(strings.TrimPrefix(e.Key, signalEntity), 10, 0)
+		if err != nil || !strings.HasPrefix(e.Key, signalEntity) {
 			continue
 		}
 		sg := signal{ID: uint(id), Label: e.Label, Note: e.Note}

@@ -311,7 +311,7 @@ var errBadID = errors.New("there is no such record: its id is a number")
 
 // pathID reads a path's {id}. Only a number goes on to a query, never the text itself.
 func pathID(r *http.Request) (uint64, error) {
-	id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 0)
 	if err != nil || id == 0 {
 		return 0, errBadID
 	}
@@ -626,10 +626,10 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			eq.Kinds = append(eq.Kinds, k)
 		}
 	}
-	if v, err := strconv.ParseUint(q.Get("entity"), 10, 64); err == nil {
+	if v, err := strconv.ParseUint(q.Get("entity"), 10, 0); err == nil {
 		eq.EntityID = uint(v)
 	}
-	if v, err := strconv.ParseUint(q.Get("watch"), 10, 64); err == nil {
+	if v, err := strconv.ParseUint(q.Get("watch"), 10, 0); err == nil {
 		eq.Watch = uint(v)
 	}
 	eq.Lo, _ = strconv.ParseFloat(q.Get("lo"), 64)

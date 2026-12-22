@@ -96,9 +96,10 @@ func ParseStatus(raw string) Feed {
 		}
 	}
 	num := func(k string) int64 { n, _ := strconv.ParseInt(kv[k], 10, 64); return n }
+	count := func(k string) int { n, _ := strconv.Atoi(kv[k]); return n }
 	f := Feed{Status: kv["feed_status"], Mode: kv["feed_current_mode"], Alias: kv["feed_alias"],
-		Tracked: int(num("feed_num_ac_tracked")), Receiver: kv["rx_connected"] == "1", Messages: num("num_messages"),
-		MLAT: strings.EqualFold(kv["mlat-ok"], "yes"), MLATSeen: int(num("mlat-number-seen"))}
+		Tracked: count("feed_num_ac_tracked"), Receiver: kv["rx_connected"] == "1", Messages: num("num_messages"),
+		MLAT: strings.EqualFold(kv["mlat-ok"], "yes"), MLATSeen: count("mlat-number-seen")}
 	if t := num("time_update_utc_s"); t > 0 {
 		f.UpdatedAt = time.Unix(t, 0).UTC()
 	}

@@ -699,6 +699,7 @@ const Schedule = (() => {
     const [ok, j] = await ask(id ? 'PUT' : 'POST', id ? '/' + id : '', body).catch(e => [false, { error: e.message }]);
     if (!F) return;
     if (!ok) { PLAN = j.plan || { problem: j.error, options: PLAN.options, overlaps: [], bad: true }; renderPlan(); return; }
+    BOOKINGS = [...BOOKINGS.filter(x => x.id !== j.id), j]; // known at once: one that is not would count as deleted
     F = null; PLAN = null; SEL = j.next ? { booking: j.id, start: at(j.next.start) } : null;
     await Promise.all([load(), loadWatches()]);
     toast(`${id ? 'Saved' : 'Scheduled'}: “${j.name}” on ${radioName(j.radio)}, ${range(at(j.next.start), at(j.next.end))}`);

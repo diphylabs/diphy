@@ -216,7 +216,7 @@
         d.loan ? ['On a watch', `${esc(d.loan.job.name)} · until ${esc(clock(d.loan.until))}` +
           (d.assigned_to && d.assigned_to !== d.loan.tool ? `, then back to ${esc(toolName(d.assigned_to))}` : '')] : null,
         L ? ['Held by', `<span class="holder">${esc(toolName(L.holder))}</span> · ${esc(L.mode)} · ` +
-          (d.connected ? `since ${esc(new Date(L.since).toLocaleTimeString())}` : 'waiting for the radio')] : null,
+          (d.connected || st?.state === 'backoff' && st.error ? `since ${esc(new Date(L.since).toLocaleTimeString())}` : 'waiting for the radio')] : null,
         seg ? ['Now', esc(`${fmtF(seg.lo)} – ${fmtF(seg.hi)}` + (segs.length > 1 ? ` · range ${st.segment + 1} of ${segs.length}` : ''))]
           : segs.length ? [d.host_id && toolOf(d.assigned_to)?.covers ? 'Listens on' : 'Sweeps', esc(segs.map(g => `${fmtF(g.lo)} – ${fmtF(g.hi)}`).join(', '))] : null,
         st && d.connected ? ['Data', st.rows ? esc(`${st.rows.toLocaleString()} ${st.unit || 'rows'}`) : 'none yet'] : null,

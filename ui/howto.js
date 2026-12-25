@@ -37,7 +37,7 @@
         ['Say which antenna a radio has', 'Radios pill → the radio → <b>Antenna</b>. Labs picks a radio for a watch by it.'],
         ['Add a radio on another computer', 'Radios pill → <b>Radio hosts</b> → name and <code>host:55132</code> → Add.'],
         ['Put the tools in your order', 'The six-dot grip beside <b>Tools</b> → drag the cards, or focus one and use ← → (Home, End). <b>Done</b> keeps the order in this browser; <b>Reset order</b> goes back to working tools first.'],
-        ['Get alerts while away from this page', 'Bell → <b>Notify me</b>. Alerts then come as browser notifications while any Labs page is open.'],
+        ['Get alerts while away from this page', 'Bell → <b>Notify me</b>. Everything the bell counts then also comes as a browser notification, in this browser, while any Labs page is open.'],
       ],
       keys: [[k('R'), 'Radios'], [k(ASK), 'Ask the Assistant'], [k('?'), 'This guide'], [k('Esc'), 'Close a menu']],
       wrong: [
@@ -382,7 +382,7 @@
         'Press <b>New watch</b>. For alerts, pick <b>Alert me, all the time</b> and say what to watch: a kind, a name or callsign, a tag, a frequency range. The box under the fields shows how many entries in the Logbook are like this, so you can see it catches what you meant.',
         'Under <b>When to alert</b>, tick when to be told: <b>It comes on the air</b>, <b>It is identified</b>, <b>It changes</b>, <b>It stays on the air</b> (a reminder as often as you choose, from 30 seconds to a day) or <b>It goes quiet</b>, and how long unheard counts as off the air. Then press <b>Start watching</b>. It first tells you what is on the air now, once; after that, only what happens next raises an alert.',
         'To have a radio do something at a set time, drag across its row on the timeline, or press <b>New watch</b> and pick what it does. Say when, on which radio, and what the radio does afterwards. Then press <b>Schedule it</b>.',
-        'Press <b>Notify me</b> to get alerts as browser notifications while any Labs page is open.',
+        'To get alerts as browser notifications while any Labs page is open, press the <b>bell</b> in the header, then <b>Notify me</b>.',
       ],
       screen: [
         ['The timeline', 'What every radio does, now and later: one row for each, with the watches at set times on it. <b>Otherwise</b> is what the radio does when no watch has it. Watches that look all the time take no radio, so they are not on it.'],
@@ -390,7 +390,6 @@
         ['One watch', 'Press it in the list or on the timeline: what it does, and buttons to change, pause or delete it. For one that looks all the time, the radios that can hear it stand out on the timeline.'],
         ['No radio listens here', 'Nothing is tuned to what this watch waits for, so it stays silent. <b>Schedule it</b> fills in a watch that has a radio listen there at a set time.'],
         ['Alerts, under the timeline', 'What the watches saw, newest first, or only what the one you picked saw: a green dot came on the air, a blue dot was identified, an orange dot changed, a grey dot went quiet. The chips above show one kind of alert at a time. Each alert links to the entry in the Logbook, and to the Receiver or the map when there is one.'],
-        ['Notify me', 'Browser notifications for new alerts, in this browser only. They need an https address or localhost.'],
       ],
       try: [
         ['Watch one aircraft, ship or station', 'Find it in the Logbook and press the glasses on its row. Tick several and press <b>Watch these</b> for one watch on all of them.'],
@@ -409,7 +408,7 @@
         ['No alerts at all', 'A watch only alerts on what happens after it starts. Check with <b>In the Logbook</b> that its filters let something through, and that it does not say <b>No radio listens here</b>.'],
         ['A watch cannot be resumed', 'Its radio was given to another watch at that time. Change one of the two first.'],
         ['Too many “went quiet” alerts', 'The quiet time is shorter than the gaps between transmissions: <b>Change</b> it to a longer one.'],
-        ['<b>Notify me</b> is greyed out', 'The browser blocks notifications from this address. Labs needs https or localhost, and the site must be allowed to notify.'],
+        ['The bell says <b>Notifications blocked</b> or <b>need https</b>', 'The browser does not let this address notify. Labs needs https or localhost, and the site must be allowed to notify.'],
         ['An alert seems late', 'Labs looks at the record every 15 seconds, and tools send what they heard every few seconds.'],
       ],
     },

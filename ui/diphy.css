@@ -200,7 +200,8 @@ button.pill:hover { color: var(--text); }
 .alerts-list .f { grid-column: 2 / 4; }
 .alerts-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
 .alerts-foot a, .alerts-foot button { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: none; cursor: pointer; }
-.alerts-foot a:hover, .alerts-foot button:hover { color: var(--primary); }
+.alerts-foot button:disabled { cursor: default; }
+.alerts-foot a:hover, .alerts-foot button:not(:disabled):hover { color: var(--primary); }
 .alerts-foot button[aria-pressed="true"] { color: var(--ok); }
 
 /* The guide and View buttons at the end of every header, spaced the same everywhere. */

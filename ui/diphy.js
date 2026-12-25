@@ -374,61 +374,55 @@
     }
   }
 
-  // ---------------------------------------------------------------- Watchlist notifications
-  // Once someone turns them on in the Watchlist, every open Labs page in this browser looks for
-  // new alerts every 20 s and shows each as a notification. Pages open side by side all look:
-  // a notification tagged with its alert replaces its twin, and the newest alert shown is shared.
-  const NOTIFY_KEY = 'diphy.watch.notify', SEEN_KEY = 'diphy.watch.seen';
-  const watchNotify = {
-    state() {
-      if (!('Notification' in window)) return 'unsupported';
-      if (!window.isSecureContext) return 'insecure';
-      if (Notification.permission === 'denied') return 'blocked';
-      return get(NOTIFY_KEY) === '1' && Notification.permission === 'granted' ? 'on' : 'off';
-    },
-    async toggle() {
-      const st = watchNotify.state();
-      if (st === 'on') { set(NOTIFY_KEY, '0'); return; }
-      if (st !== 'off') return;
-      if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') return;
-      set(NOTIFY_KEY, '1');
-      set(SEEN_KEY, new Date().toISOString()); // from now on, not what happened before
-    },
-  };
-  async function lookForAlerts() {
-    if (watchNotify.state() !== 'on') return;
-    const seen = get(SEEN_KEY) || new Date().toISOString();
-    try {
-      const r = await fetch(`/api/labs/events?source=watch&limit=20&since=${encodeURIComponent(seen)}`, { cache: 'no-store' });
-      if (!r.ok) return;
-      const evs = ((await r.json()).events || []).filter(v => new Date(v.time) > new Date(seen)).reverse();
-      if (!evs.length) return;
-      set(SEEN_KEY, evs[evs.length - 1].time);
-      for (const v of evs.slice(-5)) { // a burst: the latest few, the Watchlist has them all
-        const n = new Notification('Diphy Labs Watchlist', { body: v.summary, tag: 'diphy-watch-' + v.id, icon: '/ui/favicon.png' });
-        n.onclick = () => { window.focus(); location.href = v.entity_id ? `/logbook/?id=${v.entity_id}` : '/watch/'; n.close(); };
-      }
-    } catch { /* Labs not reachable: next time */ }
-  }
-  setInterval(lookForAlerts, 20000);
-
   // ---------------------------------------------------------------- the alerts bell
   // A bell in the header with what deserves attention in the last 24 hours: aircraft and drone
   // emergencies, vessels in distress, collars in mortality mode, exposure above the limits, and
   // what the Watchlist saw. Its count is what came since this browser last opened it. Every
   // page's View menu adds one; it stays hidden where Labs does not answer (a tool on its own).
+  // Once someone turns them on in the bell, what arrives in it also shows as browser notifications,
+  // from every open Labs page. Pages open side by side all look: a notification tagged with its
+  // alert replaces its twin, and the newest alert shown is shared.
   const ALERT_KINDS = 'aircraft.emergency,vessel.distress,drone.emergency,wildlife.mortality,exposure.high,' +
     'watch.appeared,watch.identified,watch.changed,watch.still,watch.quiet';
   const URGENT = /\.(emergency|distress|mortality|high)$/;
-  const READ_KEY = 'diphy.alerts.read';
+  const READ_KEY = 'diphy.alerts.read', NOTIFY_KEY = 'diphy.watch.notify', SEEN_KEY = 'diphy.watch.seen';
   const BELL = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" ' +
     'stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>';
   const SOURCE = { watch: 'Watchlist' };
+  const sourceOf = v => SOURCE[v.source] || (v.source || '').replace(/^./, c => c.toUpperCase());
+  const hrefOf = v => v.entity_id ? `/logbook/?id=${v.entity_id}` : v.source === 'watch' ? '/watch/' : '';
   const escHTML = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const since = t => {
     const s = (Date.now() - Date.parse(t)) / 1000;
     return !(s >= 0) ? '' : s < 60 ? 'just now' : s < 3600 ? `${s / 60 | 0}m ago` : s < 86400 ? `${s / 3600 | 0}h ago` : `${s / 86400 | 0}d ago`;
   };
+  function notifyState() {
+    if (!('Notification' in window)) return 'unsupported';
+    if (!window.isSecureContext) return 'insecure';
+    if (Notification.permission === 'denied') return 'blocked';
+    return get(NOTIFY_KEY) === '1' && Notification.permission === 'granted' ? 'on' : 'off';
+  }
+  async function toggleNotify() {
+    const st = notifyState();
+    if (st === 'on') { set(NOTIFY_KEY, '0'); return; }
+    if (st !== 'off') return;
+    if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') return;
+    set(SEEN_KEY, new Date().toISOString()); // from now on, not what happened before
+    set(NOTIFY_KEY, '1');
+  }
+  function notifyOf(list) { // newest first, as the bell has them
+    if (notifyState() !== 'on') return;
+    const seen = Date.parse(get(SEEN_KEY) || '');
+    if (!seen) { set(SEEN_KEY, new Date().toISOString()); return; }
+    const fresh = list.filter(v => Date.parse(v.time) > seen);
+    if (!fresh.length) return;
+    set(SEEN_KEY, fresh[0].time);
+    const urgent = fresh.filter(v => URGENT.test(v.kind)), rest = fresh.filter(v => !URGENT.test(v.kind));
+    for (const v of [...urgent, ...rest.slice(0, 5)].reverse()) { // a burst: every emergency and the latest few; the bell has them all
+      const n = new Notification(`Diphy Labs ${sourceOf(v)}`.trim(), { body: v.summary || v.kind, tag: 'diphy-alert-' + v.id, icon: '/ui/favicon.png' });
+      n.onclick = () => { window.focus(); const href = hrefOf(v); if (href) location.href = href; n.close(); };
+    }
+  }
   function alerts(o = {}) {
     const wrap = document.createElement('div');
     wrap.className = 'pop-wrap alerts-wrap';
@@ -449,20 +443,24 @@
       badge.textContent = fresh.length > 9 ? '9+' : String(fresh.length);
       badge.classList.toggle('urgent', fresh.some(v => URGENT.test(v.kind)));
       button.setAttribute('aria-label', fresh.length ? `Alerts: ${fresh.length} new` : 'Alerts');
-      const st = watchNotify.state();
-      notify.hidden = st !== 'on' && st !== 'off';
-      notify.textContent = st === 'on' ? 'Notifications on' : 'Notify me';
+      const st = notifyState();
+      notify.hidden = st === 'unsupported';
+      notify.disabled = st === 'blocked' || st === 'insecure';
+      notify.textContent = { on: 'Notifications on', off: 'Notify me', blocked: 'Notifications blocked', insecure: 'Notifications need https' }[st] || '';
+      notify.title = { on: 'New alerts show as notifications while a Labs page is open in this browser. Click to stop.',
+        off: 'Show new alerts as notifications while a Labs page is open in this browser',
+        blocked: 'This browser blocks notifications from Labs: allow them in the site settings.',
+        insecure: 'Browsers only notify from https addresses (or localhost).' }[st] || '';
       notify.setAttribute('aria-pressed', String(st === 'on'));
       if (pop.hidden) return;
       if (failed && !list) { ul.innerHTML = '<li class="alerts-empty">Could not load the alerts.</li>'; return; }
       if (!list) return;
       ul.innerHTML = list.map(v => {
-        const k = v.kind.split('.').pop(), href = v.entity_id ? `/logbook/?id=${v.entity_id}` : v.source === 'watch' ? '/watch/' : '';
-        const s = escHTML(v.summary || v.kind), src = SOURCE[v.source] || (v.source || '').replace(/^./, c => c.toUpperCase());
+        const k = v.kind.split('.').pop(), href = hrefOf(v), s = escHTML(v.summary || v.kind);
         return `<li class="${Date.parse(v.time) > lit ? 'new' : ''}"><i class="k k-${escHTML(k)}" aria-hidden="true"></i>
           <span class="s">${href ? `<a href="${href}">${s}</a>` : s}</span>
           <time class="t" datetime="${escHTML(v.time)}" title="${escHTML(new Date(v.time).toLocaleString())}">${since(v.time)}</time>
-          <span class="f">${escHTML(src)}</span></li>`;
+          <span class="f">${escHTML(sourceOf(v))}</span></li>`;
       }).join('') || '<li class="alerts-empty">Nothing unusual in the last 24 hours.</li>';
     };
     const load = async () => {
@@ -475,6 +473,7 @@
       } catch { failed = true; /* Labs not reachable: next time */ }
       if (!pop.hidden && list?.length) set(READ_KEY, list[0].time); // open: what arrives is seen
       render();
+      if (!failed) notifyOf(list);
     };
     const setOpen = on => {
       pop.hidden = !on; button.setAttribute('aria-expanded', String(on));
@@ -490,10 +489,10 @@
       load();
     };
     button.addEventListener('click', () => setOpen(pop.hidden));
-    notify.addEventListener('click', async () => { await watchNotify.toggle(); render(); });
+    notify.addEventListener('click', async () => { await toggleNotify(); render(); });
     document.addEventListener('mousedown', e => { if (!pop.hidden && !wrap.contains(e.target)) setOpen(false); });
     pop.addEventListener('keydown', e => { if (e.key === 'Escape') { setOpen(false); button.focus(); } });
-    addEventListener('storage', e => { if (e.key === READ_KEY) render(); }); // opened on another page
+    addEventListener('storage', e => { if (e.key === READ_KEY || e.key === NOTIFY_KEY) render(); }); // opened, or turned on, on another page
     if (o.mount) o.mount.replaceWith(wrap);
     load();
     setInterval(load, 20000);
@@ -549,5 +548,5 @@
   });
 
   window.Diphy = { THEME_KEY, THEMES, storedTheme, currentTheme, setTheme, onTheme, ask, askKey, radios,
-    PALETTES, palette, setPalette, onPalette, colormap, gradient, view, signedIn, signOut, ICONS, iconSVG, toolState, xpTag, radioPill, radioName, watchNotify, alerts };
+    PALETTES, palette, setPalette, onPalette, colormap, gradient, view, signedIn, signOut, ICONS, iconSVG, toolState, xpTag, radioPill, radioName, alerts };
 })();

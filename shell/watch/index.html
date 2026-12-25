@@ -35,7 +35,6 @@
   .muted { color: var(--muted); }
   a { color: var(--text); }
   a:hover { color: var(--primary); }
-  #notify { display: inline-flex; align-items: center; gap: 6px; }
   /* Quiet inline actions: soft text, the primary colour on hover, no fill or underline. */
   .act { all: unset; cursor: pointer; color: var(--text-soft); font-size: 12px; min-height: 24px; display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
   .act:hover { color: var(--primary); }
@@ -163,9 +162,6 @@
   <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Watchlist</h1>
   <span class="stat" id="stat"></span>
   <span style="flex:1"></span>
-  <button type="button" id="notify" aria-pressed="false" hidden>
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>
-    <span id="notify-t">Notify me</span></button>
   <div class="hbtns"><span id="howto-mount"></span><span id="view-mount"></span></div>
 </header>
 
@@ -714,25 +710,9 @@ async function watchKey(p) {
   openForm(null, { query: 'entity=pending', name, quiet: true, identified });
 }
 
-// ---------------------------------------------------------------- browser notifications
-// The UI kit shows them on any open Labs page once asked for here (Diphy.watchNotify).
-function renderNotify() {
-  const b = $('notify'), st = Diphy.watchNotify.state();
-  b.hidden = st === 'unsupported';
-  b.setAttribute('aria-pressed', String(st === 'on'));
-  b.disabled = st === 'blocked' || st === 'insecure';
-  $('notify-t').textContent = st === 'on' ? 'Notifying' : 'Notify me';
-  b.title = { on: 'Alerts show as notifications while a Labs page is open in this browser. Click to stop.',
-    off: 'Show alerts as notifications while a Labs page is open in this browser',
-    blocked: 'This browser blocks notifications from Labs: allow them in the site settings.',
-    insecure: 'Browsers only notify from https addresses (or localhost).' }[st] || '';
-}
-$('notify').onclick = async () => { await Diphy.watchNotify.toggle(); renderNotify(); };
-
 // ---------------------------------------------------------------- start
 Diphy.view({ mount: $('view-mount') });
 Howto.button('watch', $('howto-mount'));
-renderNotify();
 getJSON('/api/labs/tools').then(j => { TOOLS = j.tools; }).catch(() => {});
 const ASKED = new URLSearchParams(location.search);
 renderView();

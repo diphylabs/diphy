@@ -385,7 +385,7 @@
         'To get alerts as browser notifications while any Labs page is open, press the <b>bell</b> in the header, then <b>Notify me</b>.',
       ],
       screen: [
-        ['The timeline', 'What every radio does, now and later: one row for each, with the watches at set times on it. <b>Otherwise</b> is what the radio does when no watch has it. Watches that look all the time take no radio, so they are not on it.'],
+        ['The timeline', 'What every radio does, now and later: one row for each, with the watches at set times on it. <b>Default</b> is what the radio does when no watch has it. Watches that look all the time take no radio, so they are not on it.'],
         ['The list, on the right', 'Every watch: what is <b>On now</b>, what is <b>Coming up</b>, those that look <b>All the time</b> with their alerts today, the <b>Paused</b> ones, and what came of the last ones. A green dot means something it watches is on the air. With many watches, a search field finds one by name or by what it watches.'],
         ['One watch', 'Press it in the list or on the timeline: what it does, and buttons to change, pause or delete it. For one that looks all the time, the radios that can hear it stand out on the timeline.'],
         ['No radio listens here', 'Nothing is tuned to what this watch waits for, so it stays silent. <b>Schedule it</b> fills in a watch that has a radio listen there at a set time.'],

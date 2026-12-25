@@ -212,7 +212,7 @@ const Schedule = (() => {
       const ant = antennaOf(d);
       return `<div class="lane${d.online ? '' : ' off'}"><div class="who"><b title="${esc(d.name)}">${esc(radioName(d.name))}</b>
           <span class="ant" title="${esc(ant)}">${d.online ? '' : 'Offline · '}${ant ? esc(ant) : `<button type="button" data-k="ant-${esc(d.name)}" data-tag="${esc(d.name)}" title="Labs picks a radio by its antenna">Which antenna?</button>`}</span>
-          <label class="else"><span>Otherwise</span><select data-k="else-${esc(d.name)}" data-else="${esc(d.name)}" title="What it does when no watch has it">${elseOptions(d)}</select></label></div>
+          <label class="else"><span>Default</span><select data-k="else-${esc(d.name)}" data-else="${esc(d.name)}" title="What it does when no watch has it">${elseOptions(d)}</select></label></div>
         <div class="track" data-radio="${esc(d.name)}">${seen ? `<span class="gone" style="width:${pct(now)}%"></span>` : ''}${grid}${rest}${blocks}${seen ? `<span class="now" style="left:${pct(now)}%"></span>` : ''}</div></div>`;
     }).join('');
     body.style.setProperty('--row', (RADIOS.length < 6 ? 82 : 74) + 'px');

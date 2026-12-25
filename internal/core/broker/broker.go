@@ -11,6 +11,10 @@
 //     scanner streamed in by one of its agents).
 //
 // Leases expire unless renewed, so a tool that dies gives its radios back.
+//
+// A radio can also be lent for a time (Lend): until then it counts as assigned to
+// the tool it is lent to, and then to its own again. The assignment itself never
+// changes, so nothing has to be put back, not even after a restart.
 package broker
 
 import (
@@ -23,6 +27,8 @@ import (
 
 	"gorm.io/gorm"
 
+	"diphy/internal/core/antenna"
+	"diphy/internal/core/booking"
 	"diphy/internal/core/models"
 	"diphy/internal/core/sdr"
 )
@@ -53,6 +59,15 @@ type Lease struct {
 	Expires time.Time `json:"expires"`
 }
 
+// Loan is a radio lent to a tool for a booking, until a time.
+type Loan struct {
+	Tool  string      `json:"tool"`
+	Until time.Time   `json:"until"`
+	Job   booking.Job `json:"job"`
+	// Settings are the booking's, over the radio's own when it is that tool's already.
+	Settings map[string]string `json:"settings,omitempty"`
+}
+
 // Device is a device row with its live state.
 type Device struct {
 	models.Device
@@ -60,6 +75,7 @@ type Device struct {
 	Connected bool        `json:"connected"` // the radio answers: its holder reports data flowing
 	Lease     *Lease      `json:"lease"`     // nil: free
 	Status    *sdr.Status `json:"status"`    // the holder's last report (scanning, backoff, ...)
+	Loan      *Loan       `json:"loan"`      // lent to another tool for a booking now; nil: with the tool it is assigned to
 	Host      string      `json:"host,omitempty"`
 	Owner     string      `json:"owner,omitempty"` // tool that registered an attached device
 }
@@ -93,6 +109,7 @@ type Broker struct {
 	online  map[string]bool
 	owner   map[string]string // attached device -> tool that registered it
 	leases  map[string]*Lease
+	loans   map[string]Loan
 	reports map[string]report
 	touched map[string]time.Time // last_seen written (at most once a minute per device)
 	hosts   map[uint]string      // host id -> name (for display)
@@ -340,8 +357,8 @@ func (b *Broker) Acquire(device, holder, mode string) (Lease, error) {
 	if !b.online[device] {
 		return Lease{}, fmt.Errorf("device %q is offline", device)
 	}
-	if d.HostID != nil && d.AssignedTo != holder {
-		to := d.AssignedTo
+	if user := b.user(d); d.HostID != nil && user != holder {
+		to := user
 		if to == "" {
 			to = "nobody (free for other apps)"
 		}
@@ -384,6 +401,38 @@ func (b *Broker) LeaseOf(device string) (Lease, bool) {
 		return *l, true
 	}
 	return Lease{}, false
+}
+
+// loan returns the loan a radio is on now. Called with b.mu held.
+func (b *Broker) loan(device string) *Loan {
+	l, ok := b.loans[device]
+	if !ok || !b.now().Before(l.Until) {
+		return nil
+	}
+	return &l
+}
+
+// user is the tool that may use a radio on a radio host now: the one it is lent
+// to, else the one it is assigned to. Called with b.mu held.
+func (b *Broker) user(d models.Device) string {
+	if l := b.loan(d.Name); l != nil {
+		return l.Tool
+	}
+	return d.AssignedTo
+}
+
+// Lend sets which radios are lent now, by name; the others are with their own
+// tools. As with Assign, the tool that has a radio lets go on its next sync.
+// Radios a tool attached itself cannot be lent.
+func (b *Broker) Lend(loans map[string]Loan) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.loans = map[string]Loan{}
+	for name, l := range loans {
+		if d, ok := b.devices[name]; ok && d.HostID != nil {
+			b.loans[name] = l
+		}
+	}
 }
 
 // Assign gives a radio to a tool ("" = nobody: free for other apps). The current
@@ -443,11 +492,43 @@ func (b *Broker) Configure(device string, label, settings *string) (models.Devic
 	return d, nil
 }
 
-// AssignedTo lists the online radios on radio hosts assigned to tool.
+// Tag says which antenna is on a radio ("" for not known), and where it works when
+// that is not where its type does.
+func (b *Broker) Tag(device, typ, ranges string) (models.Device, error) {
+	ranges = strings.Join(strings.Fields(ranges), " ")
+	b.mu.Lock()
+	d, ok := b.devices[device]
+	b.mu.Unlock()
+	if !ok {
+		return d, fmt.Errorf("%w %q", ErrUnknown, device)
+	}
+	if err := antenna.Check(typ, ranges); err != nil {
+		return d, err
+	}
+	if len(ranges) > 255 {
+		return d, errors.New("an antenna's ranges: at most 255 characters")
+	}
+	if err := b.save(&d, map[string]any{"antenna": typ, "antenna_ranges": ranges}); err != nil {
+		return d, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	d = b.devices[device]
+	d.Antenna, d.AntennaRanges = typ, ranges
+	b.devices[device] = d
+	return d, nil
+}
+
+// AssignedTo lists the online radios on radio hosts that tool may use now: those
+// assigned to it, without the ones lent to another, and those lent to it.
 func (b *Broker) AssignedTo(tool string) []Device {
 	var out []Device
 	for _, d := range b.Devices() {
-		if d.HostID != nil && d.AssignedTo == tool && d.Online {
+		user := d.AssignedTo
+		if d.Loan != nil {
+			user = d.Loan.Tool
+		}
+		if d.HostID != nil && user == tool && d.Online {
 			out = append(out, d)
 		}
 	}
@@ -486,7 +567,7 @@ func (b *Broker) Devices() []Device {
 	now := b.now()
 	out := make([]Device, 0, len(b.devices))
 	for name, d := range b.devices {
-		dev := Device{Device: d, Online: b.online[name], Owner: b.owner[name]}
+		dev := Device{Device: d, Online: b.online[name], Owner: b.owner[name], Loan: b.loan(name)}
 		if d.HostID != nil {
 			dev.Host = b.hosts[*d.HostID]
 		}
@@ -495,15 +576,15 @@ func (b *Broker) Devices() []Device {
 			dev.Lease = &c
 		}
 		// The status comes from the lease holder or, while nobody holds the radio, from the
-		// tool it is assigned to (which says why it is waiting, e.g. bad settings).
-		from := d.AssignedTo
+		// tool that may use it (which says why it is waiting, e.g. bad settings).
+		from := b.user(d)
 		if dev.Lease != nil {
 			from = dev.Lease.Holder
 		}
 		if r, ok := b.reports[name]; ok && now.Sub(r.at) < statusTTL && from != "" && r.tool == from {
 			st := r.st
 			dev.Status = &st
-			dev.Connected = dev.Lease != nil && dev.Online && (st.State == "scanning" || st.State == "capturing" || st.State == "decoding" || st.State == "measuring" || st.State == "streaming" ||
+			dev.Connected = dev.Lease != nil && dev.Online && (st.State == "scanning" || st.State == "capturing" || st.State == "decoding" || st.State == "measuring" || st.State == "streaming" || st.State == "recording" ||
 				(!st.LastRow.IsZero() && now.Sub(st.LastRow) < statusTTL && st.State != "backoff" && st.State != "stopped"))
 		}
 		out = append(out, dev)

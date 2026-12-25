@@ -135,6 +135,12 @@
   .bm i { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
   .bm .x { padding: 2px 5px; display: inline-flex; }
 
+  /* Book this: a link that looks like the buttons beside it; a red dot while a booking is on. */
+  #bk-btn { color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; text-decoration: none; }
+  #bk-btn:hover { border-color: var(--line-hi); }
+  #bk-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rec-bg); }
+  #bk-dot[hidden] { display: none; }
+
   /* ---------------------------------------------------------------- the deck */
   .deck { display: grid; grid-template-columns: minmax(250px, 1fr) minmax(250px, 1fr) minmax(300px, 1.4fr) minmax(230px, .85fr); gap: 10px; min-height: 0; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 14px; min-width: 0; min-height: 0; overflow-y: auto; }
@@ -270,6 +276,7 @@
   <symbol id="i-x" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></symbol>
   <symbol id="i-bands" viewBox="0 0 16 16"><path d="M8 2L2 5.2 8 8.4l6-3.2zM2 8l6 3.2L14 8M2 10.8L8 14l6-3.2" /></symbol>
   <symbol id="i-mark" viewBox="0 0 16 16"><path d="M4.5 2.5h7v11L8 10.6l-3.5 2.9z" /></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" /><path d="M8 4.8V8l2.3 1.6" /></symbol>
   <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.8 9.2a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9.2 6.8a3 3 0 0 0-4.2 0l-2 2A3 3 0 0 0 7.2 13l.8-.8" /></symbol>
 </svg>
 <header>
@@ -358,6 +365,8 @@ Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.g
             </section>
           </div>
         </div>
+        <a class="tool-btn" id="bk-btn" href="/watch/?book=receiver" title="Book a radio to record or decode this at another time">
+          <svg class="ico" aria-hidden="true"><use href="#i-clock" /></svg><span class="tool-word">Book this</span><i id="bk-dot" role="img" aria-label="A booking is on" hidden></i></a>
         <div class="seg" role="group" aria-label="Zoom"><button id="zoom-out" title="Zoom out (↓)" aria-label="Zoom out">−</button><button id="zoom-lvl" disabled class="num" style="min-width:42px">×1</button><button id="zoom-in" title="Zoom in (↑)" aria-label="Zoom in">+</button></div>
         <button class="tool-btn" id="share" title="Copy a link that opens the Receiver on this frequency and mode"><svg class="ico" aria-hidden="true"><use href="#i-link" /></svg><span class="tool-word">Copy link</span></button>
       </div>
@@ -516,9 +525,12 @@ async function loadRadios() {
   sel.hidden = running.length < 2;
   if (CFG.sdr_id) sel.value = CFG.sdr_id;
   renderRadioPill(j);
+  const lent = j.bookings || [];
+  $('bk-dot').hidden = !lent.length;
   if (!running.length) {
     const waiting = RADIOS.find(r => r.status.state === 'waiting');
     showBanner(waiting ? `Radio <b>${esc(waiting.name)}</b>: ${esc(waiting.status.error)}`
+      : lent.length ? `The radio is booked for <b>${esc(lent[0].job.name)}</b> until ${esc(bookClock(lent[0].job.end))}. It comes back by itself.`
       : !j.engine_up && j.engine_error ? `The receiver is restarting: ${esc(j.engine_error)}`
       : 'No radio is assigned to the Receiver. Press <b>R</b> to open the radios and set <b>Used by → Receiver</b>.');
     setPill('warn', 'no radio');
@@ -1615,6 +1627,22 @@ $('ch-save').onclick = saveChannel;
 $('ch-name').addEventListener('keydown', e => { if (e.key === 'Enter') saveChannel(); });
 // On a saved channel the switches take effect at once.
 for (const id of ['ch-dec', 'ch-rec']) $(id).addEventListener('change', () => { if (channelAt(dialHz())) saveChannel(); });
+
+// ============================================================ bookings: a radio at a time
+// Bookings are made for any tool under Watchlist → Bookings; what is tuned here, with its
+// passband, is what Book this fills in there. A booking records and decodes without this page.
+const bookClock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function bookHref() {
+  const p = new URLSearchParams({ book: 'receiver' });
+  if (demod && CFG.center_freq) {
+    p.set('f', Math.round(dialHz())); p.set('mode', demod.mod);
+    if (demod.digi) { p.set('dec', demod.digi); p.set('pick', Math.round(secOffset)); }
+    if (demod.low !== null) { p.set('low', Math.round(demod.low)); p.set('high', Math.round(demod.high)); }
+  }
+  return '/watch/?' + p;
+}
+// The address is worked out as it is followed, in whichever way.
+for (const e of ['pointerenter', 'pointerdown', 'focus', 'click']) $('bk-btn').addEventListener(e, () => { $('bk-btn').href = bookHref(); });
 
 // ============================================================ audio: play, mute, record
 // OpenWebRX+ sends 16-bit PCM at 12 kHz (48 kHz for wide FM); Ring resamples it to the

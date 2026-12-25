@@ -19,6 +19,7 @@ import (
 	"gorm.io/gorm"
 
 	"diphy/internal/core/bandplan"
+	"diphy/internal/core/booking"
 	"diphy/internal/core/broker"
 	"diphy/internal/core/events"
 	"diphy/internal/core/sdr"
@@ -219,7 +220,8 @@ type Server struct {
 	tools map[string]*registration
 	// watchMu: one look at the record at a time (the Watchlist's loop, or a watch just made).
 	watchMu sync.Mutex
-	scan    chan uint // radio hosts to discover now
+	bookMu  sync.Mutex // one change to the bookings at a time
+	scan    chan uint  // radio hosts to discover now
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -265,6 +267,14 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/labs/summary", s.summary)
 	mux.HandleFunc("GET /api/labs/health", s.health)
 	mux.HandleFunc("GET /api/labs/bands", bands)
+	mux.HandleFunc("GET /api/labs/antennas", antennas)
+	mux.HandleFunc("GET /api/labs/bookings", s.bookings)
+	mux.HandleFunc("POST /api/labs/bookings", s.addBooking)
+	mux.HandleFunc("POST /api/labs/bookings/plan", s.planBooking)
+	mux.HandleFunc("PUT /api/labs/bookings/{id}", s.changeBooking)
+	mux.HandleFunc("DELETE /api/labs/bookings/{id}", s.deleteBooking)
+	mux.HandleFunc("POST /api/labs/bookings/{id}/skip", s.skipBooking)
+	mux.HandleFunc("POST /api/labs/runs/{id}", s.reportRun)
 	mux.HandleFunc("/tools/{id}/", s.proxy)
 	// Listen was renamed the Receiver: old links and bookmarks still arrive.
 	mux.HandleFunc("GET /tools/listen/", func(w http.ResponseWriter, r *http.Request) {
@@ -419,6 +429,8 @@ type AssignedRadio struct {
 	Label    string            `json:"label"`
 	Args     string            `json:"args"` // SoapySDR device args
 	Settings map[string]string `json:"settings"`
+	// Booking is what the radio is booked for now (Settings has the booking's settings); nil when it is not.
+	Booking *booking.Job `json:"booking,omitempty"`
 }
 
 // heartbeat registers or refreshes a tool, records its radio reports and returns
@@ -445,10 +457,18 @@ func (s *Server) assigned(tool string) []AssignedRadio {
 	out := []AssignedRadio{}
 	for _, d := range s.Broker.AssignedTo(tool) {
 		set := map[string]string{}
-		if d.Settings != "" {
+		if d.Settings != "" && d.AssignedTo == tool { // a lent radio's settings are for its own tool
 			_ = json.Unmarshal([]byte(d.Settings), &set)
 		}
-		out = append(out, AssignedRadio{ID: d.ID, Name: d.Name, Kind: d.Driver, Label: d.Label, Args: d.Args, Settings: set})
+		a := AssignedRadio{ID: d.ID, Name: d.Name, Kind: d.Driver, Label: d.Label, Args: d.Args, Settings: set}
+		if d.Loan != nil {
+			job := d.Loan.Job
+			a.Booking = &job
+			for k, v := range d.Loan.Settings {
+				set[k] = v
+			}
+		}
+		out = append(out, a)
 	}
 	return out
 }
@@ -531,14 +551,17 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// configureRadio assigns a radio to a tool and/or sets its label and settings.
-// Body: {"assigned_to": "observatory" | "", "label": "...", "settings": {...}}.
+// configureRadio assigns a radio to a tool and/or sets its label, settings and antenna.
+// Body: {"assigned_to": "observatory" | "", "label": "...", "settings": {...},
+// "antenna": "loop" | "", "antenna_ranges": "100k-30M"}.
 func (s *Server) configureRadio(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var req struct {
-		AssignedTo *string            `json:"assigned_to"`
-		Label      *string            `json:"label"`
-		Settings   *map[string]string `json:"settings"`
+		AssignedTo    *string            `json:"assigned_to"`
+		Label         *string            `json:"label"`
+		Settings      *map[string]string `json:"settings"`
+		Antenna       *string            `json:"antenna"`
+		AntennaRanges string             `json:"antenna_ranges"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -558,6 +581,12 @@ func (s *Server) configureRadio(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Label != nil || settings != nil {
 		if _, err := s.Broker.Configure(name, req.Label, settings); err != nil {
+			writeErr(w, statusFor(err), err)
+			return
+		}
+	}
+	if req.Antenna != nil {
+		if _, err := s.Broker.Tag(name, *req.Antenna, req.AntennaRanges); err != nil {
 			writeErr(w, statusFor(err), err)
 			return
 		}

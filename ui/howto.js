@@ -34,6 +34,7 @@
       try: [
         ['Give a radio to a tool', 'Radios pill → the radio → <b>Used by</b> → pick the tool. It switches over in a few seconds; nothing restarts.'],
         ['Change what a radio does', 'Radios pill → the radio → <b>Settings for …</b> (ranges, gain, start frequency, location).'],
+        ['Say which antenna a radio has', 'Radios pill → the radio → <b>Antenna</b>. Bookings pick a radio by it.'],
         ['Add a radio on another computer', 'Radios pill → <b>Radio hosts</b> → name and <code>host:55132</code> → Add.'],
         ['Put the tools in your order', 'The six-dot grip beside <b>Tools</b> → drag the cards, or focus one and use ← → (Home, End). <b>Done</b> keeps the order in this browser; <b>Reset order</b> goes back to working tools first.'],
         ['Get alerts while away from this page', 'Bell → <b>Notify me</b>. Alerts then come as browser notifications while any Labs page is open.'],
@@ -294,6 +295,7 @@
       screen: [
         ['A / B and frequency', 'Two tuned frequencies to switch between (each keeps its mode and passband), and the one you hear. Scroll on a digit to change it, click to type a frequency. Beside it: the tuning step, the mode and how wide the passband is.'],
         ['Bands, Bookmarks', 'Jump to a band; your saved frequencies (kept in this browser), the receiver’s, and the scanner.'],
+        ['Book this', 'Books a radio to record or decode what is tuned at another time: it opens the form under Watchlist → <b>Bookings</b>, filled in. A red dot means a booking is on.'],
         ['Spectrum and waterfall', 'Signal strength across the band: now (the spectrum on top) and over time (the waterfall, newest at the bottom, rising). Bright = strong. Scroll on it to tune by the step (Shift: ten steps); past the edge the radio moves on to the next stretch.'],
         ['Tuner bar and scale', 'Under the waterfall, the passband you hear: drag its sloped sides to make it wider or narrower, its middle to move it. The scale shows frequencies in MHz, the receiver’s bookmarks (click one to tune) and the band plan.'],
         ['Demodulation', 'How to turn the signal into sound (FM, Wide FM, AM, USB, LSB, CW, more), the bandwidth in steps, and fine tuning in kHz (0 rounds to the nearest kHz).'],
@@ -309,6 +311,8 @@
         ['Share what you hear', '<b>Copy link</b>: it opens the Receiver on the same frequency and mode.'],
         ['Adjust the passband', 'Drag the sloped sides of the highlighted shape on the tuner bar (or the edges on the waterfall), or its middle to move it. <b>Bandwidth</b> under Demodulation changes it in steps.'],
         ['Keep a channel', 'Set the passband over the signal, give it a name under <b>Logbook</b> and press <b>Save</b>. Pick a decoder to log what it reads; press <b>Rec</b> to add a recording.'],
+        ['Record something later', 'Tune to it and press <b>Book this</b>: set the start and the end, and press <b>Book</b>. The recording, pictures and decodes are on that frequency’s entry in the Logbook.'],
+        ['Receive a weather fax', '<b>Book this</b> → the frequency from the timetable → <b>Weather fax pictures</b> → <b>Take off 1.9 kHz</b>. Set the clock above the timeline to <b>UTC</b>, as timetables do. It needs a radio and an antenna for shortwave.'],
       ],
       keys: [[k('←', '→'), 'Tune by the step (past the edge, on to the next stretch)'], [k('Ctrl') + '+' + k('←', '→'), 'Smaller / larger step'], [k('Shift') + '+' + k('←', '→'), 'Shift the passband'],
         [k('Shift') + '+' + k('↑', '↓'), 'Wider / narrower passband'], [k('↑', '↓'), 'Zoom'], [k('Ctrl') + '+' + k('↑', '↓'), 'Volume'],
@@ -321,6 +325,8 @@
         ['Only noise', 'Nothing may be on that frequency right now: try another band, or a bright stripe on the waterfall.'],
         ['A decoder shows nothing', 'Decoders only work on their own frequencies: the Decoder section says where each is usually heard.'],
         ['“No radio is assigned to the Receiver”', 'On the home page, radios pill → set <b>Used by → Receiver</b> on a radio.'],
+        ['“The radio is booked for…”', 'A booking has it now. It comes back at the time shown; to have it sooner, press <b>Stop now</b> on the booking under Watchlist → <b>Bookings</b>.'],
+        ['A booking finds no radio', 'The radio list in the form says why for each one. Tag the radios with their antennas (R): one whose antenna is not made for the frequency is used only when you pick it.'],
       ],
     },
 
@@ -383,6 +389,7 @@
         ['The watch, on the right', 'The watch you picked: what it watches and when it alerts, in one sentence, how many of its entries are on the air, and <b>Change</b>, <b>Pause</b>, <b>Show in the Logbook</b> and <b>Delete</b>.'],
         ['Alerts', 'What the watch saw, newest first: a green dot came on the air, a blue dot was identified, an orange dot changed, a grey dot went quiet. The chips above show one kind of alert at a time. Each alert links to the entry in the Logbook, and to the Receiver or the map when there is one.'],
         ['Notify me', 'Browser notifications for new alerts, in this browser only. They need an https address or localhost.'],
+        ['Bookings', 'What every radio does, now and later: one row for each, with what is booked on it. The list beside it says what is on, what comes next and what came of the last ones. <b>Otherwise</b> is what the radio does when nothing is booked.'],
       ],
       try: [
         ['Watch one aircraft, ship or station', 'Find it in the Logbook and press the glasses on its row. Tick several and press <b>Watch these</b> for one watch on all of them.'],
@@ -391,6 +398,9 @@
         ['Record a signal each time it comes on the air', 'Tick <b>Record its IQ</b> on a watch of Observatory signals, or of a band saved from the Observatory. The Observatory records a few seconds the moment each one comes on the air, up to the number an hour you set, and the recording goes on the entry as SigMF. <b>Export IQ</b> in the Logbook downloads them together.'],
         ['See only one watch’s alerts', 'Pick it in the list on the left. <b>All alerts</b> goes back. The address keeps the watch, so a reload or a shared link opens it again.'],
         ['See only what went quiet, or what changed', 'Press the chip of that kind above the alerts, such as <b>Went quiet</b>. <b>All</b> shows every kind again.'],
+        ['Book a radio', '<b>Bookings</b> → drag across a radio’s row, or press <b>Book a radio</b>. Pick what it does, when, and what the radio does afterwards. Drag a booking to move it, or its edge to change its length.'],
+        ['Use one radio for several things', 'Set <b>And then the radio</b> to the tool it goes on to: record a concert on FM, then stay with Vessels. Or press <b>Book what comes after</b> on a booking.'],
+        ['Be told what a booking hears', 'Tick <b>Alert me</b> in its form. The watch looks only while the booking is on.'],
         ['Stop alerts for a while', '<b>Pause</b> on the watch. When you resume it, what happened in between does not raise alerts.'],
         ['Check what a watch lets through', '<b>Show in the Logbook</b> opens the Logbook with its filters.'],
       ],

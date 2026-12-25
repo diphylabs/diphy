@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Watchlist · Diphy Labs</title>
 <link rel="stylesheet" href="/ui/diphy.css" />
+<link rel="stylesheet" href="/watch/schedule.css" />
 <script src="/ui/diphy.js"></script>
 <script src="/ui/heard.js"></script>
 <script src="/ui/howto.js"></script>
@@ -180,6 +181,7 @@
 <body>
 <header>
   <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Watchlist</h1>
+  <div class="seg views" role="group" aria-label="Show"><button type="button" data-view="watches" aria-pressed="true">Watches</button><button type="button" data-view="bookings" aria-pressed="false">Bookings</button></div>
   <span class="stat" id="stat"></span>
   <span style="flex:1"></span>
   <button type="button" id="notify" aria-pressed="false" hidden>
@@ -188,7 +190,7 @@
   <div class="hbtns"><span id="howto-mount"></span><span id="view-mount"></span></div>
 </header>
 
-<main>
+<main id="watches-view">
   <nav class="panel list" aria-labelledby="w-h">
     <div class="list-head"><h2 class="h" id="w-h">Watches</h2><button type="button" class="primary small" id="new">New watch</button></div>
     <div class="list-tools" id="tools" hidden>
@@ -200,7 +202,11 @@
 
   <section class="panel pane" id="pane" aria-live="polite"></section>
 </main>
+<main id="bookings-view" hidden></main>
+<div id="bk-tip" hidden></div>
+<div id="bk-toast" class="toast" role="status" hidden></div>
 
+<script src="/watch/schedule.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -282,7 +288,8 @@ function whens(w) {
 function sentence(w) {
   const ws = whens(w);
   return `Watches <b>${esc(describe(w.query))}</b>. ` + (ws.length ? `Alerts when one ${esc(orList(ws))}.` : 'It raises no alerts.') +
-    (w.record ? ` Records the IQ of each one, at most ${w.record_per_hour} an hour.` : '');
+    (w.record ? ` Records the IQ of each one, at most ${w.record_per_hour} an hour.` : '') +
+    (w.booking ? ' It looks only while <a href="/watch/?bookings">its booking</a> is on, and goes with it.' : '');
 }
 // The same filters as a Logbook address (it writes ranges as from-to).
 function logbookHref(query) {
@@ -301,8 +308,9 @@ function logbookHref(query) {
 
 // ---------------------------------------------------------------- state
 // PICK: the watch shown on the right ('all' for every watch's alerts). MODE: 'view' or 'edit'.
-let WATCHES = [], PICK = 'all', MODE = 'view', EDIT = null, ASK = false, SHOW = 'all', FIND = '', KINDF = '';
+let VIEW = 'watches', WATCHES = [], PICK = 'all', MODE = 'view', EDIT = null, ASK = false, SHOW = 'all', FIND = '', KINDF = '';
 function remember() {
+  if (VIEW === 'bookings') return;
   // A new watch from another page (?new=… or ?key=…) keeps its address, so a reload opens the same form.
   const was = new URLSearchParams(location.search);
   if (MODE === 'edit' && !EDIT && (was.get('new') || was.has('key'))) return;
@@ -332,6 +340,7 @@ async function loadEntities(ids) {
 
 // ---------------------------------------------------------------- the list
 function renderStat() {
+  if (VIEW === 'bookings') return; // it has its own
   const n = WATCHES.length, today = WATCHES.reduce((a, w) => a + w.alerts_24h, 0);
   $('stat').innerHTML = n ? `<b>${n}</b> ${n === 1 ? 'watch' : 'watches'}, <b>${today.toLocaleString()}</b> ${today === 1 ? 'alert' : 'alerts'} today` : '';
 }
@@ -361,7 +370,7 @@ function renderList() {
         <span class="sdot${w.paused ? ' paused' : w.on_air ? ' on' : ''}" role="img" aria-label="${st}"></span>
         <span class="nm">${esc(w.name)}</span>
         <span class="n" title="Alerts in the last 24 hours">${w.alerts_24h ? `<b>${w.alerts_24h.toLocaleString()}</b> today` : ''}</span>
-        <span class="sub">${esc(w.paused ? 'Paused. ' + cap(describe(w.query)) : cap(describe(w.query)))}</span></button></li>`;
+        <span class="sub">${esc(w.paused ? 'Paused. ' + cap(describe(w.query)) : w.booking ? 'While it is booked: ' + describe(w.query) : cap(describe(w.query)))}</span></button></li>`;
     }).join('') || `<li class="none">No watch ${f ? `matches “${esc(FIND)}”` : SHOW === 'air' ? 'has anything on the air now' : 'is paused'}.</li>`);
 }
 $('rows').addEventListener('click', e => {
@@ -824,6 +833,22 @@ function renderNotify() {
 }
 $('notify').onclick = async () => { await Diphy.watchNotify.toggle(); renderNotify(); };
 
+// ---------------------------------------------------------------- watches or bookings
+// Two sides of the same thing: what to be told about, and what the radios do so that it is heard.
+function setView(v, params) {
+  VIEW = v;
+  for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === v));
+  $('watches-view').hidden = v !== 'watches'; $('bookings-view').hidden = v !== 'bookings';
+  if (v === 'bookings') { history.replaceState(null, '', location.pathname + '?bookings'); Schedule.open(params); }
+  else { Schedule.close(); remember(); renderStat(); }
+}
+document.querySelector('.views').addEventListener('click', e => {
+  const v = e.target.closest('[data-view]')?.dataset.view;
+  if (!v || v === VIEW) return;
+  if (VIEW === 'watches' && MODE === 'edit' && formDirty()) { if (!confirm('Leave without saving the watch?')) return; closeForm(); }
+  setView(v);
+});
+
 // ---------------------------------------------------------------- start
 Diphy.view({ mount: $('view-mount') });
 Howto.button('watch', $('howto-mount'));
@@ -836,6 +861,7 @@ loadWatches().then(() => {
   // From the Observatory: ?key=<Logbook key>&kind=<kind>&name=…, for what it is logging now.
   // From a link or a reload: ?w=<id> shows one watch, ?edit=<id> changes it.
   const p = new URLSearchParams(location.search);
+  if (p.has('bookings') || p.has('book')) { setView('bookings', p); return; } // a booking from another page: ?book=<tool>&…
   if (p.has('key')) { watchKey(p); return; }
   if (p.has('new')) {
     const q = p.get('new'), one = list(new URLSearchParams(q).get('entity')).length === 1;

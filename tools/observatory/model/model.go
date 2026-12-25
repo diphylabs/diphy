@@ -7,10 +7,11 @@ package model
 import (
 	"fmt"
 	"log/slog"
-	"math"
 	"time"
 
 	"gorm.io/gorm"
+
+	"diphy/internal/core/events"
 )
 
 // Signal is a tracked emitter: one row per distinct transmission identified in the spectrum.
@@ -68,14 +69,10 @@ type Lock struct {
 }
 
 // BandKey is the Logbook key of a band saved from a lock: observatory/band/<lo>-<hi> (Hz).
-func BandKey(lo, hi float64) string {
-	return fmt.Sprintf("observatory/band/%.0f-%.0f", math.Round(lo), math.Round(hi))
-}
+func BandKey(lo, hi float64) string { return events.BandKey(lo, hi) }
 
 // BandAttrs are a band entry's attributes: its range.
-func BandAttrs(lo, hi float64) string {
-	return fmt.Sprintf(`{"lo_hz":%.0f,"hi_hz":%.0f,"bandwidth_hz":%.0f}`, math.Round(lo), math.Round(hi), math.Round(hi)-math.Round(lo))
-}
+func BandAttrs(lo, hi float64) string { return events.BandAttrs(lo, hi) }
 
 // Observation is a sampled measurement of a signal (rate-limited per signal).
 type Observation struct {

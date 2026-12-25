@@ -230,3 +230,76 @@ func TestTouchUpdatesInventory(t *testing.T) {
 		}
 	}
 }
+
+// A radio lent for a booking is the other tool's until then, and its own tool's
+// again afterwards, without anyone assigning it back.
+func TestLend(t *testing.T) {
+	b := New(nil)
+	now := time.Date(2026, 12, 26, 13, 59, 0, 0, time.UTC)
+	b.now = func() time.Time { return now }
+	host := models.RadioHost{ID: 1, Name: "shack"}
+	if err := b.Discovered(host, []Found{{Kind: "rtlsdr", Serial: "00000001", Args: "driver=remote"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	const name = "rtlsdr-00000001"
+	b.Assign(name, "observatory")
+	b.Acquire(name, "observatory", "sweep")
+	b.Lend(map[string]Loan{name: {Tool: "receiver", Until: now.Add(21 * time.Minute)}, "gone": {Tool: "receiver", Until: now.Add(time.Hour)}})
+	if len(b.AssignedTo("observatory")) != 0 || len(b.AssignedTo("receiver")) != 1 {
+		t.Fatal("the loan does not show in who may use it")
+	}
+	if _, err := b.Acquire(name, "observatory", "sweep"); !errors.Is(err, ErrNotAssigned) {
+		t.Fatalf("its own tool renewed during the loan: %v", err)
+	}
+	if _, err := b.Acquire(name, "receiver", "booking"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("taken before the other let go: %v", err)
+	}
+	b.Release(name, "observatory")
+	if _, err := b.Acquire(name, "receiver", "booking"); err != nil {
+		t.Fatal(err)
+	}
+	b.Report("receiver", []sdr.Status{{Name: name, State: "recording"}})
+	d := b.Devices()[0]
+	if d.AssignedTo != "observatory" || d.Loan == nil || d.Loan.Tool != "receiver" || !d.Connected {
+		t.Fatalf("lent radio: %+v", d)
+	}
+	now = now.Add(21 * time.Minute)
+	if b.Devices()[0].Loan != nil || len(b.AssignedTo("observatory")) != 1 {
+		t.Fatal("the loan did not end by itself")
+	}
+	b.Release(name, "receiver")
+	if _, err := b.Acquire(name, "observatory", "sweep"); err != nil {
+		t.Fatalf("back with its own tool: %v", err)
+	}
+	// A radio free for other apps goes back to nobody; a loan withdrawn ends at once.
+	b.Release(name, "observatory")
+	b.Assign(name, "")
+	b.Lend(map[string]Loan{name: {Tool: "receiver", Until: now.Add(time.Hour)}})
+	if _, err := b.Acquire(name, "receiver", "booking"); err != nil {
+		t.Fatal(err)
+	}
+	b.Lend(nil)
+	if _, err := b.Acquire(name, "receiver", "booking"); !errors.Is(err, ErrNotAssigned) {
+		t.Fatalf("renewed after the loan was withdrawn: %v", err)
+	}
+}
+
+func TestTag(t *testing.T) {
+	b := New(nil)
+	b.Register(Spec{Name: "rtl-0", Driver: "rtlsdr"})
+	if d, err := b.Tag("rtl-0", "dual-band", " 144M-146M,  430M-440M "); err != nil || d.Antenna != "dual-band" || d.AntennaRanges != "144M-146M, 430M-440M" {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if b.Devices()[0].Antenna != "dual-band" {
+		t.Error("not in the inventory")
+	}
+	if _, err := b.Tag("rtl-0", "bedspring", ""); err == nil {
+		t.Error("an unknown antenna accepted")
+	}
+	if _, err := b.Tag("gone", "loop", ""); !errors.Is(err, ErrUnknown) {
+		t.Errorf("a radio that is not there: %v", err)
+	}
+	if d, err := b.Tag("rtl-0", "", ""); err != nil || d.Antenna != "" {
+		t.Errorf("untagged: %+v %v", d, err)
+	}
+}

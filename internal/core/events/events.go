@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
 	"sync"
 	"time"
@@ -103,9 +104,20 @@ type Watch struct {
 	RecordPerHour int       `gorm:"not null;default:6" json:"record_per_hour"`
 	RemindSec     int       `gorm:"not null;default:0" json:"remind_sec"` // while an entry stays on the air, a reminder this often (0: none)
 	Paused        bool      `json:"paused"`
+	Booking       uint      `gorm:"column:booking_id;not null;default:0" json:"booking,omitempty"` // it looks only while this booking is on (0: always)
 	CreatedBy     string    `json:"created_by"`
 	CreatedAt     time.Time `json:"created_at"`
 	CheckedAt     time.Time `json:"checked_at"` // last looked at the record
+}
+
+// BandKey is the Logbook key of a band the Observatory follows (kind "band"): one per range.
+func BandKey(lo, hi float64) string {
+	return fmt.Sprintf("observatory/band/%.0f-%.0f", math.Round(lo), math.Round(hi))
+}
+
+// BandAttrs are a band entry's attributes: its range.
+func BandAttrs(lo, hi float64) string {
+	return fmt.Sprintf(`{"lo_hz":%.0f,"hi_hz":%.0f,"bandwidth_hz":%.0f}`, math.Round(lo), math.Round(hi), math.Round(hi)-math.Round(lo))
 }
 
 // WatchEntity is what a watch knows about one entry it let through: whether it
@@ -211,6 +223,8 @@ func Migrate(gdb *gorm.DB, retentionDays int) (Status, error) {
 		// watch last alerted on the entry (or took it in), which the next reminder counts from.
 		`ALTER TABLE watches ADD COLUMN IF NOT EXISTS remind_sec integer NOT NULL DEFAULT 0`,
 		`ALTER TABLE watch_entities ADD COLUMN IF NOT EXISTS told_at timestamptz NOT NULL DEFAULT now()`,
+		// Watches made before bookings: 0 is a watch that always looks.
+		`ALTER TABLE watches ADD COLUMN IF NOT EXISTS booking_id bigint NOT NULL DEFAULT 0`,
 	} {
 		if err := gdb.Exec(q).Error; err != nil {
 			return st, fmt.Errorf("create the Logbook's tables: %w", err)

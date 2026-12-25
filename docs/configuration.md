@@ -12,7 +12,7 @@
 | `LABS_URL`, `TOOL_URL` (observatory) | `http://labs:8080`, `http://observatory:8080` | where the Observatory finds Labs, and where Labs reaches it |
 | `SIMULATOR` (observatory) | false | the built-in simulator scanner |
 | `OBSERVATORY_SIGNALS` (observatory) | on | track, identify and store the signals detected (the `DETECT_*`, `IDENTIFY_INTERVAL`, `TRACK_RETAIN` and `OBSERVATION_INTERVAL` settings apply to it); only the ones someone logs go to the Logbook. Off, the Observatory is a spectrum analyser only |
-| `RECORDINGS_DIR`, `RECORDINGS_MAX_MB` (receiver) | `/var/lib/diphy-receiver/recordings`, 2000 | where the Receiver keeps recordings made on saved channels, and how much; the oldest go first |
+| `RECORDINGS_DIR`, `RECORDINGS_MAX_MB` (receiver) | `/var/lib/diphy-receiver/recordings`, 2000 | where the Receiver keeps recordings made on saved channels and what bookings record (sound and pictures), and how much (in MB); the oldest go first |
 | `RECORDINGS_DIR` (observatory), `IQ_RECORDINGS_MAX_MB` | `/var/lib/diphy-observatory/recordings`, 2000 | where the Observatory keeps the IQ it records of signals in the Logbook, as SigMF, and how much (in MB); the oldest go first |
 | `RECEIVER_LAT`, `RECEIVER_LON` (aircraft, vessels, drones, science, wildlife, radios-sim) | — | default antenna location for Aircraft and Vessels radios; where the simulated aircraft fly and ships sail |
 | `POSITIONS_RETENTION_DAYS` (aircraft, vessels, drones) | 14 | stored positions older than this are dropped (flights, passages, aircraft and vessels are kept) |

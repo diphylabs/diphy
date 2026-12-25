@@ -1,0 +1,944 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package labs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"diphy/internal/core/antenna"
+	"diphy/internal/core/booking"
+	"diphy/internal/core/broker"
+	"diphy/internal/core/config"
+	"diphy/internal/core/events"
+)
+
+// Bookings: a radio lent to a tool at a time, with that tool's settings for it. Labs
+// keeps them, lends the radio a minute before each one and notes how each went. The
+// tool works with a lent radio as with its own, so any tool that uses radios can have
+// one; the Receiver also gets what to tune, record and decode, and says itself how it
+// goes. What comes of a booking is on the record (the Logbook), as anything heard.
+
+const (
+	bookingEvery = 2 * time.Second
+	// bookingGrace: after a booking's end, how long the Receiver has to say how it went.
+	bookingGrace = 90 * time.Second
+	// bookingKept: how long a single booking that is over stays listed, with how it went.
+	bookingKept = 14 * 24 * time.Hour
+	// runsKept: how long the runs of a repeating one are kept.
+	runsKept = 90 * 24 * time.Hour
+	// slotsMax: the most slots of one booking, and the longest stretch, a timeline shows.
+	slotsMax     = 64
+	timelineDays = 32
+	// passDecode: a satellite's pictures come when the pass is over and decoded.
+	passDecode = time.Hour
+)
+
+// over are the states of a run that has ended.
+var over = []string{booking.Done, booking.Failed, booking.Missed, booking.Skipped}
+
+// MigrateBookings makes the bookings' tables.
+func MigrateBookings(db *gorm.DB) error {
+	if err := db.AutoMigrate(&booking.Booking{}, &booking.Run{}); err != nil {
+		return fmt.Errorf("migrate bookings: %w", err)
+	}
+	return nil
+}
+
+// RunBookings lends the booked radios when their time comes, until ctx is done.
+func (s *Server) RunBookings(ctx context.Context) {
+	tk := time.NewTicker(bookingEvery)
+	defer tk.Stop()
+	failing := false
+	for {
+		err := s.bookingPass(time.Now())
+		if err != nil && !failing && ctx.Err() == nil {
+			slog.Error("bookings", "err", err) // the loans stand as they are until it works again
+		}
+		failing = err != nil
+		select {
+		case <-ctx.Done():
+			return
+		case <-tk.C:
+		}
+	}
+}
+
+// bookingPass lends the radios of the bookings on at now (or within a minute), notes
+// how the tools do with them, and closes the runs whose time has passed.
+func (s *Server) bookingPass(now time.Time) error {
+	s.bookMu.Lock()
+	defer s.bookMu.Unlock()
+	var bs []booking.Booking
+	if err := s.DB.Order("id").Find(&bs).Error; err != nil {
+		return err
+	}
+	devs := map[string]broker.Device{}
+	for _, d := range s.Broker.Devices() {
+		devs[d.Name] = d
+	}
+	type lent struct {
+		broker.Loan
+		start time.Time
+	}
+	on := map[string]lent{}
+	for _, b := range bs {
+		slot, ok := b.Next(now)
+		if !ok {
+			if now.Sub(b.Start) > bookingKept {
+				if err := s.dropBooking(b.ID); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if now.Before(slot.Start.Add(-booking.Lead)) {
+			continue
+		}
+		run := booking.Run{BookingID: b.ID, Start: slot.Start, End: slot.End, Radio: b.Radio, State: booking.Waiting}
+		if err := s.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&run).Error; err != nil {
+			return err
+		}
+		if err := s.DB.Where("booking_id = ? AND start = ?", b.ID, slot.Start).First(&run).Error; err != nil {
+			return err
+		}
+		if booking.Over(run.State) { // one that ended early gives the radio back early
+			continue
+		}
+		// Back to back, a radio is with the one that is on until it ends.
+		if had, ok := on[b.Radio]; !ok || slot.Start.Before(had.start) {
+			on[b.Radio] = lent{broker.Loan{Tool: b.Tool, Until: slot.End, Job: booking.JobOf(b, run), Settings: loanSettings(b, devs)}, slot.Start}
+		}
+		if b.Tool != booking.Receiver {
+			if err := s.noteTool(run, b.Tool, devs[b.Radio]); err != nil {
+				return err
+			}
+		}
+	}
+	loans := map[string]broker.Loan{}
+	for name, l := range on {
+		loans[name] = l.Loan
+	}
+	s.Broker.Lend(loans)
+	if err := s.closeRuns(now); err != nil {
+		return err
+	}
+	return s.handOver(now)
+}
+
+// loanSettings are the settings a lent radio works with: the booking's, and where the
+// antenna is, which another radio of that tool may know.
+func loanSettings(b booking.Booking, devs map[string]broker.Device) map[string]string {
+	out := map[string]string{}
+	for k, v := range b.Settings {
+		out[k] = v
+	}
+	place := func(d broker.Device) string {
+		set := map[string]string{}
+		if d.AssignedTo == b.Tool && d.Settings != "" {
+			_ = json.Unmarshal([]byte(d.Settings), &set)
+		}
+		return set["location"]
+	}
+	if out["location"] == "" && place(devs[b.Radio]) == "" {
+		for _, d := range devs {
+			if l := place(d); l != "" {
+				out["location"] = l
+				break
+			}
+		}
+	}
+	return out
+}
+
+// noteTool notes on a run how its tool does with the radio, as the tool reports it.
+// (The Receiver reports on its runs itself.)
+func (s *Server) noteTool(run booking.Run, tool string, d broker.Device) error {
+	state, note := booking.Waiting, ""
+	switch {
+	case !d.Online:
+		note = "the radio is offline"
+	case d.Loan == nil || d.Loan.Job.Run != run.ID: // lent in a moment, or still with the one before
+	case d.Lease != nil && d.Lease.Holder != tool:
+		note = "the tool that has the radio lets go of it"
+	case d.Status == nil:
+		note = "the tool has not taken the radio yet"
+	default:
+		switch d.Status.State {
+		case "recording":
+			state = booking.Recording
+		case "scanning", "capturing", "decoding", "measuring", "streaming", "standby":
+			state = booking.Listening
+		default:
+			note = d.Status.Error
+		}
+	}
+	if n := []rune(note); len(n) > 255 {
+		note = string(n[:255])
+	}
+	if state == run.State && note == run.Note {
+		return nil
+	}
+	set := map[string]any{"state": state, "note": note}
+	if state != booking.Waiting && run.Began == nil {
+		set["began"] = time.Now()
+	}
+	return s.DB.Model(&booking.Run{}).Where("id = ? AND state NOT IN ?", run.ID, over).Updates(set).Error
+}
+
+// closeRuns ends the runs whose time has passed, and forgets the old ones.
+func (s *Server) closeRuns(now time.Time) error {
+	working := []string{booking.Listening, booking.Recording}
+	// A tool works until the radio goes back; the Receiver has a moment to finish its files.
+	if err := s.DB.Exec(`UPDATE booking_runs r SET state = ?, note = '', updated_at = now() FROM bookings b
+		WHERE b.id = r.booking_id AND b.tool <> ? AND r."end" <= ? AND r.state IN ?`, booking.Done, booking.Receiver, now, working).Error; err != nil {
+		return err
+	}
+	late := s.DB.Model(&booking.Run{}).Where(`"end" < ?`, now.Add(-bookingGrace))
+	if err := late.Session(&gorm.Session{}).Where("state = ?", booking.Waiting).
+		Updates(map[string]any{"state": gorm.Expr("CASE WHEN began IS NOT NULL THEN ? ELSE ? END", booking.Failed, booking.Missed),
+			"note": gorm.Expr("CASE WHEN note = '' THEN 'the radio did not come in time' ELSE note END")}).Error; err != nil {
+		return err
+	}
+	if err := late.Session(&gorm.Session{}).Where("state IN ?", working).
+		Updates(map[string]any{"state": booking.Failed, "note": "the Receiver stopped before it ended"}).Error; err != nil {
+		return err
+	}
+	return s.DB.Where(`"end" < ?`, now.Add(-runsKept)).Delete(&booking.Run{}).Error
+}
+
+// handOver gives the radios of bookings that are over to the tool they go to next,
+// when that is not the one they came from.
+func (s *Server) handOver(now time.Time) error {
+	var done []struct {
+		ID    uint
+		Radio string
+		Next  string
+	}
+	if err := s.DB.Raw(`SELECT r.id, r.radio, b."then" AS next FROM booking_runs r JOIN bookings b ON b.id = r.booking_id
+		WHERE b."then" <> '' AND NOT r.handed AND r.state <> ? AND (r."end" <= ? OR r.state IN ?) ORDER BY r."end"`, booking.Skipped, now, over).Scan(&done).Error; err != nil {
+		return err
+	}
+	for _, x := range done {
+		tool := x.Next
+		if tool == booking.Free {
+			tool = ""
+		}
+		if _, err := s.Broker.Assign(x.Radio, tool); err != nil {
+			slog.Warn("bookings: hand over", "radio", x.Radio, "to", tool, "err", err)
+		} else {
+			slog.Info("radio handed over after its booking", "radio", x.Radio, "to", tool)
+		}
+		if err := s.DB.Model(&booking.Run{}).Where("id = ?", x.ID).Update("handed", true).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Server) dropBooking(id uint) error {
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("booking_id = ?", id).Delete(&booking.Run{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("booking_id = ?", id).Delete(&events.Watch{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&booking.Booking{}, id).Error
+	})
+}
+
+// bookable lists the radios a booking could have: those on radio hosts.
+func (s *Server) bookable() []booking.Radio {
+	names := map[string]string{}
+	for _, t := range s.Tools() {
+		names[t.ID] = t.Name
+	}
+	var out []booking.Radio
+	for _, d := range s.Broker.Devices() {
+		if d.HostID != nil {
+			out = append(out, booking.Radio{Name: d.Name, Label: d.Label, Kind: d.Driver, Online: d.Online,
+				Antenna: d.Antenna, AntennaRanges: d.AntennaRanges, Tool: d.AssignedTo, ToolName: names[d.AssignedTo]})
+		}
+	}
+	return out
+}
+
+// BookingView is a booking as it is listed: with its time now or next, and how it
+// is going or how it last went.
+type BookingView struct {
+	booking.Booking
+	Next  *booking.Slot `json:"next"`            // nil: it is over
+	Last  *booking.Run  `json:"last"`            // the run going on, else the latest one
+	Watch uint          `json:"watch,omitempty"` // the watch that alerts on what it hears
+}
+
+// BookedSlot is one time a booking is on, for a timeline; with how it went or is
+// going when it has begun.
+type BookedSlot struct {
+	Booking uint `json:"booking"`
+	booking.Slot
+	Radio string       `json:"radio"`
+	Run   *booking.Run `json:"run,omitempty"`
+}
+
+// bookings lists the bookings; with ?from and ?to (RFC 3339), also every time they are
+// on between the two.
+func (s *Server) bookings(w http.ResponseWriter, r *http.Request) {
+	var bs []booking.Booking
+	if err := s.DB.Order("id").Find(&bs).Error; err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	var last []booking.Run
+	if err := s.DB.Raw("SELECT DISTINCT ON (booking_id) * FROM booking_runs WHERE state <> ? ORDER BY booking_id, start DESC", booking.Skipped).Scan(&last).Error; err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	var ws []events.Watch
+	if err := s.DB.Where("booking_id <> 0").Find(&ws).Error; err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	tools := map[uint]string{}
+	for _, b := range bs {
+		tools[b.ID] = b.Tool
+	}
+	if err := s.countHeard(last, tools); err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	now := time.Now()
+	out := make([]BookingView, len(bs))
+	for i, b := range bs {
+		out[i] = BookingView{Booking: b}
+		if slot, ok := b.Next(now); ok {
+			out[i].Next = &slot
+		}
+		for k := range last {
+			if last[k].BookingID == b.ID {
+				out[i].Last = &last[k]
+			}
+		}
+		for _, x := range ws {
+			if x.Booking == b.ID {
+				out[i].Watch = x.ID
+			}
+		}
+	}
+	answer := map[string]any{"bookings": out, "now": now}
+	if q := r.URL.Query(); q.Get("from") != "" {
+		from, err1 := time.Parse(time.RFC3339, q.Get("from"))
+		to, err2 := time.Parse(time.RFC3339, q.Get("to"))
+		if err1 != nil || err2 != nil || !from.Before(to) || to.Sub(from) > timelineDays*24*time.Hour {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("from and to: two times at most %d days apart", timelineDays))
+			return
+		}
+		slots, err := s.slots(bs, tools, from, to, now)
+		if err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		answer["slots"] = slots
+	}
+	writeJSON(w, 200, answer)
+}
+
+// slots are the times the bookings are on between from and to: those that have begun as
+// they were, the others as they are planned.
+func (s *Server) slots(bs []booking.Booking, tools map[uint]string, from, to, now time.Time) ([]BookedSlot, error) {
+	var runs []booking.Run
+	// From a day before: one stopped by hand ended before its time, and is not planned again.
+	if err := s.DB.Where("start > ? AND start < ?", from.Add(-booking.MaxMinutes*time.Minute), to).Order("start, id").Find(&runs).Error; err != nil {
+		return nil, err
+	}
+	if err := s.countHeard(runs, tools); err != nil {
+		return nil, err
+	}
+	type key struct {
+		id uint
+		at int64
+	}
+	begun, out := map[key]bool{}, []BookedSlot{}
+	for i, x := range runs {
+		begun[key{x.BookingID, x.Start.Unix()}] = true
+		if !x.End.After(from) {
+			continue
+		}
+		out = append(out, BookedSlot{Booking: x.BookingID, Slot: booking.Slot{Start: x.Start, End: x.End}, Radio: x.Radio, Run: &runs[i]})
+	}
+	if from.Before(now) {
+		from = now
+	}
+	for _, b := range bs {
+		for _, x := range b.Slots(from, to, slotsMax) {
+			if !begun[key{b.ID, x.Start.Unix()}] {
+				out = append(out, BookedSlot{Booking: b.ID, Slot: x, Radio: b.Radio})
+			}
+		}
+	}
+	return out, nil
+}
+
+// countHeard fills in what tools other than the Receiver heard in their runs, from the
+// record: entries of the Logbook (as decodes), and passes that gave pictures. It is what
+// the tool heard in that time, on any of its radios.
+func (s *Server) countHeard(runs []booking.Run, tools map[uint]string) error {
+	for i := range runs {
+		x := &runs[i]
+		tool := tools[x.BookingID]
+		if tool == booking.Receiver || tool == "" || x.Began == nil {
+			continue
+		}
+		until := x.End
+		if tool == "satellites" {
+			until = until.Add(passDecode)
+		}
+		var n struct{ Heard, Pictures int }
+		if err := s.DB.Raw(`SELECT count(DISTINCT entity_id) AS heard, count(*) FILTER (WHERE kind = 'satellite.pictures') AS pictures
+			FROM events WHERE source = ? AND time >= ? AND time <= ?`, tool, x.Start, until).Scan(&n).Error; err != nil {
+			return err
+		}
+		x.Decodes, x.Pictures = n.Heard, n.Pictures
+	}
+	return nil
+}
+
+// bookingReq is a new booking, with the ids of the bookings on at the same time
+// that whoever makes it has seen and agreed to.
+type bookingReq struct {
+	booking.Booking
+	Accept []uint `json:"accept"`
+	Alert  bool   `json:"alert"` // a watch tells what is heard while it is on
+}
+
+func (s *Server) readBooking(w http.ResponseWriter, r *http.Request) (bookingReq, error) {
+	var req bookingReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		return req, err
+	}
+	req.ID, req.CreatedBy, req.CreatedAt = 0, UserOf(r), time.Now()
+	if err := req.Check(time.Now()); err != nil {
+		return req, err
+	}
+	return req, s.forTool(&req.Booking)
+}
+
+// forTool checks a booking's tool and its settings for it, and finds out where it
+// will listen.
+func (s *Server) forTool(b *booking.Booking) error {
+	byID := map[string]Tool{}
+	for _, t := range s.Tools() {
+		if !t.Radioless && t.Status != Planned {
+			byID[t.ID] = t
+		}
+	}
+	t, ok := byID[b.Tool]
+	if !ok {
+		return fmt.Errorf("there is no tool %q that uses a radio", b.Tool)
+	}
+	if t.Status != Available && len(t.RadioSettings) == 0 && t.ID != booking.Receiver {
+		return fmt.Errorf("%s is not running", t.Name)
+	}
+	if _, ok := byID[b.Then]; !ok && b.Then != "" && b.Then != booking.Free {
+		return fmt.Errorf("there is no tool %q for the radio to go to afterwards", b.Then)
+	}
+	fields := map[string]Field{}
+	for _, f := range t.RadioSettings {
+		fields[f.Key] = f
+	}
+	set := map[string]string{}
+	for k, v := range b.Settings {
+		if v = strings.TrimSpace(v); v == "" {
+			continue
+		}
+		f, ok := fields[k]
+		switch {
+		case !ok:
+			return fmt.Errorf("%s has no setting %q", t.Name, k)
+		case len(v) > 1000:
+			return fmt.Errorf("%s is too long", f.Label)
+		case f.Type == "choice" && !slices.ContainsFunc(f.Options, func(o Option) bool { return o.Value == v }):
+			return fmt.Errorf("%s: %q is not one of the choices", f.Label, v)
+		}
+		set[k] = v
+	}
+	b.Settings = set
+	if b.Tool == booking.Receiver {
+		b.LoHz, b.HiHz = b.FreqHz, b.FreqHz
+		return nil
+	}
+	if err := listensOn(b, t, fields); err != nil {
+		return err
+	}
+	if b.Name == "" {
+		b.Name = t.Name
+	}
+	return nil
+}
+
+// listensOn finds the bands a booking's radio listens on: its ranges or frequencies,
+// else what the request says (a satellite's downlink), else the tool's own band.
+func listensOn(b *booking.Booking, t Tool, fields map[string]Field) error {
+	lo, hi := b.LoHz, b.HiHz
+	b.LoHz, b.HiHz, b.Bands = 0, 0, nil
+	if f, ok := fields["ranges"]; ok {
+		if b.Settings["ranges"] == "" {
+			return fmt.Errorf("say which band %s listens on, e.g. 88M-108M", t.Name)
+		}
+		for _, part := range strings.Split(b.Settings["ranges"], ",") {
+			band, _, _ := strings.Cut(part, ":") // 169M-170M:5k:10s has its own bin width and pace
+			rs, err := antenna.Parse(band)
+			if err != nil {
+				return fmt.Errorf("%s: %w", f.Label, err)
+			}
+			b.Bands = append(b.Bands, rs...)
+		}
+	} else if f, ok := fields["frequencies"]; ok {
+		at := b.Settings["frequencies"]
+		if at == "" {
+			at = f.Defaults["*"]
+		}
+		for _, x := range list(at) {
+			hz, err := config.ParseFreq(x)
+			if err != nil {
+				return fmt.Errorf("%s: %w", f.Label, err)
+			}
+			b.Bands = append(b.Bands, antenna.Range{Lo: hz, Hi: hz})
+		}
+	} else if lo >= 10e3 && hi >= lo && hi <= 10e9 {
+		b.Bands = []antenna.Range{{Lo: lo, Hi: hi}}
+	} else if t.Covers != "" {
+		b.Bands, _ = antenna.Parse(t.Covers)
+	}
+	for i, x := range b.Bands {
+		if i == 0 || x.Lo < b.LoHz {
+			b.LoHz = x.Lo
+		}
+		b.HiHz = max(b.HiHz, x.Hi)
+	}
+	return nil
+}
+
+// booked is every booking, with the slots of each that were stopped or skipped as Off,
+// so their radios can be booked then. b, when it is one of them, gets its own.
+func (s *Server) booked(b *booking.Booking) ([]booking.Booking, error) {
+	var bs []booking.Booking
+	if err := s.DB.Order("id").Find(&bs).Error; err != nil {
+		return nil, err
+	}
+	var runs []booking.Run
+	if err := s.DB.Where("state IN ? AND start > ?", over, time.Now().Add(-booking.MaxMinutes*time.Minute)).Find(&runs).Error; err != nil {
+		return nil, err
+	}
+	for i := range bs {
+		for _, r := range runs {
+			if r.BookingID == bs[i].ID {
+				bs[i].Off = append(bs[i].Off, r.Start)
+			}
+		}
+		if bs[i].ID == b.ID {
+			b.Off = bs[i].Off
+		}
+	}
+	return bs, nil
+}
+
+// planBooking says what a booking would do, without making it: the radio it would
+// have, the others, and what else is on at that time. ?change is the booking it would
+// take the place of.
+func (s *Server) planBooking(w http.ResponseWriter, r *http.Request) {
+	req, err := s.readBooking(w, r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	id, _ := strconv.ParseUint(r.URL.Query().Get("change"), 10, 32)
+	req.ID = uint(id)
+	others, err := s.booked(&req.Booking)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, booking.Make(req.Booking, s.bookable(), others, time.Now()))
+}
+
+// agree plans a booking and says whether it can be made: with a radio, and with
+// everything on at the same time agreed to. If not it answers 409, with the plan.
+// was is the booking it takes the place of, if any: what that one overlapped was agreed to.
+func (s *Server) agree(w http.ResponseWriter, req bookingReq, was *booking.Booking) (booking.Plan, bool) {
+	others, err := s.booked(&req.Booking)
+	if err != nil {
+		writeErr(w, 500, err)
+		return booking.Plan{}, false
+	}
+	plan := booking.Make(req.Booking, s.bookable(), others, time.Now())
+	if plan.Radio == "" {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": plan.Problem, "plan": plan})
+		return plan, false
+	}
+	if was != nil {
+		for _, o := range others {
+			if _, _, met := booking.Meet(*was, o, time.Now()); met {
+				req.Accept = append(req.Accept, o.ID)
+			}
+		}
+	}
+	for _, o := range plan.Overlaps {
+		if !slices.Contains(req.Accept, o.ID) {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": fmt.Sprintf("“%s” is on at the same time, on another radio", o.Name), "plan": plan})
+			return plan, false
+		}
+	}
+	return plan, true
+}
+
+// addBooking makes a booking. When others are on at the same time it is made only
+// once each of them is in "accept"; until then the answer is 409 with the plan.
+func (s *Server) addBooking(w http.ResponseWriter, r *http.Request) {
+	if !SameOrigin(r) {
+		writeErr(w, http.StatusForbidden, errors.New("bookings are made in Labs"))
+		return
+	}
+	req, err := s.readBooking(w, r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	s.bookMu.Lock() // two people booking at once: the second sees the first's
+	defer s.bookMu.Unlock()
+	plan, ok := s.agree(w, req, nil)
+	if !ok {
+		return
+	}
+	b := req.Booking
+	b.Radio = plan.Radio
+	if err := s.DB.Create(&b).Error; err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	watch, err := s.alertOn(b, req.Alert)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	slog.Info("booked", "booking", b.ID, "tool", b.Tool, "radio", b.Radio, "start", plan.Slot.Start, "minutes", b.Minutes, "repeat", b.Repeat)
+	writeJSON(w, 200, BookingView{Booking: b, Next: &plan.Slot, Watch: watch})
+}
+
+// changeBooking puts a booking in place of another (the whole of it, as addBooking takes
+// it). While it is on, only its name, its length, what comes after and its alerts change.
+func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
+	if !SameOrigin(r) {
+		writeErr(w, http.StatusForbidden, errors.New("bookings are changed in Labs"))
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	req, err := s.readBooking(w, r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	s.bookMu.Lock()
+	defer s.bookMu.Unlock()
+	var old booking.Booking
+	if err := s.DB.First(&old, id).Error; err != nil {
+		code := 500
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			code, err = http.StatusNotFound, errors.New("that booking was deleted")
+		}
+		writeErr(w, code, err)
+		return
+	}
+	now := time.Now()
+	slot, _ := old.Next(now)
+	var run booking.Run
+	if err := s.DB.Where("booking_id = ? AND start = ? AND state NOT IN ?", id, slot.Start, over).Limit(1).Find(&run).Error; err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	if run.ID != 0 {
+		if req.Radio == "" {
+			req.Radio = old.Radio
+		}
+		if !sameWork(old, req.Booking) {
+			writeErr(w, http.StatusConflict, errors.New("it is on now: only its length and what comes after can change. Stop it first to change the rest"))
+			return
+		}
+	}
+	req.ID, req.CreatedBy, req.CreatedAt = old.ID, old.CreatedBy, old.CreatedAt
+	plan, ok := s.agree(w, req, &old)
+	if !ok {
+		return
+	}
+	b := req.Booking
+	b.Radio = plan.Radio
+	if err := s.DB.Save(&b).Error; err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	if run.ID != 0 {
+		end := run.Start.Add(time.Duration(b.Minutes) * time.Minute)
+		if err := s.DB.Model(&run).Update("end", end).Error; err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+	}
+	watch, err := s.alertOn(b, req.Alert)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, BookingView{Booking: b, Next: &plan.Slot, Watch: watch})
+}
+
+// sameWork says whether two bookings have the same radio do the same from the same time.
+func sameWork(a, b booking.Booking) bool {
+	return a.Tool == b.Tool && maps.Equal(a.Settings, b.Settings) && a.Start.Equal(b.Start) && a.Radio == b.Radio && a.Repeat == b.Repeat && a.Zone == b.Zone &&
+		a.FreqHz == b.FreqHz && a.Mode == b.Mode && a.Decoder == b.Decoder && a.LowHz == b.LowHz && a.HighHz == b.HighHz && a.PickHz == b.PickHz && a.Trigger == b.Trigger
+}
+
+// skipBooking leaves out one time of a booking: {"start": its start}. One going on
+// stops, and what it made is kept. With "undo", a time left out is on again.
+func (s *Server) skipBooking(w http.ResponseWriter, r *http.Request) {
+	if !SameOrigin(r) {
+		writeErr(w, http.StatusForbidden, errors.New("bookings are changed in Labs"))
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	var req struct {
+		Start time.Time `json:"start"`
+		Undo  bool      `json:"undo"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	code, err := s.skip(uint(id), req.Start, req.Undo)
+	if err == nil {
+		err = s.bookingPass(time.Now())
+	}
+	if err != nil {
+		writeErr(w, code, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) skip(id uint, start time.Time, undo bool) (code int, err error) {
+	s.bookMu.Lock()
+	defer s.bookMu.Unlock()
+	var b booking.Booking
+	if err := s.DB.First(&b, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return http.StatusNotFound, errors.New("that booking was deleted")
+		}
+		return 500, err
+	}
+	slot, ok := b.Next(start)
+	if !ok || !slot.Start.Equal(start) || !slot.End.After(time.Now()) {
+		return http.StatusBadRequest, errors.New("the booking is not on at that time")
+	}
+	at := s.DB.Where("booking_id = ? AND start = ?", id, slot.Start)
+	if undo {
+		// Its radio may have been booked for something else since.
+		once := b
+		once.Start, once.Repeat = slot.Start, booking.Once
+		others, err := s.booked(&booking.Booking{})
+		if err != nil {
+			return 500, err
+		}
+		for _, o := range others {
+			if o.ID == b.ID || o.Radio != b.Radio {
+				continue
+			}
+			if _, _, met := booking.Meet(once, o, time.Now()); met {
+				return http.StatusConflict, fmt.Errorf("its radio is booked for “%s” then", o.Name)
+			}
+		}
+		return 500, at.Where("state = ?", booking.Skipped).Delete(&booking.Run{}).Error
+	}
+	run := booking.Run{BookingID: id, Start: slot.Start, End: slot.End, Radio: b.Radio, State: booking.Skipped}
+	if err := s.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&run).Error; err != nil {
+		return 500, err
+	}
+	// One that has begun is done with; its time ended when it was stopped.
+	return 500, s.DB.Model(&booking.Run{}).Where("booking_id = ? AND start = ? AND state NOT IN ?", id, slot.Start, over).
+		Updates(map[string]any{"state": gorm.Expr("CASE WHEN began IS NULL THEN ? ELSE ? END", booking.Skipped, booking.Done), "note": "stopped by hand",
+			"end": gorm.Expr("greatest(start, now())")}).Error
+}
+
+// alertOn makes, changes or removes the watch that alerts on what a booking hears. It
+// looks only while the booking is on (watchPass), and goes with it. An Observatory
+// booking puts its bands in the Logbook first: the Observatory follows the signals of
+// the bands that are there.
+func (s *Server) alertOn(b booking.Booking, on bool) (uint, error) {
+	if !on {
+		return 0, s.DB.Where("booking_id = ?", b.ID).Delete(&events.Watch{}).Error
+	}
+	q := url.Values{"source": {b.Tool}}
+	switch b.Tool {
+	case "observatory":
+		ids, err := s.logBands(b)
+		if err != nil {
+			return 0, err
+		}
+		q = url.Values{"entity": {idList(ids)}}
+	case "satellites":
+		q.Set("kind", "satellite")
+	case booking.Receiver:
+		q.Set("lo", strconv.FormatFloat(b.FreqHz-5e3, 'f', 0, 64))
+		q.Set("hi", strconv.FormatFloat(b.FreqHz+5e3, 'f', 0, 64))
+	}
+	var w events.Watch
+	if err := s.DB.Where("booking_id = ?", b.ID).Limit(1).Find(&w).Error; err != nil {
+		return 0, err
+	}
+	if w.ID == 0 {
+		w = events.Watch{Appears: true, QuietMin: quietDefault, RecordPerHour: recordDefault, CreatedBy: b.CreatedBy, CreatedAt: time.Now(), Booking: b.ID}
+	}
+	if query := watchQuery(q.Encode()); w.Query != query { // it starts afresh
+		w.Query, w.CheckedAt = query, time.Unix(0, 0)
+	}
+	w.Name = b.Name
+	return w.ID, s.DB.Save(&w).Error
+}
+
+// logBands puts the bands of a booking in the Logbook, unless they are there, and
+// returns their entries.
+func (s *Server) logBands(b booking.Booking) ([]uint, error) {
+	keys := make([]string, len(b.Bands))
+	var have []events.Entity
+	for i, x := range b.Bands {
+		keys[i] = events.BandKey(x.Lo, x.Hi)
+	}
+	if err := s.DB.Where("key IN ?", keys).Find(&have).Error; err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	for i, x := range b.Bands {
+		if slices.ContainsFunc(have, func(e events.Entity) bool { return e.Key == keys[i] }) {
+			continue
+		}
+		fc := (x.Lo + x.Hi) / 2
+		name := b.Name
+		if len(b.Bands) > 1 {
+			name = fmtHz(x.Lo) + " – " + fmtHz(x.Hi)
+		}
+		s.Events.Emit(events.Event{Time: now, Kind: "band.logged", Source: "observatory", FreqHz: fc, Summary: "Band logged: " + name,
+			Data: events.JSON(map[string]any{"lo_hz": x.Lo, "hi_hz": x.Hi}),
+			Entity: &events.Entity{Kind: "band", Key: keys[i], Name: name, Source: "observatory", FreqHz: fc, Attrs: events.BandAttrs(x.Lo, x.Hi),
+				FirstSeen: now, LastSeen: now}})
+	}
+	s.Events.Flush()
+	var ids []uint
+	if err := s.DB.Model(&events.Entity{}).Where("key IN ?", keys).Order("id").Pluck("id", &ids).Error; err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, errors.New("the bands did not reach the Logbook")
+	}
+	return ids, nil
+}
+
+// deleteBooking removes a booking. One going on stops: its radio goes back, and
+// what was recorded so far is kept.
+func (s *Server) deleteBooking(w http.ResponseWriter, r *http.Request) {
+	if !SameOrigin(r) {
+		writeErr(w, http.StatusForbidden, errors.New("bookings are deleted in Labs"))
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	s.bookMu.Lock()
+	err = s.dropBooking(uint(id))
+	s.bookMu.Unlock()
+	if err == nil {
+		err = s.bookingPass(time.Now())
+	}
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// reportRun takes the Receiver's word on how a run is going. Its counts are added.
+func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
+	if UserOf(r) != "" {
+		writeErr(w, http.StatusForbidden, errors.New("the Receiver says how a booking goes"))
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	var rep booking.Report
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&rep); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	switch rep.State {
+	case booking.Waiting, booking.Listening, booking.Recording, booking.Done, booking.Failed, booking.Missed:
+	default:
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("unknown state %q", rep.State))
+		return
+	}
+	if n := []rune(rep.Note); len(n) > 255 {
+		rep.Note = string(n[:255])
+	}
+	if rep.State == booking.Listening || rep.State == booking.Recording {
+		if err := s.DB.Model(&booking.Run{}).Where("id = ? AND began IS NULL", id).Update("began", time.Now()).Error; err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+	}
+	// One that has ended stays as it did, stopped by hand say; its last files still count.
+	keep := func(col, v string) any {
+		return gorm.Expr("CASE WHEN state IN ? THEN "+col+" ELSE ? END", over, v)
+	}
+	set := map[string]any{"state": keep("state", rep.State), "note": keep("note", rep.Note), "recordings": gorm.Expr("recordings + ?", max(0, rep.Recordings)),
+		"pictures": gorm.Expr("pictures + ?", max(0, rep.Pictures)), "decodes": gorm.Expr("decodes + ?", max(0, rep.Decodes))}
+	if rep.File != "" && len(rep.File) <= 255 {
+		set["file"] = rep.File
+	}
+	res := s.DB.Model(&booking.Run{}).Where("id = ?", id).Updates(set)
+	switch {
+	case res.Error != nil:
+		writeErr(w, 500, res.Error)
+	case res.RowsAffected == 0:
+		writeErr(w, http.StatusNotFound, errors.New("that booking was deleted"))
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// antennas lists the antennas a radio can be tagged with.
+func antennas(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, 200, map[string]any{"antennas": antenna.Types})
+}

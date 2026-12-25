@@ -90,6 +90,9 @@ func (c Config) SoapyArgs() string {
 // The simulated radio's satellites fly around its own reference point.
 const simLat, simLon = 52.3105, 4.7683
 
+// SimStation is where the simulated radio is.
+func SimStation() orbit.Station { return orbit.Station{Lat: simLat, Lon: simLon} }
+
 // ConfigFor reads a radio's settings.
 func ConfigFor(r Radio) (Config, error) {
 	get := func(k string) string {

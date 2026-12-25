@@ -57,10 +57,10 @@ The Receiver, under `/tools/receiver/`:
 
 | | |
 |---|---|
-| `GET /api/radios` | the radios assigned to the Receiver, their state and listeners, and whether OpenWebRX+ is up |
+| `GET /api/radios` | the radios assigned to the Receiver, their state and listeners, whether OpenWebRX+ is up, and the bookings on now |
 | `GET /api/channels`, `POST /api/channels` | the channels saved to the Logbook; save or change one: `{"freq_hz", "lo_hz", "hi_hz", "mode", "decoder", "name", "log_decodes", "log_recordings"}` |
 | `POST /api/channels/recording?key=&freq=&start=` | keep a WAV recording (the body) on a saved channel |
-| `GET /api/recordings/{file}` | play a kept recording |
+| `GET /api/recordings/{file}` | a kept recording (WAV), or a picture a booking received (PNG) |
 | `GET /api/ws` | OpenWebRX+'s receiver protocol (bridged): the page sends `connectionproperties`, `dspcontrol`, `setsdr`, `selectprofile`, `setfrequency`; the server sends its config, modes, bookmarks, bands, metadata, decodes, and binary frames `1` (spectrum, float32 dB), `2` (audio, int16 at 12 kHz), `4` (wide-FM audio, int16 at 48 kHz) |
 
 Drones, under `/tools/drones/`:
@@ -127,10 +127,18 @@ Labs:
 | `GET /api/labs/session` | who is signed in: `{"name"}` |
 | `GET /api/labs/tools` | the tool registry (available and planned) |
 | `GET /api/labs/devices` | every radio: online, connected, assigned tool, lease, the tool's status report |
-| `PATCH /api/labs/radios/{name}` `{"assigned_to","label","settings"}` | assign a radio to a tool (`""` = free for other apps), rename it, set the tool's settings for it |
+| `PATCH /api/labs/radios/{name}` `{"assigned_to","label","settings","antenna","antenna_ranges"}` | assign a radio to a tool (`""` = free for other apps), rename it, set the tool's settings for it, say which antenna it has (an id from `/api/labs/antennas`) and where that works if not its usual range (`144M-148M, 430M-440M`) |
+| `GET /api/labs/antennas` | the antennas a radio can be tagged with, and the ranges they are made for (Hz) |
 | `DELETE /api/labs/radios/{name}` | forget a radio that is gone (offline and held by no tool; `409` otherwise). If its host offers it again, it comes back as new |
 | `GET/POST /api/labs/hosts`, `DELETE /api/labs/hosts/{id}`, `POST /api/labs/hosts/{id}/scan` | radio hosts (SoapySDRServer addresses) and discovery |
-| `POST /api/labs/tools/{id}/heartbeat` | a tool checks in (its page URL, radio settings it needs, radio statuses) and gets the radios assigned to it |
+| `GET /api/labs/bookings` | the bookings, each with its time now or next (`next`, null when it is over), the watch that alerts on it, and how it is going or last went (`last`: `state` is waiting, listening, recording, done, failed, missed or skipped, with a `note` and the counts of `recordings`, `pictures` and `decodes`). With `?from=&to=`, also `slots`: every time a booking is on in between, with its radio and its `run` once there is one |
+| `POST /api/labs/bookings` `{"tool","name","settings","start","minutes","repeat","zone","radio","then","alert","accept"}` | book a radio for a tool: `settings` are that tool's radio settings for this time (those left out are the radio's own, or the defaults), `repeat` empty, `daily` or `weekly` on the clock of `zone` (`UTC`, `Europe/Brussels`), `radio` empty to have one picked, `then` the tool the radio goes to afterwards (empty = back to the one it had, `free` = none), `alert` true for a watch on what it hears. For `"tool":"receiver"` also `freq_hz` (the dial), `mode`, `decoder`, `low_hz` and `high_hz` (the passband from the dial, both 0 = the mode's own), `pick_hz` (where a text decoder listens in it) and `trigger` (`time` or `signal`). `409` with the `plan` when no radio can take it, or while a booking on at the same time on another radio is not in `accept` (ids). Same origin only |
+| `PUT /api/labs/bookings/{id}` | the same body, in place of the booking. While it is on, only its name, `minutes`, `then` and `alert` can change (`409` otherwise). Same origin only |
+| `POST /api/labs/bookings/{id}/skip` `{"start","undo"}` | leave out the time that starts at `start`; one that is on stops, and what it recorded is kept. `undo` puts back one that was left out, unless its radio is booked for something else by then (`409`). Same origin only |
+| `POST /api/labs/bookings/plan` | the same body, without booking (`?change=<id>` for one that would replace a booking): the radio it would have, every radio with how its antenna suits (`fit`) and why it cannot (`why`), and the bookings on at the same time |
+| `DELETE /api/labs/bookings/{id}` | delete a booking; one that is on stops, and what it recorded is kept (same origin only) |
+| `POST /api/labs/runs/{id}` `{"state","note","recordings","pictures","decodes","file"}` | the Receiver says how a booking is going; the counts are added |
+| `POST /api/labs/tools/{id}/heartbeat` | a tool checks in (its page URL, radio settings it needs, radio statuses) and gets the radios assigned to it, or lent to it for a booking (with the booking's settings; `booking` holds the Receiver's job) |
 | `POST /api/labs/devices/register` | a tool registers a device it attaches itself (simulator, agent scanners) |
 | `POST /api/labs/events` | a tool sends events |
 | `POST /api/labs/leases` `{"device","holder","mode"}`, `DELETE /api/labs/leases/{device}?holder=` | take or return a radio (`409` if someone else holds it) |

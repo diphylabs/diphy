@@ -4,6 +4,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -48,6 +50,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/live", s.live)
 	mux.HandleFunc("GET /api/radios", s.radios)
 	mux.HandleFunc("GET /api/plan", s.plan)
+	mux.HandleFunc("GET /api/upcoming", s.upcomingPasses)
 	mux.HandleFunc("GET /api/track", s.track)
 	mux.HandleFunc("GET /api/groundtracks", s.groundtracks)
 	mux.HandleFunc("GET /api/passes", s.passes)
@@ -234,6 +237,72 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		rs = append(rs, radio{x.Name, x.Kind, x.Station.Lat, x.Station.Lon, x.MinEl})
 	}
 	httpx.WriteJSON(w, 200, map[string]any{"items": out, "planned": planned, "radios": rs, "unreachable": plan.Unreachable(radios), "hours": hours})
+}
+
+// upcomingPasses lists the passes to come over a place whether or not a radio is here,
+// for booking one: of the ?satellites (as in the radio setting), over ?location (else
+// where a radio is, or RECEIVER_LAT/LON), in the next ?hours, that rise to ?min_el
+// degrees. With ?sim=1 they are the simulated radio's satellites.
+func (s *Server) upcomingPasses(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	sim := q.Get("sim") == "1"
+	st, _ := s.station(r)
+	switch loc := strings.TrimSpace(q.Get("location")); {
+	case loc != "":
+		x, err := receivers.ParseLocation(loc)
+		if err != nil {
+			httpx.WriteErr(w, 400, err)
+			return
+		}
+		st = &x
+	case st == nil && sim:
+		x := receivers.SimStation()
+		st = &x
+	case st == nil:
+		httpx.WriteJSON(w, 200, map[string]any{"passes": []any{}, "need_location": true})
+		return
+	}
+	want := cmp.Or(q.Get("satellites"), catalog.Weather)
+	if sim {
+		want = cmp.Or(q.Get("satellites"), catalog.Simulator)
+	}
+	sats, err := catalog.ForGroups(s.Catalog.All(), want)
+	if err != nil {
+		httpx.WriteErr(w, 400, err)
+		return
+	}
+	hours, _ := strconv.ParseFloat(q.Get("hours"), 64)
+	if !(hours > 0 && hours <= receivers.Horizon.Hours()) {
+		hours = receivers.Horizon.Hours()
+	}
+	minEl, _ := strconv.ParseFloat(q.Get("min_el"), 64)
+	if !(minEl >= 0 && minEl <= 90) {
+		minEl = 0
+	}
+	type item struct {
+		Norad    int              `json:"norad"`
+		Name     string           `json:"name"`
+		Group    string           `json:"group"`
+		Downlink catalog.Downlink `json:"downlink"`
+		orbit.Pass
+	}
+	out, now, unknown := []item{}, time.Now().UTC(), 0 // satellites whose orbit is not known here
+	for _, sat := range sats {
+		el, _ := s.Elements.Get(sat.Norad)
+		i := slices.IndexFunc(sat.Downlinks, func(d catalog.Downlink) bool { return d.Enabled })
+		if i < 0 || sat.Sim() != sim {
+			continue
+		}
+		if el == nil {
+			unknown++
+			continue
+		}
+		for _, p := range el.Passes(*st, now, now.Add(time.Duration(hours*float64(time.Hour))), minEl) {
+			out = append(out, item{sat.Norad, sat.Name, sat.Group, sat.Downlinks[i], p})
+		}
+	}
+	slices.SortFunc(out, func(a, b item) int { return a.AOS.Compare(b.AOS) })
+	httpx.WriteJSON(w, 200, map[string]any{"passes": out, "lat": st.Lat, "lon": st.Lon, "unknown": unknown})
 }
 
 // track: where a satellite (?norad) goes from ?from to ?to (RFC 3339; default

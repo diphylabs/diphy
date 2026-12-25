@@ -4,7 +4,9 @@ package owrx
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
+	"os"
 	"strings"
 	"testing"
 )
@@ -70,5 +72,52 @@ func TestHomeName(t *testing.T) {
 		if got := homeName(c.hz, c.mode); got != c.want {
 			t.Errorf("homeName(%v, %q) = %q, want %q", c.hz, c.mode, got, c.want)
 		}
+	}
+}
+
+// An engine for a booking has the radio alone, tuned beside the frequency, and shares
+// no file or port with the pages' one.
+func TestTunedAndPrivate(t *testing.T) {
+	r := Radio{Name: "rtl", Kind: "rtlsdr", Args: "driver=remote,remote=tcp://h:55132,remote:driver=rtlsdr,serial=1",
+		Settings: map[string]string{"freq": "98M", "mode": "wfm", "gain": "30"}}
+	for _, freq := range []float64{518e3, 7878.1e3, 145.5e6} {
+		raw, err := Tuned(r, Global{}, freq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s struct {
+			Sdrs map[string]struct {
+				Gain     float64                   `json:"rf_gain"`
+				Profiles map[string]map[string]any `json:"profiles"`
+			} `json:"sdrs"`
+		}
+		if err := json.Unmarshal(raw, &s); err != nil {
+			t.Fatal(err)
+		}
+		sdr := s.Sdrs["rtl"]
+		p := sdr.Profiles["start"]
+		c, rate := p["center_freq"].(float64), p["samp_rate"].(float64)
+		if len(sdr.Profiles) != 1 || sdr.Gain != 30 || p["start_freq"].(float64) != freq || c-rate/2 < 0 || math.Abs(freq-c) > 0.45*rate || math.Abs(freq-c) < 100e3 {
+			t.Errorf("%.0f: %+v", freq, sdr)
+		}
+	}
+	if r.Settings["freq"] != "98M" {
+		t.Error("the radio's own settings changed")
+	}
+	main := &Process{Bin: "openwebrx", DataDir: "/var/lib/openwebrx", EtcDir: "/etc/openwebrx", Port: 8073}
+	a, err := main.Private(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := main.Private(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.DataDir == b.DataDir || a.DataDir == main.DataDir || a.Port == main.Port || a.Port == 0 || a.Conf == "" {
+		t.Errorf("%+v %+v", a, b)
+	}
+	conf, _ := os.ReadFile(a.Conf)
+	if !strings.Contains(string(conf), "data_directory = "+a.DataDir+"\n") || !strings.Contains(string(conf), fmt.Sprintf("port = %d\n", a.Port)) {
+		t.Errorf("%s", conf)
 	}
 }

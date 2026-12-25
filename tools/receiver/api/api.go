@@ -30,6 +30,7 @@ type Server struct {
 	Proc     *owrx.Process
 	Decodes  *receiver.Decodes  // what the pages' decoders produce goes to the Labs record (nil: not kept)
 	Channels *receiver.Channels // channels saved to the Logbook, with their decodes and recordings
+	Bookings *receiver.Bookings // what runs on the radios lent for bookings
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -106,14 +107,18 @@ func (s *Server) recording(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, 200, map[string]string{"file": name})
 }
 
-// serveRecording plays a kept recording (the Logbook links to it).
+// serveRecording gives a kept recording or picture (the Logbook links to it).
 func (s *Server) serveRecording(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if s.Channels.Dir == "" || !receiver.RecordingName.MatchString(name) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "audio/wav")
+	kind := "audio/wav"
+	if strings.HasSuffix(name, ".png") {
+		kind = "image/png"
+	}
+	w.Header().Set("Content-Type", kind)
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("Content-Disposition", `inline; filename="receiver-`+name+`"`)
 	http.ServeFile(w, r, filepath.Join(s.Channels.Dir, name))
@@ -121,7 +126,8 @@ func (s *Server) serveRecording(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) radios(w http.ResponseWriter, _ *http.Request) {
 	up, lastErr := s.Proc.Up()
-	httpx.WriteJSON(w, 200, map[string]any{"radios": s.Radios.Radios(), "engine_up": up, "engine_error": lastErr})
+	httpx.WriteJSON(w, 200, map[string]any{"radios": s.Radios.Radios(), "engine_up": up, "engine_error": lastErr,
+		"bookings": s.Bookings.Going()})
 }
 
 var upgrader = websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 1 << 16, CheckOrigin: labs.SameOrigin}

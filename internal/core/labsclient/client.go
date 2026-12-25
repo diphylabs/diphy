@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"diphy/internal/core/auth"
+	"diphy/internal/core/booking"
 	"diphy/internal/core/broker"
 	"diphy/internal/core/events"
 	"diphy/internal/core/labs"
@@ -222,6 +223,17 @@ func (c *Client) RenewLeases(ctx context.Context, every time.Duration, lost func
 			}
 		}
 	}
+}
+
+// ReportRun tells Labs how a booking's run is going. A booking deleted meanwhile
+// needs no report, so that is not an error.
+func (c *Client) ReportRun(ctx context.Context, run uint, r booking.Report) error {
+	err := c.do(ctx, "POST", fmt.Sprintf("/api/labs/runs/%d", run), r, nil)
+	var ae *APIError
+	if errors.As(err, &ae) && ae.Code == http.StatusNotFound {
+		return nil
+	}
+	return err
 }
 
 // ---------------------------------------------------------------- events

@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"diphy/internal/core/bandplan"
+	"diphy/internal/core/booking"
 	"diphy/internal/core/events"
 )
 
@@ -279,15 +280,16 @@ func (c *Channels) Decoded(v map[string]any, dial float64) {
 	if c == nil {
 		return
 	}
-	ch, ok := c.match(dial)
-	if !ok || !ch.Decodes {
-		return
+	if ch, ok := c.match(dial); ok && ch.Decodes {
+		c.decodedOn(ch, v, dial)
 	}
+}
+
+// decodedOn logs one decoder message on a channel, and says whether it did (not
+// for a repeat, or for a line of a picture).
+func (c *Channels) decodedOn(ch Channel, v map[string]any, dial float64) bool {
 	summary, key, data := describeDecode(v, dial)
-	if summary == "" {
-		return
-	}
-	c.logOn(ch, "channel.decoded", dial, summary, data, key)
+	return summary != "" && c.logOn(ch, "channel.decoded", dial, summary, data, key)
 }
 
 // describeDecode is what the Logbook says about a decoder message: the summary,
@@ -362,17 +364,48 @@ func (c *Channels) Text(t *Text, s string, dial float64) {
 		t.key = ch.Key
 	}
 	t.dial = dial
+	t.add(s, func(line string) { c.logText(ch, line, dial) })
+}
+
+// textOn logs what a booking's text decoder printed on its channel, and returns
+// how many lines that made.
+func (c *Channels) textOn(t *Text, ch Channel, s string, dial float64) (n int) {
+	t.add(s, func(line string) {
+		if c.logText(ch, line, dial) {
+			n++
+		}
+	})
+	return n
+}
+
+// add takes text and gives each line that is complete, tidied.
+func (t *Text) add(s string, line func(string)) {
 	for _, r := range s {
 		switch {
 		case r == '\n' || r == '\r':
-			c.textLine(t)
 		case r >= 0x20 && r < 0x7f:
 			t.b.WriteRune(r)
-			if t.b.Len() >= textLine {
-				c.textLine(t)
+			if t.b.Len() < textLine {
+				continue
 			}
+		default:
+			continue
+		}
+		if l := t.take(); l != "" {
+			line(l)
 		}
 	}
+}
+
+// take empties the line that was being printed.
+func (t *Text) take() string {
+	l := strings.Join(strings.Fields(t.b.String()), " ")
+	t.b.Reset()
+	return l
+}
+
+func (c *Channels) logText(ch Channel, line string, dial float64) bool {
+	return c.logOn(ch, "channel.decoded", dial, "Text: "+line, events.JSON(map[string]string{"text": line}), "text/"+line)
 }
 
 // EndText logs what is left of the line (the page left, or tuned away).
@@ -385,21 +418,20 @@ func (c *Channels) EndText(t *Text) {
 }
 
 func (c *Channels) textLine(t *Text) {
-	line := strings.Join(strings.Fields(t.b.String()), " ")
-	t.b.Reset()
+	line := t.take()
 	if line == "" || t.key == "" {
 		return
 	}
 	if ch, ok := c.byKey(t.key); ok && ch.Decodes {
-		c.logOn(ch, "channel.decoded", t.dial, "Text: "+line, events.JSON(map[string]string{"text": line}), "text/"+line)
+		c.logText(ch, line, t.dial)
 	}
 }
 
 // logOn logs an event on a channel, dropping repeats within a minute and more
-// than maxPerMinute a minute.
-func (c *Channels) logOn(ch Channel, kind string, dial float64, summary, data, key string) {
+// than maxPerMinute a minute. It says whether it logged it.
+func (c *Channels) logOn(ch Channel, kind string, dial float64, summary, data, key string) bool {
 	if c.Emit == nil {
-		return
+		return false
 	}
 	now := c.now()
 	c.mu.Lock()
@@ -409,7 +441,7 @@ func (c *Channels) logOn(ch Channel, kind string, dial float64, summary, data, k
 	k := ch.Key + "|" + key
 	if t, seen := c.last[k]; key != "" && seen && now.Sub(t) < repeatAfter {
 		c.mu.Unlock()
-		return
+		return false
 	}
 	recent := c.sent[ch.Key][:0]
 	for _, t := range c.sent[ch.Key] {
@@ -420,7 +452,7 @@ func (c *Channels) logOn(ch Channel, kind string, dial float64, summary, data, k
 	if len(recent) >= maxPerMinute {
 		c.sent[ch.Key] = recent
 		c.mu.Unlock()
-		return
+		return false
 	}
 	c.sent[ch.Key] = append(recent, now)
 	c.last[k] = now
@@ -434,13 +466,68 @@ func (c *Channels) logOn(ch Channel, kind string, dial float64, summary, data, k
 	c.mu.Unlock()
 	c.Emit(events.Event{Time: now, Kind: kind, Source: "receiver", FreqHz: dial, Summary: trunc(summary, 255), Data: data,
 		Entity: &events.Entity{Kind: "channel", Key: ch.Key, Name: trunc(ch.Name, 128), Source: "receiver", FreqHz: ch.FreqHz, LastSeen: now}})
+	return true
 }
 
 // ---------------------------------------------------------------- recordings
 
-// RecordingName is what a kept recording is called: when it started, where, and
-// a random part.
-var RecordingName = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9]+kHz-[0-9a-f]{6}\.wav$`)
+// RecordingName is what a kept recording, or a booking's picture, is called: when
+// it started, where, and a random part.
+var RecordingName = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9]+kHz-[0-9a-f]{6}\.(wav|png)$`)
+
+// tempRecording names a file still being written (os.CreateTemp).
+const tempRecording = ".recording-*"
+
+// Clean removes files that were still being written when the Receiver last stopped.
+func (c *Channels) Clean() {
+	for _, pat := range []string{tempRecording, ".upload-*"} {
+		old, _ := filepath.Glob(filepath.Join(c.Dir, pat))
+		for _, f := range old {
+			_ = os.Remove(f)
+		}
+	}
+}
+
+// forBooking is the channel a booking's decodes and recordings go on: the one saved
+// on its frequency as it is, else a new one.
+func (c *Channels) forBooking(j booking.Job, low, high float64) Channel {
+	if ch, ok := c.byKey(ChannelKey(j.FreqHz)); ok {
+		return ch
+	}
+	ch := Channel{Name: j.Name, FreqHz: j.FreqHz, LoHz: j.FreqHz + low, HiHz: j.FreqHz + high, Mode: j.Mode, Decoder: j.Decoder,
+		Decodes: true, Recordings: true}
+	saved, err := c.Save(ch)
+	if err != nil {
+		slog.Warn("booking: save the channel", "booking", j.Name, "err", err)
+		ch.Key = ChannelKey(j.FreqHz)
+		return ch
+	}
+	return saved
+}
+
+// keepFile puts a finished file under its own name among the recordings, and on
+// the channel in the Logbook. It returns where it is served.
+func (c *Channels) keepFile(ch Channel, path, ext string, dial float64, started time.Time, summary string, data map[string]any) (string, error) {
+	var rnd [3]byte
+	_, _ = rand.Read(rnd[:])
+	name := fmt.Sprintf("%s-%.0fkHz-%s%s", started.UTC().Format("20060102-150405"), dial/1e3, hex.EncodeToString(rnd[:]), ext)
+	if err := os.Rename(path, filepath.Join(c.Dir, name)); err != nil {
+		return "", err
+	}
+	c.prune()
+	kind := "channel.recording"
+	if ext == ".png" {
+		kind = "channel.picture"
+	}
+	url := "/tools/" + Holder + "/api/recordings/" + name
+	now := c.now()
+	data["file"], data["url"], data["started"] = name, url, started.UTC()
+	if c.Emit != nil {
+		c.Emit(events.Event{Time: now, Kind: kind, Source: "receiver", FreqHz: dial, Summary: trunc(summary, 255), Data: events.JSON(data),
+			Entity: &events.Entity{Kind: "channel", Key: ch.Key, Name: trunc(ch.Name, 128), Source: "receiver", FreqHz: ch.FreqHz, LastSeen: now}})
+	}
+	return url, nil
+}
 
 // Recording keeps a WAV recording made on a saved channel and logs it there.
 // base is where the tool is reached (its Labs prefix), for the recording's link.

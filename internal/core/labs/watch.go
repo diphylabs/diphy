@@ -3,6 +3,7 @@
 package labs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"diphy/internal/core/booking"
 	"diphy/internal/core/events"
 )
 
@@ -189,11 +191,62 @@ func (s *Server) watchPass() {
 		slog.Error("watchlist", "err", err)
 		return
 	}
+	booked, err := s.bookingsWatched(ws)
+	if err != nil {
+		slog.Error("watchlist", "err", err)
+		return
+	}
+	now := time.Now()
 	for i := range ws {
-		if err := s.checkWatch(&ws[i], watchGoing, late); err != nil {
+		start := watchGoing
+		if ws[i].Booking != 0 {
+			slot, ok := watchWindow(booked[ws[i].Booking], now)
+			if !ok {
+				continue
+			}
+			if ws[i].CheckedAt.Before(slot.Start) { // it is on again: what is on the air now is news
+				s.DB.Exec("DELETE FROM watch_entities WHERE watch_id = ?", ws[i].ID)
+				start = watchAnnounce
+			}
+		}
+		if err := s.checkWatch(&ws[i], start, late); err != nil {
 			slog.Error("watchlist", "watch", ws[i].ID, "err", err)
 		}
 	}
+}
+
+// bookingsWatched reads the bookings that have a watch, by id.
+func (s *Server) bookingsWatched(ws []events.Watch) (map[uint]booking.Booking, error) {
+	var ids []uint
+	for _, w := range ws {
+		if w.Booking != 0 {
+			ids = append(ids, w.Booking)
+		}
+	}
+	out := map[uint]booking.Booking{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var bs []booking.Booking
+	err := s.DB.Where("id IN ?", ids).Find(&bs).Error
+	for _, b := range bs {
+		out[b.ID] = b
+	}
+	return out, err
+}
+
+// watchWindow is the slot a booking's watch looks in at now, if any: from its start until
+// what was heard in it is on the record. Pictures of a satellite come later.
+func watchWindow(b booking.Booking, now time.Time) (booking.Slot, bool) {
+	if b.ID == 0 {
+		return booking.Slot{}, false
+	}
+	after := 2 * watchLag
+	if b.Tool == "satellites" {
+		after = passDecode
+	}
+	slot, ok := b.Next(now.Add(-after))
+	return slot, ok && !now.Before(slot.Start)
 }
 
 // watchStart says whether a look starts a watch afresh, and how.
@@ -273,14 +326,37 @@ func (s *Server) checkWatch(w *events.Watch, start watchStart, late time.Time) e
 	var keep []events.WatchEntity
 	for i, e := range heard {
 		label := notes[e.ID].Label
+		if w.Booking != 0 && e.Kind == "satellite" {
+			// A booked pass: that the satellite rose is no news, what came of it is.
+			var was watchSnap
+			_ = json.Unmarshal([]byte(cmp.Or(known[e.ID].Snap, "{}")), &was)
+			var evs []events.Event
+			if err := s.DB.Where("entity_id = ? AND kind IN ? AND id > ? AND time > ?", e.ID,
+				[]string{"satellite.pictures", "satellite.recording", "satellite.nosignal"}, was.LastSig, since).
+				Order("id").Limit(bandSignalsMax).Find(&evs).Error; err != nil {
+				return err
+			}
+			snap := snapOf(e, label)
+			snap.LastSig = was.LastSig
+			for _, ev := range evs {
+				snap.LastSig = max(snap.LastSig, ev.ID)
+				if !prime {
+					alert("watch.appeared", e, label, strings.TrimPrefix(ev.Summary, e.Name+": "), map[string]any{"pass": true})
+				}
+			}
+			keep = append(keep, events.WatchEntity{WatchID: w.ID, EntityID: e.ID, OnAir: true, Snap: events.JSON(snap)})
+			continue
+		}
 		// Starting, a watch tells what it hears on the air now (the latest heard first), so
 		// what stays on the air, a broadcast or a beacon, is not left unsaid.
 		if start == watchAnnounce && w.Appears {
 			switch {
 			case i < onAirNowMax && e.Kind == "band":
-				what := "has a signal on the air now"
-				if on := s.bandOnAir(e.ID, since); on != "" {
+				what, on := "has a signal on the air now", s.bandOnAir(e.ID, since)
+				if on != "" {
 					what = "has on the air now: " + on
+				} else if w.Booking != 0 {
+					break // only just put in the Logbook, for the booking
 				}
 				alert("watch.appeared", e, label, what, map[string]any{"now": true})
 			case i < onAirNowMax:

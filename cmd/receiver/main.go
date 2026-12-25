@@ -17,6 +17,7 @@ import (
 	"diphy/internal/core/events"
 	"diphy/internal/core/labs"
 	"diphy/internal/core/labsclient"
+	"diphy/internal/core/sdr"
 	"diphy/internal/core/service"
 	"diphy/tools/receiver"
 	"diphy/tools/receiver/api"
@@ -50,20 +51,7 @@ func run(ctx context.Context) error {
 	lc := labsclient.New(env.LabsURL, receiver.Holder)
 	mgr := &receiver.Manager{Leases: lc, Proc: proc, DefaultLat: lat, DefaultLon: lon}
 
-	stopProc := service.Start(proc.Run)
-	go mgr.Watch(ctx)
-
-	go service.CheckIn{Labs: lc, Tool: tool, URL: env.SelfURL, Radios: mgr.RadioStatuses,
-		Assigned: func(radios []labs.AssignedRadio) {
-			rs := make([]owrx.Radio, 0, len(radios))
-			for _, r := range radios {
-				rs = append(rs, owrx.Radio{Name: r.Name, Kind: r.Kind, Label: r.Label, Args: r.Args, Settings: r.Settings})
-			}
-			mgr.Sync(rs)
-		}}.Run(ctx)
-	go service.KeepLeases(ctx, lc, mgr.Drop)
-
-	go lc.RunEvents(ctx) // decodes go to the Labs record (the Logbook)
+	stopEvents := service.Start(lc.RunEvents) // decodes go to the Labs record (the Logbook)
 	chans := &receiver.Channels{Emit: lc.Emit, Dir: config.Env("RECORDINGS_DIR", "/var/lib/diphy-receiver/recordings"),
 		Fetch: func(ctx context.Context) ([]events.Entity, error) {
 			return lc.Entities(ctx, url.Values{"kind": {"channel"}, "source": {"receiver"}, "limit": {"1000"}})
@@ -72,17 +60,48 @@ func run(ctx context.Context) error {
 	if err := os.MkdirAll(chans.Dir, 0o755); err != nil {
 		slog.Warn("recordings not kept", "dir", chans.Dir, "err", err)
 		chans.Dir = ""
+	} else {
+		chans.Clean()
 	}
 	go chans.Run(ctx)
 
+	decodes := &receiver.Decodes{Emit: lc.Emit}
+	books := &receiver.Bookings{Leases: lc, Radios: mgr, Channels: chans, Decodes: decodes, Report: lc.ReportRun,
+		Engine: func() receiver.Engine { return &receiver.OwnEngine{Proc: proc, Lat: lat, Lon: lon} }}
+	mgr.Busy = books.Busy
+
+	stopProc := service.Start(proc.Run)
+	go mgr.Watch(ctx)
+	go service.CheckIn{Labs: lc, Tool: tool, URL: env.SelfURL,
+		Radios: func() []sdr.Status { return append(mgr.RadioStatuses(), books.RadioStatuses()...) },
+		Assigned: func(radios []labs.AssignedRadio) {
+			rs, lent := []owrx.Radio{}, []receiver.Lent{}
+			for _, r := range radios {
+				radio := owrx.Radio{Name: r.Name, Kind: r.Kind, Label: r.Label, Args: r.Args, Settings: r.Settings}
+				if r.Booking != nil {
+					lent = append(lent, receiver.Lent{Radio: radio, Job: *r.Booking})
+				} else {
+					rs = append(rs, radio)
+				}
+			}
+			mgr.Sync(rs) // first: it lets go of a radio of the pages that is booked now
+			books.Sync(lent)
+		}}.Run(ctx)
+	go service.KeepLeases(ctx, lc, func(radio string) {
+		mgr.Drop(radio)
+		books.Drop(radio)
+	})
+
 	mux := http.NewServeMux()
-	(&api.Server{Radios: mgr, Proc: proc, Decodes: &receiver.Decodes{Emit: lc.Emit}, Channels: chans}).Register(mux)
+	(&api.Server{Radios: mgr, Proc: proc, Decodes: decodes, Channels: chans, Bookings: books}).Register(mux)
 	// A short grace: OpenWebRX+ and the radios still have to be stopped and released
 	// before the container's stop timeout.
 	if err := service.Serve(ctx, env.HTTPAddr, service.Handler(mux, env.WebDir), 5*time.Second,
 		"labs", env.LabsURL); err != nil {
 		return err
 	}
+	books.Stop()     // what was recorded so far is kept
+	stopEvents()     // and reaches the Logbook
 	stopProc()       // OpenWebRX+ closes the radios first...
 	mgr.ReleaseAll() // ...then they go back to Labs
 	return nil

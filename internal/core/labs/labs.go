@@ -19,6 +19,7 @@ import (
 	"gorm.io/gorm"
 
 	"diphy/internal/core/bandplan"
+	"diphy/internal/core/booking"
 	"diphy/internal/core/broker"
 	"diphy/internal/core/events"
 	"diphy/internal/core/sdr"
@@ -57,6 +58,8 @@ type Tool struct {
 	// RadioSettings describe what the tool needs to know about a radio assigned to it;
 	// Labs shows them as a form on the radio.
 	RadioSettings []Field `json:"radio_settings,omitempty"`
+	// Hears is the kinds of Logbook entries that come from its radios.
+	Hears []string `json:"hears,omitempty"`
 }
 
 // RadioUse summarises the radios a tool drives: how many, how many are working
@@ -71,13 +74,10 @@ type RadioUse struct {
 func radioUse(rs []sdr.Status) *RadioUse {
 	u := &RadioUse{Total: len(rs)}
 	for _, r := range rs {
-		switch r.State {
-		case "scanning", "decoding", "measuring", "streaming", "capturing", "recording", "standby":
+		if r.Working() {
 			u.Working++
-		default:
-			if u.Problem == "" && r.Error != "" {
-				u.Problem = r.Name + ": " + r.Error
-			}
+		} else if u.Problem == "" && r.Error != "" {
+			u.Problem = r.Name + ": " + r.Error
 		}
 	}
 	return u
@@ -135,28 +135,28 @@ var Groups = []string{"System", "Observe", "Decode", "Analyse", "Monitor", "Conn
 var Catalog = []Tool{
 	{ID: "observatory", Name: "Observatory", Group: "Observe", Status: Offline, Path: "/tools/observatory/", Icon: "spiral", Experimental: true,
 		Summary: "Sweeps 500 kHz – 2 GHz, tracks every emitter and fingerprints it.",
-		Range:   "500 kHz – 2 GHz", Uses: []string{"RTL-SDR", "HackRF"}},
+		Range:   "500 kHz – 2 GHz", Uses: []string{"RTL-SDR", "HackRF"}, Hears: []string{"rf.signal", "band"}},
 	{ID: "aircraft", Name: "Aircraft", Group: "Decode", Status: Offline, Path: "/tools/aircraft/", Icon: "plane",
 		Summary: "ADS-B and Mode S positions on a live map, with every flight kept.", Range: "1090 MHz",
-		Uses: []string{"dump1090-fa", "RTL-SDR", "HackRF"}, Covers: "1089M-1091M"},
+		Uses: []string{"dump1090-fa", "RTL-SDR", "HackRF"}, Covers: "1089M-1091M", Hears: []string{"aircraft"}},
 	{ID: "vessels", Name: "Vessels", Group: "Decode", Status: Offline, Path: "/tools/vessels/", Icon: "ship",
 		Summary: "AIS ship positions and voyage data on a live map, with every passage kept.", Range: "161.975 / 162.025 MHz",
-		Uses: []string{"AIS-catcher", "RTL-SDR", "HackRF"}, Covers: "161.9M-162.1M"},
+		Uses: []string{"AIS-catcher", "RTL-SDR", "HackRF"}, Covers: "161.9M-162.1M", Hears: []string{"vessel"}},
 	{ID: "sensors", Name: "Sensors", Group: "Decode", Status: Offline, Path: "/tools/sensors/", Icon: "sensor",
 		Summary: "Weather stations, tyre sensors, meters and remotes, with their readings kept.", Range: "315 / 433 / 868 / 915 MHz",
-		Uses: []string{"rtl_433", "RTL-SDR", "HackRF"}, Covers: "433.05M-434.79M"},
+		Uses: []string{"rtl_433", "RTL-SDR", "HackRF"}, Covers: "433.05M-434.79M", Hears: []string{"sensor"}},
 	{ID: "receiver", Name: "Receiver", Group: "Decode", Status: Offline, Path: "/tools/receiver/", Icon: "headphones",
 		Summary: "Tune, listen and decode: voice, FT8, APRS, pagers, sensors and more.", Range: "any frequency",
-		Uses: []string{"OpenWebRX+", "RTL-SDR", "HackRF"}},
+		Uses: []string{"OpenWebRX+", "RTL-SDR", "HackRF"}, Hears: []string{"channel", "station", "pager"}},
 	{ID: "drones", Name: "Drones", Group: "Decode", Status: Offline, Path: "/tools/drones/", Icon: "drone", Under: "aircraft", Experimental: true,
 		Summary: "Drone Remote ID broadcasts on a live map: drone, pilot position and every flight kept.", Range: "2402 / 2426 / 2480 MHz",
-		Uses: []string{"Remote ID (ASTM F3411)", "opendroneid", "HackRF"}, Covers: "2401M-2403M"},
+		Uses: []string{"Remote ID (ASTM F3411)", "opendroneid", "HackRF"}, Covers: "2401M-2403M", Hears: []string{"drone"}},
 	{ID: "satellites", Name: "Satellites", Group: "Decode", Status: Offline, Path: "/tools/satellites/", Icon: "satellite", Experimental: true,
 		Summary: "Weather pictures and recordings from passing satellites, recorded on each predicted pass.", Range: "137 MHz – 1.7 GHz",
-		Uses: []string{"SatDump", "SGP4", "RTL-SDR", "HackRF"}},
+		Uses: []string{"SatDump", "SGP4", "RTL-SDR", "HackRF"}, Hears: []string{"satellite"}},
 	{ID: "wildlife", Name: "Wildlife", Group: "Decode", Status: Offline, Path: "/tools/wildlife/", Icon: "paw", Experimental: true,
 		Summary: "Radio tags on birds, bats and animals: Motus coded tags and collar beacons, every detection kept.", Range: "150.1 / 166.38 / 151.5 MHz",
-		Uses: []string{"Motus", "RTL-SDR", "HackRF"}, Covers: "150.09M-150.11M"},
+		Uses: []string{"Motus", "RTL-SDR", "HackRF"}, Covers: "150.09M-150.11M", Hears: []string{"wildlife"}},
 	{ID: "science", Name: "Science", Group: "Analyse", Status: Offline, Path: "/tools/science/", Icon: "dish", Experimental: true,
 		Summary: "Hydrogen line, meteor echoes and the ionosphere, measured over time.", Range: "HF – 1420 MHz",
 		Uses: []string{"astropy", "RTL-SDR", "HackRF"}},
@@ -167,7 +167,7 @@ var Catalog = []Tool{
 		Summary: "Everything heard, by every tool: search it, see when it was on the air.", Range: "90 days",
 		Uses: []string{"every tool"}},
 	{ID: "watch", Name: "Watchlist", Group: "System", Status: Offline, Path: "/watch/", Icon: "bell", Builtin: true, Radioless: true,
-		Summary: "Alerts when a watched signal appears, changes or goes quiet.", Uses: []string{"Logbook filters"}},
+		Summary: "What each radio does and when, and alerts when a watched signal appears, changes or goes quiet.", Uses: []string{"Logbook filters"}},
 	{ID: "aircraft-feeds", Name: "Aircraft trackers", Group: "Connectors", Status: Offline, Path: "/tools/aircraft-feeds/", Icon: "plane",
 		Summary: "Aircraft heard here sent to Flightradar24. FlightAware, ADSBexchange, OpenSky and airplanes.live come next.",
 		Uses:    []string{"Aircraft", "fr24feed"}, Radioless: true},
@@ -219,7 +219,10 @@ type Server struct {
 	tools map[string]*registration
 	// watchMu: one look at the record at a time (the Watchlist's loop, or a watch just made).
 	watchMu sync.Mutex
-	scan    chan uint // radio hosts to discover now
+	bookMu  sync.Mutex // one change to the bookings at a time
+	// runsSwept: when the old runs were last forgotten. Under bookMu.
+	runsSwept time.Time
+	scan      chan uint // radio hosts to discover now
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -265,6 +268,15 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/labs/summary", s.summary)
 	mux.HandleFunc("GET /api/labs/health", s.health)
 	mux.HandleFunc("GET /api/labs/bands", bands)
+	mux.HandleFunc("GET /api/labs/antennas", antennas)
+	mux.HandleFunc("GET /api/labs/bookings", s.bookings)
+	mux.HandleFunc("POST /api/labs/bookings", s.addBooking)
+	mux.HandleFunc("POST /api/labs/bookings/plan", s.planBooking)
+	mux.HandleFunc("PUT /api/labs/bookings/{id}", s.changeBooking)
+	mux.HandleFunc("PATCH /api/labs/bookings/{id}", s.pauseBooking)
+	mux.HandleFunc("DELETE /api/labs/bookings/{id}", s.deleteBooking)
+	mux.HandleFunc("POST /api/labs/bookings/{id}/skip", s.skipBooking)
+	mux.HandleFunc("POST /api/labs/runs/{id}", s.reportRun)
 	mux.HandleFunc("/tools/{id}/", s.proxy)
 	// Listen was renamed the Receiver: old links and bookmarks still arrive.
 	mux.HandleFunc("GET /tools/listen/", func(w http.ResponseWriter, r *http.Request) {
@@ -419,6 +431,8 @@ type AssignedRadio struct {
 	Label    string            `json:"label"`
 	Args     string            `json:"args"` // SoapySDR device args
 	Settings map[string]string `json:"settings"`
+	// Booking is what the radio is booked for now (Settings has the booking's settings); nil when it is not.
+	Booking *booking.Job `json:"booking,omitempty"`
 }
 
 // heartbeat registers or refreshes a tool, records its radio reports and returns
@@ -444,13 +458,28 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 func (s *Server) assigned(tool string) []AssignedRadio {
 	out := []AssignedRadio{}
 	for _, d := range s.Broker.AssignedTo(tool) {
-		set := map[string]string{}
-		if d.Settings != "" {
-			_ = json.Unmarshal([]byte(d.Settings), &set)
+		set := settingsOf(d, tool)
+		a := AssignedRadio{ID: d.ID, Name: d.Name, Kind: d.Driver, Label: d.Label, Args: d.Args, Settings: set}
+		if d.Loan != nil {
+			job := d.Loan.Job
+			a.Booking = &job
+			for k, v := range d.Loan.Settings {
+				set[k] = v
+			}
 		}
-		out = append(out, AssignedRadio{ID: d.ID, Name: d.Name, Kind: d.Driver, Label: d.Label, Args: d.Args, Settings: set})
+		out = append(out, a)
 	}
 	return out
+}
+
+// settingsOf are a radio's settings for a tool: they are for the one it is assigned to,
+// not for one it is lent to.
+func settingsOf(d broker.Device, tool string) map[string]string {
+	set := map[string]string{}
+	if d.Settings != "" && d.AssignedTo == tool {
+		_ = json.Unmarshal([]byte(d.Settings), &set)
+	}
+	return set
 }
 
 // ExpireTools takes tools that stopped checking in offline: their attached
@@ -531,14 +560,17 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// configureRadio assigns a radio to a tool and/or sets its label and settings.
-// Body: {"assigned_to": "observatory" | "", "label": "...", "settings": {...}}.
+// configureRadio assigns a radio to a tool and/or sets its label, settings and antenna.
+// Body: {"assigned_to": "observatory" | "", "label": "...", "settings": {...},
+// "antenna": "loop" | "", "antenna_ranges": "100k-30M"}.
 func (s *Server) configureRadio(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var req struct {
-		AssignedTo *string            `json:"assigned_to"`
-		Label      *string            `json:"label"`
-		Settings   *map[string]string `json:"settings"`
+		AssignedTo    *string            `json:"assigned_to"`
+		Label         *string            `json:"label"`
+		Settings      *map[string]string `json:"settings"`
+		Antenna       *string            `json:"antenna"`
+		AntennaRanges string             `json:"antenna_ranges"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -558,6 +590,12 @@ func (s *Server) configureRadio(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Label != nil || settings != nil {
 		if _, err := s.Broker.Configure(name, req.Label, settings); err != nil {
+			writeErr(w, statusFor(err), err)
+			return
+		}
+	}
+	if req.Antenna != nil {
+		if _, err := s.Broker.Tag(name, *req.Antenna, req.AntennaRanges); err != nil {
 			writeErr(w, statusFor(err), err)
 			return
 		}

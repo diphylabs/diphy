@@ -43,6 +43,7 @@ cmd/vesselfeeds/          the Vessel trackers connector (the vessel-feeds servic
 cmd/assistant/          the Assistant connector (the assistant service)
 internal/core/          platform: config, db, models (devices, radio hosts), sdr runners, band plan, ident, iq,
                         broker (inventory, assignments, expiring leases), events, labs (API, discovery, proxy),
+                        booking and antenna (radios booked for a time, and which antenna suits what),
                         labsclient (how a tool talks to Labs), ism (sensor keys shared by Sensors and the Receiver),
                         service (what every service's main does alike: settings, check-in, leases, background
                         work, serving and stopping), httpx (JSON answers), geo (locations, distances),

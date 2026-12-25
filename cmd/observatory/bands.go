@@ -100,7 +100,7 @@ func (b *bandActivity) read(ctx context.Context) {
 func (b *bandActivity) unlogged(key string) {
 	b.mu.Lock()
 	b.gone[key] = time.Now()
-	b.bands = slices.DeleteFunc(slices.Clone(b.bands), func(l model.Lock) bool { return model.BandKey(l.Lo, l.Hi) == key })
+	b.bands = slices.DeleteFunc(slices.Clone(b.bands), func(l model.Lock) bool { return events.BandKey(l.Lo, l.Hi) == key })
 	b.mu.Unlock()
 }
 
@@ -137,8 +137,7 @@ func (b *bandActivity) entity(l model.Lock, at time.Time) *events.Entity {
 	if name == "" {
 		name = fmt.Sprintf("%.4f – %.4f MHz", l.Lo/1e6, l.Hi/1e6)
 	}
-	return &events.Entity{Kind: "band", Key: model.BandKey(l.Lo, l.Hi), Name: text.Truncate(name, 128), Source: "observatory",
-		FreqHz: (l.Lo + l.Hi) / 2, Attrs: model.BandAttrs(l.Lo, l.Hi), FirstSeen: at, LastSeen: at}
+	return events.BandEntity(text.Truncate(name, 128), l.Lo, l.Hi, at)
 }
 
 // recording puts an IQ recording of signal s, made for a watch on the band lo–hi,

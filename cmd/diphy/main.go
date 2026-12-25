@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the clocks bookings repeat by, whatever the image has
 
 	"diphy/internal/core/auth"
 	"diphy/internal/core/broker"
@@ -74,6 +75,9 @@ func run(ctx context.Context) error {
 	evlog := events.NewLog(gdb, evStatus)
 	stopLog := service.Start(evlog.Run)
 
+	if err := labs.MigrateBookings(gdb); err != nil {
+		return err
+	}
 	brk := broker.New(gdb)
 	if err := brk.Load(); err != nil {
 		return err
@@ -91,6 +95,7 @@ func run(ctx context.Context) error {
 	}
 	go lab.RunDiscovery(ctx, interval)
 	go lab.RunWatch(ctx)
+	go lab.RunBookings(ctx)
 	go service.Every(ctx, time.Hour, users.Purge) // expired sessions
 
 	if err := service.Serve(ctx, cfg.HTTPAddr, labs.Gzip(lab.Guard(mux)), 10*time.Second); err != nil {

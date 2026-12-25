@@ -527,10 +527,11 @@ const LIVE_FETCH = {
   },
   logbook: async () => { const j = await getJSON('/api/labs/summary'); return `<b>${(j.entities || 0).toLocaleString()}</b> things on record`; },
   watch: async () => {
-    const { watches = [] } = await getJSON('/api/labs/watches');
-    if (!watches.length) return 'Nothing watched yet';
+    const [{ watches = [] }, { bookings = [] }] = await Promise.all([getJSON('/api/labs/watches'), getJSON('/api/labs/bookings')]);
+    const all = watches.filter(w => !w.booking).length + bookings.filter(b => b.next).length; // all the time, and at set times
+    if (!all) return 'Nothing watched yet';
     const n = watches.reduce((a, w) => a + w.alerts_24h, 0);
-    return `<b>${watches.length}</b> ${watches.length === 1 ? 'watch' : 'watches'} · ${n.toLocaleString()} ${n === 1 ? 'alert' : 'alerts'} today`;
+    return `<b>${all}</b> ${all === 1 ? 'watch' : 'watches'} · ${n.toLocaleString()} ${n === 1 ? 'alert' : 'alerts'} today`;
   },
   receiver: async p => {
     const { radios = [] } = await getJSON(p + 'api/radios');

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Watchlist · Diphy Labs</title>
 <link rel="stylesheet" href="/ui/diphy.css" />
+<link rel="stylesheet" href="/watch/schedule.css" />
 <script src="/ui/diphy.js"></script>
 <script src="/ui/heard.js"></script>
 <script src="/ui/howto.js"></script>
@@ -34,7 +35,6 @@
   .muted { color: var(--muted); }
   a { color: var(--text); }
   a:hover { color: var(--primary); }
-  #notify { display: inline-flex; align-items: center; gap: 6px; }
   /* Quiet inline actions: soft text, the primary colour on hover, no fill or underline. */
   .act { all: unset; cursor: pointer; color: var(--text-soft); font-size: 12px; min-height: 24px; display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
   .act:hover { color: var(--primary); }
@@ -42,44 +42,29 @@
   .act:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border-radius: 4px; }
   .h { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
 
-  main { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; padding: 18px 16px; max-width: 1440px; margin: 0 auto; align-items: start; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
 
-  /* ---------------------------------------------------------------- the list of watches */
-  .list { position: sticky; top: 64px; max-height: calc(100vh - 82px); display: flex; flex-direction: column; overflow: hidden; }
-  .list-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px; }
-  .list-head .h { flex: 1; }
-  .list-tools { display: grid; gap: 8px; padding: 0 14px 10px; border-bottom: 1px solid var(--line); }
-  .list-tools[hidden] { display: none; }
-  .list-tools input { width: 100%; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
   .seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 2px 10px; min-height: 24px; font-size: 12px; font-variant-numeric: tabular-nums; }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); }
   .seg button:focus-visible { outline-offset: -2px; }
   .seg.full { display: flex; } .seg.full button { flex: 1; }
-  .rows { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
-  .rows li + li { margin-top: 2px; }
   .row { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 1px 8px; align-items: center;
     padding: 7px 8px; border-radius: 6px; }
   .row:hover { background: var(--row-hover); }
   .row:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
-  .row[aria-current="true"] { background: var(--seg-on); }
   .row .nm { font-weight: 600; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .n { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .row .n b { color: var(--text); font-weight: 600; }
   .row .sub { grid-column: 2 / 4; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row.paused .nm { color: var(--muted); font-weight: 400; }
-  .row .ic { display: grid; place-items: center; color: var(--muted); }
-  .rows .sep { height: 1px; background: var(--row-line); margin: 6px 8px; }
   .sdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--dot-off); justify-self: center; }
   .sdot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
   .sdot.paused { background: transparent; border: 1.5px solid var(--dot-off); }
-  .none { color: var(--muted); padding: 10px 8px; }
-  .first { padding: 4px 8px 10px; color: var(--text-soft); }
-  .first p { margin: 0 0 10px; }
+  .row .sub.warn { color: var(--warn); }
 
-  /* ---------------------------------------------------------------- the right pane */
+  /* ---------------------------------------------------------------- under the timeline: alerts, or the form of a watch that looks all the time */
   .pane { padding: 16px 18px 18px; }
   .pane-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
   .pane-head .t { flex: 1; min-width: 0; }
@@ -87,12 +72,9 @@
   .state { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
   .sentence { margin: 12px 0 0; color: var(--text); max-width: 75ch; }
   .sentence b { color: var(--strong); font-weight: 600; }
-  .facts { margin: 6px 0 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 12px; }
-  .acts .sp { flex: 1; }
   .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line-hi); border-radius: 8px; color: var(--text-soft); }
   .confirm span { flex: 1 1 260px; }
-  .divider { border: 0; border-top: 1px solid var(--line); margin: 16px 0 12px; }
 
   /* Alerts: filter chips by what happened, newest first */
   .a-head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 6px; }
@@ -164,13 +146,7 @@
   .err { color: var(--err-soft); font-size: 12px; flex-basis: 100%; }
   .err:empty { display: none; }
 
-  @media (max-width: 900px) {
-    main { grid-template-columns: minmax(0, 1fr); }
-    .list { position: static; max-height: none; }
-    .rows { max-height: 46vh; }
-  }
   @media (max-width: 640px) {
-    main { padding: 14px 16px; gap: 14px; }
     .pane { padding: 14px; }
     .foot { margin: 0 -14px -14px; padding: 12px 14px; }
     .grid2 { grid-template-columns: minmax(0, 1fr); }
@@ -182,25 +158,20 @@
   <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Watchlist</h1>
   <span class="stat" id="stat"></span>
   <span style="flex:1"></span>
-  <button type="button" id="notify" aria-pressed="false" hidden>
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>
-    <span id="notify-t">Notify me</span></button>
   <div class="hbtns"><span id="howto-mount"></span><span id="view-mount"></span></div>
 </header>
 
-<main>
-  <nav class="panel list" aria-labelledby="w-h">
-    <div class="list-head"><h2 class="h" id="w-h">Watches</h2><button type="button" class="primary small" id="new">New watch</button></div>
-    <div class="list-tools" id="tools" hidden>
-      <input type="search" id="find" placeholder="Find a watch" aria-label="Find a watch by name or what it watches" autocomplete="off" spellcheck="false" />
-      <div class="seg full" id="show" role="group" aria-label="Which watches to list"></div>
-    </div>
-    <ul class="rows" id="rows"></ul>
-  </nav>
-
-  <section class="panel pane" id="pane" aria-live="polite"></section>
+<main id="watches">
+  <div class="col">
+    <section class="panel tl" id="tl" aria-label="What the radios do"></section>
+    <section class="panel pane" id="pane" aria-live="polite"></section>
+  </div>
+  <aside class="panel side" id="side" aria-label="Watches"></aside>
 </main>
+<div id="bk-tip" hidden></div>
+<div id="bk-toast" class="toast" role="status" hidden></div>
 
+<script src="/watch/schedule.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -300,28 +271,34 @@ function logbookHref(query) {
 }
 
 // ---------------------------------------------------------------- state
-// PICK: the watch shown on the right ('all' for every watch's alerts). MODE: 'view' or 'edit'.
-let WATCHES = [], PICK = 'all', MODE = 'view', EDIT = null, ASK = false, SHOW = 'all', FIND = '', KINDF = '';
+// PICK: the watch whose alerts are shown ('all' for every watch's). MODE: 'view' or 'edit'. What
+// is selected, the list and the timeline are the Schedule's (schedule.js): it calls onSelect.
+let WATCHES = [], PICK = 'all', PICKED = null, MODE = 'view', EDIT = null, KINDF = '';
 function remember() {
   // A new watch from another page (?new=… or ?key=…) keeps its address, so a reload opens the same form.
   const was = new URLSearchParams(location.search);
   if (MODE === 'edit' && !EDIT && (was.get('new') || was.has('key'))) return;
   const p = new URLSearchParams();
   if (MODE === 'edit') p.set(EDIT ? 'edit' : 'new', EDIT ? EDIT.id : '');
-  else if (PICK !== 'all') p.set('w', PICK);
+  else if (PICKED?.watch) p.set('w', PICKED.watch);
+  else if (PICKED?.booking) p.set('b', PICKED.booking);
   const s = p.toString().replace(/=$/, '');
   history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
 }
 const picked = () => WATCHES.find(w => w.id === PICK);
+function onSelect(sel, watch) {
+  if (sel?.booking === PICKED?.booking && sel?.watch === PICKED?.watch && (watch || 'all') === PICK) return;
+  PICKED = sel && { booking: sel.booking, watch: sel.watch }; PICK = watch || 'all'; KINDF = ''; NOTE = '';
+  if (MODE !== 'view') return;
+  remember(); renderView(); loadAlerts();
+}
 
 async function loadWatches() {
-  try { const j = await getJSON('/api/labs/watches'); WATCHES = j.watches || []; }
-  catch (err) { $('rows').innerHTML = `<li class="none">Could not load the watches: ${esc(err.message)}</li>`; return; }
+  try { const j = await getJSON('/api/labs/watches?hearing=1'); WATCHES = j.watches || []; }
+  catch (err) { alertNote(`Could not load the watches: ${err.message}`); return; }
   const ids = [...new Set(WATCHES.flatMap(w => list(new URLSearchParams(w.query).get('entity'))))].filter(id => !ENTITIES.has(id));
   if (ids.length) await loadEntities(ids);
-  if (PICK !== 'all' && !picked()) { PICK = 'all'; if (MODE === 'view') remember(); }
-  renderList(); renderStat();
-  if (MODE === 'view' && !ASK) renderHead();
+  renderStat(); Schedule.refresh();
 }
 async function loadEntities(ids) {
   try {
@@ -330,113 +307,23 @@ async function loadEntities(ids) {
   } catch { /* named by id */ }
 }
 
-// ---------------------------------------------------------------- the list
-function renderStat() {
-  const n = WATCHES.length, today = WATCHES.reduce((a, w) => a + w.alerts_24h, 0);
+function renderStat() { // with those at set times, whether they alert or not
+  const n = WATCHES.filter(w => !w.booking).length + Schedule.bookings().filter(b => b.next).length, today = WATCHES.reduce((a, w) => a + w.alerts_24h, 0);
   $('stat').innerHTML = n ? `<b>${n}</b> ${n === 1 ? 'watch' : 'watches'}, <b>${today.toLocaleString()}</b> ${today === 1 ? 'alert' : 'alerts'} today` : '';
 }
-function renderList() {
-  const n = WATCHES.length;
-  $('tools').hidden = n < 2;
-  const live = WATCHES.filter(w => !w.paused && w.on_air).length, paused = WATCHES.filter(w => w.paused).length;
-  $('show').innerHTML = [['all', 'All', n], ['air', 'On the air', live], ['paused', 'Paused', paused]]
-    .map(([k, l, c]) => `<button type="button" data-show="${k}" aria-pressed="${SHOW === k}">${l} ${c}</button>`).join('');
-  $('find').hidden = n < 6;
-  if (!n) {
-    $('rows').innerHTML = `<li class="first"><p>A watch tells you when something you care about comes on the air, changes or goes quiet, so you don't have to keep a tool open.</p>
-      <p>Press <b>New watch</b> to pick what to watch here. Or start in the <a href="/logbook/">Logbook</a>, where every filter is: filter it down and press <b>Watch</b> under Views, or press the glasses on one entry.</p></li>`;
-    return;
-  }
-  const f = FIND.toLowerCase();
-  const shown = WATCHES.filter(w => (SHOW === 'all' || (SHOW === 'air' ? !w.paused && w.on_air : w.paused)) &&
-    (!f || w.name.toLowerCase().includes(f) || describe(w.query).toLowerCase().includes(f)));
-  const today = WATCHES.reduce((a, w) => a + w.alerts_24h, 0);
-  const cur = id => String(MODE === 'view' && PICK === id);
-  $('rows').innerHTML = `<li><button type="button" class="row" data-pick="all" aria-current="${cur('all')}">
-      <span class="ic">${BELL}</span><span class="nm">All alerts</span><span class="n">${today ? `<b>${today.toLocaleString()}</b> today` : ''}</span></button></li>
-    <li class="sep" role="presentation"></li>` +
-    (shown.map(w => {
-      const st = w.paused ? 'Paused' : w.on_air ? `${w.on_air.toLocaleString()} on the air` : 'Quiet';
-      return `<li><button type="button" class="row${w.paused ? ' paused' : ''}" data-pick="${w.id}" aria-current="${cur(w.id)}">
-        <span class="sdot${w.paused ? ' paused' : w.on_air ? ' on' : ''}" role="img" aria-label="${st}"></span>
-        <span class="nm">${esc(w.name)}</span>
-        <span class="n" title="Alerts in the last 24 hours">${w.alerts_24h ? `<b>${w.alerts_24h.toLocaleString()}</b> today` : ''}</span>
-        <span class="sub">${esc(w.paused ? 'Paused. ' + cap(describe(w.query)) : cap(describe(w.query)))}</span></button></li>`;
-    }).join('') || `<li class="none">No watch ${f ? `matches “${esc(FIND)}”` : SHOW === 'air' ? 'has anything on the air now' : 'is paused'}.</li>`);
-}
-$('rows').addEventListener('click', e => {
-  const b = e.target.closest('[data-pick]'); if (!b) return;
-  pick(b.dataset.pick === 'all' ? 'all' : +b.dataset.pick);
-});
-$('show').addEventListener('click', e => { const b = e.target.closest('[data-show]'); if (b) { SHOW = b.dataset.show; renderList(); } });
-$('find').addEventListener('input', e => { FIND = e.target.value.trim(); renderList(); });
-function pick(id) {
-  if (MODE === 'edit' && formDirty() && !confirm('Leave without saving the watch?')) return;
-  MODE = 'view'; EDIT = null; ASK = false; PICK = id; KINDF = '';
-  remember(); renderList(); renderView(); loadAlerts();
-  if (matchMedia('(max-width: 900px)').matches) $('pane').scrollIntoView({ block: 'start', behavior: 'smooth' });
-}
 
-// ---------------------------------------------------------------- the right pane: one watch, or all alerts
+// ---------------------------------------------------------------- under the timeline: the alerts
 function renderView() {
-  $('pane').innerHTML = `<div id="head"></div><div id="alerts-box">
-    <div class="a-head"><h3 class="h" id="a-h"${PICK === 'all' ? ' hidden' : ''}>Alerts</h3><span class="note" id="a-note"></span></div>
+  const w = picked();
+  $('pane').innerHTML = `<div class="a-head"><h2 class="title" id="a-h">${w ? `Alerts from “${esc(w.name)}”` : 'Alerts'}</h2>${w ? '<button type="button" class="act" data-all>Show all</button>' : ''}<span class="note" id="a-note"></span></div>
     <div class="chips" id="a-chips" role="group" aria-label="Show alerts of one kind" style="margin-bottom:6px"></div>
-    <ol class="alerts" id="alerts" aria-labelledby="a-h"></ol></div>`;
-  renderHead();
+    <ol class="alerts" id="alerts" aria-labelledby="a-h"></ol>`;
 }
-function renderHead() {
-  const head = $('head'); if (!head) return;
-  const w = picked();
-  if ($('alerts-box')) $('alerts-box').hidden = !WATCHES.length;
-  if (!w && !WATCHES.length) {
-    head.innerHTML = `<div class="pane-head"><div class="t"><h2 class="title">Nothing is watched yet</h2>
-      <p class="sentence" style="margin-top:6px">Make a watch and its alerts show here, on the timeline and behind the bell in the header of every page.</p>
-      <div class="acts"><button type="button" class="primary" data-new>New watch</button><a class="act" href="/logbook/">Start in the Logbook →</a></div></div></div>`;
-    return;
-  }
-  if (!w) {
-    head.innerHTML = `<div class="pane-head"><div class="t"><h2 class="title">All alerts</h2>
-      <div class="state">${WATCHES.length ? `From ${plural(WATCHES.length, 'watch', 'watches')}, newest first.` : 'Alerts from your watches appear here.'}</div></div></div><div style="height:14px"></div>`;
-    return;
-  }
-  const lb = logbookHref(w.query);
-  const st = w.paused ? 'Paused. It raises no alerts until you resume it.' : w.on_air ? `${plural(w.on_air, 'entry', 'entries')} on the air now` : 'Nothing it watches is on the air now';
-  const facts = [`${plural(w.alerts_24h, 'alert', 'alerts')} in the last 24 hours`, w.last_alert && `the last one ${ago(w.last_alert)}`].filter(Boolean).join(', ') + '.' +
-    (w.created_by ? ` Made by ${esc(w.created_by)}.` : '');
-  head.innerHTML = `<div class="pane-head"><div class="t"><h2 class="title">${esc(w.name)}</h2>
-      <div class="state"><span class="sdot${w.paused ? ' paused' : w.on_air ? ' on' : ''}" aria-hidden="true"></span>${st}</div></div></div>
-    <p class="sentence">${sentence(w)}</p>
-    <p class="facts">${facts}</p>
-    ${ASK ? `<div class="confirm" role="alertdialog" aria-label="Delete the watch"><span>Delete “${esc(w.name)}” for everyone? Its alerts stay on the timeline.</span>
-        <button type="button" class="small" data-yes>Delete</button><button type="button" class="act" data-no>Keep it</button></div>` :
-      `<div class="acts"><button type="button" class="act" data-edit>Change</button>
-        <button type="button" class="act" data-pause>${w.paused ? 'Resume' : 'Pause'}</button>
-        ${lb ? `<a class="act" href="${esc(lb)}">Show in the Logbook →</a>` : ''}<span class="sp"></span>
-        <button type="button" class="act del" data-del>Delete</button></div>`}
-    <hr class="divider" />`;
-  if (ASK) head.querySelector('[data-no]').focus();
-}
-$('pane').addEventListener('click', async e => {
+$('pane').addEventListener('click', e => {
   if (MODE !== 'view') return;
-  if (e.target.closest('[data-new]')) { openForm(null); return; }
-  const w = picked();
   const chip = e.target.closest('[data-kf]');
-  if (chip) { KINDF = chip.dataset.kf; renderAlerts(); return; }
-  if (!w) return;
-  if (e.target.closest('[data-edit]')) openForm(w);
-  else if (e.target.closest('[data-del]')) { ASK = true; renderHead(); }
-  else if (e.target.closest('[data-no]')) { ASK = false; renderHead(); $('head').querySelector('[data-del]')?.focus(); }
-  else if (e.target.closest('[data-yes]')) {
-    ASK = false;
-    try { await send('DELETE', `/api/labs/watches/${w.id}`); PICK = 'all'; remember(); renderView(); }
-    catch (err) { renderHead(); alertNote(`Could not delete the watch: ${err.message}`); }
-    await loadWatches(); loadAlerts();
-  } else if (e.target.closest('[data-pause]')) {
-    try { await send('PATCH', `/api/labs/watches/${w.id}`, { paused: !w.paused }); } catch (err) { alertNote(`Could not change the watch: ${err.message}`); }
-    await loadWatches();
-    $('head').querySelector('[data-pause]')?.focus();
-  }
+  if (chip) { KINDF = chip.dataset.kf; renderAlerts(); }
+  if (e.target.closest('[data-all]')) Schedule.select(null);
 });
 
 // ---------------------------------------------------------------- alerts
@@ -479,11 +366,11 @@ function renderAlerts() {
       <time datetime="${esc(v.time)}" title="${esc(new Date(v.time).toLocaleString())}">${ago(v.time)}</time>
       <span class="f">${v.freq_hz ? `<span>${fmtF(v.freq_hz)}</span>` : ''}${e ? `<a class="act" href="/logbook/?id=${e.id}">In the Logbook</a>` : ''}
         ${act ? `<a class="act" href="${esc(act.href)}" title="${esc(act.title)}">${esc(act.label)}</a>` : ''}</span></li>`;
-  }).join('') || `<li class="empty">${!WATCHES.length ? 'Alerts from your watches appear here.' :
+  }).join('') || `<li class="empty">${!WATCHES.length ? 'Alerts from your watches appear here, and behind the bell in the header of every page.' :
     one && picked()?.paused ? 'No alerts. The watch is paused.' : 'No alerts yet. They appear here as soon as a watch sees something.'}</li>`;
 }
 let LOOKED = 0; // the newest alert seen while the page was in view (for the dot in the tab's title)
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { LOOKED = SEEN_TOP; document.title = 'Watchlist · Diphy Labs'; } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { LOOKED = SEEN_TOP; document.title = 'Watchlist · Diphy Labs'; loadWatches(); } });
 
 // ---------------------------------------------------------------- the editor
 // What to watch: the Logbook's simplest filters as fields (kind, words, frequencies, tag); the
@@ -492,7 +379,7 @@ const QUICK = ['kind', 'q', 'lo', 'hi', 'tag'];
 let BASE = new URLSearchParams(), FACETS = null, START = '', PREVIEW_SEQ = 0, SIMPLE = { kind: true, tag: true };
 const formEl = () => $('form');
 function openForm(w, preset = {}) {
-  MODE = 'edit'; EDIT = w || null; ASK = false;
+  MODE = 'edit'; EDIT = w || null; document.body.classList.add('editing');
   BASE = new URLSearchParams(w ? w.query : preset.query || '');
   const kinds = list(BASE.get('kind')), tags = list(BASE.get('tag'));
   SIMPLE = { kind: kinds.length <= 1 && !kinds.some(k => k.startsWith('!')), tag: tags.length <= 1 && !BASE.get('hide') };
@@ -503,7 +390,8 @@ function openForm(w, preset = {}) {
   const chk = b => (b ? 'checked' : '');
   $('pane').innerHTML = `<form class="edit" id="form" novalidate>
     <div class="pane-head" style="margin-bottom:12px"><div class="t"><h2 class="title">${w ? `Change “${esc(w.name)}”` : 'New watch'}</h2>
-      <div class="state">${w ? 'Changing what it watches starts it afresh.' : 'Pick what to watch, then when to be told.'}</div></div></div>
+      <div class="state">${w ? 'Changing what it watches starts it afresh.' : 'It looks all the time, at what any tool hears. It takes no radio.'}</div></div>
+      ${w ? '' : '<button type="button" class="act" id="f-timed">At set times instead</button>'}</div>
 
     <fieldset aria-describedby="what-l">
       <legend class="h">What to watch</legend>
@@ -563,19 +451,25 @@ function openForm(w, preset = {}) {
   </form>`;
   $('f-every-u').value = String(unit);
   renderRest(); renderKinds(); syncForm();
-  remember(); renderList();
+  remember();
   START = snapshot();
   loadFacets();
   if (one) renderEnts();
-  $('pane').scrollIntoView({ block: 'start', behavior: matchMedia('(max-width: 900px)').matches ? 'smooth' : 'auto' });
+  scrollTo(0, 0);
   (one ? $('f-appears') : SIMPLE.kind ? $('kinds').querySelector('[aria-checked="true"]') || $('f-q') : $('f-q'))?.focus({ preventScroll: true });
 }
 function closeForm() {
   PENDING = null;
-  const back = EDIT ? EDIT.id : PICK;
-  MODE = 'view'; EDIT = null;
-  PICK = WATCHES.some(w => w.id === back) ? back : 'all';
-  remember(); renderList(); renderView(); loadAlerts();
+  const back = EDIT?.id;
+  MODE = 'view'; EDIT = null; document.body.classList.remove('editing');
+  if (back) Schedule.select({ watch: back });
+  remember(); renderView(); loadAlerts();
+}
+// Whether the form can be left for something else; it is closed then.
+function leaveEdit() {
+  if (MODE !== 'edit') return true;
+  if (formDirty() && !confirm('Leave without saving the watch?')) return false;
+  closeForm(); return true;
 }
 // Kinds as chips, the ones the Logbook has first, with how many it holds.
 function renderKinds() {
@@ -585,7 +479,9 @@ function renderKinds() {
   const keys = Object.keys(KIND).filter(k => !FACETS || n.get(k) || k === cur).sort((a, b) => (n.get(b) || 0) - (n.get(a) || 0));
   const chip = (k, l) => `<button type="button" class="chip" role="radio" data-kind="${k}" aria-checked="${cur === k}" tabindex="${cur === k ? 0 : -1}">${esc(l)}${
     n.get(k) ? ` <span class="muted">${n.get(k).toLocaleString()}</span>` : ''}</button>`;
+  const had = box.contains(document.activeElement);
   box.innerHTML = chip('', 'Anything') + keys.map(k => chip(k, KIND[k])).join('');
+  if (had) box.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
 }
 // The filters the fields do not cover, each a token to take out.
 function renderRest() {
@@ -719,6 +615,7 @@ $('pane').addEventListener('click', e => {
   if (d) { for (const key of d.dataset.drop.split(',')) BASE.delete(key); renderRest(); syncForm(); ($('rest').querySelector('[data-drop]') || $('f-q') || $('f-appears')).focus(); return; }
   const en = e.target.closest('[data-ent]');
   if (en) { BASE.set('entity', list(BASE.get('entity')).filter(id => id !== en.dataset.ent).join(',')); renderEnts(); syncForm(); ($('ents').querySelector('[data-ent]') || $('f-appears')).focus(); return; }
+  if (e.target.closest('#f-timed')) { let q = BASE.toString(); try { q = whatQuery(); } catch { /* as it was */ } const name = $('f-name').value.trim(); PENDING = null; closeForm(); Schedule.schedule(q, name, true); return; }
   if (e.target.closest('#f-cancel')) { if (!formDirty() || confirm('Leave without saving the watch?')) closeForm(); }
 });
 // Arrow keys move along the kinds, as in a radio group.
@@ -786,8 +683,8 @@ async function watchKey(p) {
   const key = req?.key || p.get('key') || '';
   const e = await entryOf(key, kind);
   if (e) { // logged already: the watch on it, or the form on it
-    const w = WATCHES.find(x => list(new URLSearchParams(x.query).get('entity')).includes(String(e.id)));
-    if (w) { pick(w.id); return; }
+    const w = WATCHES.find(x => !x.booking && list(new URLSearchParams(x.query).get('entity')).includes(String(e.id)));
+    if (w) { Schedule.select({ watch: w.id }); return; }
     ENTITIES.set(String(e.id), e);
     openForm(null, { query: 'entity=' + e.id, name, quiet: true, identified });
     return;
@@ -809,45 +706,33 @@ async function watchKey(p) {
   openForm(null, { query: 'entity=pending', name, quiet: true, identified });
 }
 
-// ---------------------------------------------------------------- browser notifications
-// The UI kit shows them on any open Labs page once asked for here (Diphy.watchNotify).
-function renderNotify() {
-  const b = $('notify'), st = Diphy.watchNotify.state();
-  b.hidden = st === 'unsupported';
-  b.setAttribute('aria-pressed', String(st === 'on'));
-  b.disabled = st === 'blocked' || st === 'insecure';
-  $('notify-t').textContent = st === 'on' ? 'Notifying' : 'Notify me';
-  b.title = { on: 'Alerts show as notifications while a Labs page is open in this browser. Click to stop.',
-    off: 'Show alerts as notifications while a Labs page is open in this browser',
-    blocked: 'This browser blocks notifications from Labs: allow them in the site settings.',
-    insecure: 'Browsers only notify from https addresses (or localhost).' }[st] || '';
-}
-$('notify').onclick = async () => { await Diphy.watchNotify.toggle(); renderNotify(); };
-
 // ---------------------------------------------------------------- start
 Diphy.view({ mount: $('view-mount') });
 Howto.button('watch', $('howto-mount'));
-renderNotify();
-$('new').onclick = () => { if (MODE !== 'edit' || !formDirty() || confirm('Leave without saving the watch?')) openForm(null); };
 getJSON('/api/labs/tools').then(j => { TOOLS = j.tools; }).catch(() => {});
+const ASKED = new URLSearchParams(location.search);
 renderView();
-loadWatches().then(() => {
+Promise.all([loadWatches(), Schedule.open(ASKED)]).then(() => {
+  renderStat();
   // From the Logbook: /watch/?new=<filters>&name=<a name>[&identified=1]
   // From the Observatory: ?key=<Logbook key>&kind=<kind>&name=…, for what it is logging now.
   // From a link or a reload: ?w=<id> shows one watch, ?edit=<id> changes it.
-  const p = new URLSearchParams(location.search);
-  if (p.has('key')) { watchKey(p); return; }
-  if (p.has('new')) {
-    const q = p.get('new'), one = list(new URLSearchParams(q).get('entity')).length === 1;
-    openForm(null, { query: q, name: p.get('name') || '', quiet: one, identified: p.get('identified') === '1' });
+  // From the Receiver: ?book=<tool>&…, for a watch at set times on what is tuned there.
+  // ?b=<id> shows one with set times.
+  loadAlerts().then(() => { LOOKED = SEEN_TOP; });
+  if (ASKED.has('key')) { watchKey(ASKED); return; }
+  if (ASKED.has('new')) {
+    const q = ASKED.get('new'), one = list(new URLSearchParams(q).get('entity')).length === 1;
+    openForm(null, { query: q, name: ASKED.get('name') || '', quiet: one, identified: ASKED.get('identified') === '1' });
     return;
   }
-  const w = WATCHES.find(x => x.id === +(p.get('edit') || p.get('w')));
-  if (w && p.has('edit')) { PICK = w.id; openForm(w); return; }
-  if (w) { PICK = w.id; renderList(); renderView(); }
-  loadAlerts().then(() => { LOOKED = SEEN_TOP; });
+  const w = WATCHES.find(x => x.id === +(ASKED.get('edit') || ASKED.get('w')));
+  if (w?.booking) Schedule.select({ booking: w.booking });
+  else if (w && ASKED.has('edit')) openForm(w);
+  else if (w) Schedule.select({ watch: w.id });
+  else if (ASKED.has('b')) Schedule.select({ booking: +ASKED.get('b') });
 });
-setInterval(() => { loadWatches(); loadAlerts(); }, 10000);
+setInterval(() => { if (!document.hidden) loadWatches(); loadAlerts(); }, 10000); // the alerts also show in a hidden tab's title
 </script>
 </body>
 </html>

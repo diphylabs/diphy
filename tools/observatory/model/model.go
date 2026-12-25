@@ -7,7 +7,6 @@ package model
 import (
 	"fmt"
 	"log/slog"
-	"math"
 	"time"
 
 	"gorm.io/gorm"
@@ -65,16 +64,6 @@ type Lock struct {
 	Name      string    `gorm:"size:128" json:"name"`                 // what the band is called there
 	CreatedBy string    `gorm:"size:64" json:"created_by"`
 	CreatedAt time.Time `json:"created"`
-}
-
-// BandKey is the Logbook key of a band saved from a lock: observatory/band/<lo>-<hi> (Hz).
-func BandKey(lo, hi float64) string {
-	return fmt.Sprintf("observatory/band/%.0f-%.0f", math.Round(lo), math.Round(hi))
-}
-
-// BandAttrs are a band entry's attributes: its range.
-func BandAttrs(lo, hi float64) string {
-	return fmt.Sprintf(`{"lo_hz":%.0f,"hi_hz":%.0f,"bandwidth_hz":%.0f}`, math.Round(lo), math.Round(hi), math.Round(hi)-math.Round(lo))
 }
 
 // Observation is a sampled measurement of a signal (rate-limited per signal).

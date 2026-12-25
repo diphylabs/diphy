@@ -92,6 +92,29 @@ func soapyParts(args string) (remote, driver, device string) {
 	return remote, driver, strings.Join(rest, ",")
 }
 
+// Tuned builds the settings of an engine for one booking: the radio alone, on one
+// frequency, beside its centre so the DC spike stays out of the passband.
+func Tuned(r Radio, g Global, freq float64) ([]byte, error) {
+	set := map[string]string{}
+	for k, v := range r.Settings {
+		set[k] = v
+	}
+	// The radio's own start frequency and mode are for the pages.
+	set["freq"], set["mode"] = strconv.FormatFloat(freq, 'f', 0, 64), "usb"
+	r.Settings = set
+	sdr, err := sdrFor(r)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", r.Name, err)
+	}
+	rate, _ := parseHz(r.Setting("rate"))
+	centre := math.Max(freq+rate/4, rate/2+100e3)
+	sdr["profiles"] = ordered{{"start", profile("Watch", centre, freq, "usb", stepFor("usb"), rate)}}
+	s := global(map[string]any{SdrID(r.Name): sdr}, g)
+	s["allow_center_freq_changes"] = false
+	s["fft_fps"] = 5 // nobody looks at the waterfall
+	return json.MarshalIndent(s, "", "  ")
+}
+
 // Settings builds OpenWebRX+'s settings.json for the radios.
 func Settings(radios []Radio, g Global) ([]byte, error) {
 	sdrs := map[string]any{}
@@ -102,11 +125,15 @@ func Settings(radios []Radio, g Global) ([]byte, error) {
 		}
 		sdrs[SdrID(r.Name)] = sdr
 	}
+	return json.MarshalIndent(global(sdrs, g), "", "  ")
+}
+
+func global(sdrs map[string]any, g Global) map[string]any {
 	gps := map[string]any{"lat": 0.0, "lon": 0.0}
 	if g.Lat != nil && g.Lon != nil {
 		gps = map[string]any{"lat": *g.Lat, "lon": *g.Lon}
 	}
-	s := map[string]any{
+	return map[string]any{
 		"version":       8,
 		"receiver_name": "Diphy Labs",
 		"receiver_gps":  gps,
@@ -132,7 +159,6 @@ func Settings(radios []Radio, g Global) ([]byte, error) {
 		"repeater_range":        0,
 		"waterfall_auto_levels": map[string]any{"min": 3, "max": 10},
 	}
-	return json.MarshalIndent(s, "", "  ")
 }
 
 func sdrFor(r Radio) (map[string]any, error) {

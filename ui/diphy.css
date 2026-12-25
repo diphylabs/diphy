@@ -200,7 +200,8 @@ button.pill:hover { color: var(--text); }
 .alerts-list .f { grid-column: 2 / 4; }
 .alerts-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
 .alerts-foot a, .alerts-foot button { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: none; cursor: pointer; }
-.alerts-foot a:hover, .alerts-foot button:hover { color: var(--primary); }
+.alerts-foot button:disabled { cursor: default; }
+.alerts-foot a:hover, .alerts-foot button:not(:disabled):hover { color: var(--primary); }
 .alerts-foot button[aria-pressed="true"] { color: var(--ok); }
 
 /* The guide and View buttons at the end of every header, spaced the same everywhere. */
@@ -390,6 +391,8 @@ label.prow { cursor: pointer; }
 /* Used by: which tool a radio works for, as pills; the current one is lit in the primary colour. */
 .radios-sheet .use { margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .radios-sheet .use .lbl { font-size: 11px; color: var(--muted); }
+.radios-sheet .use.ant input { flex: 1; min-width: 120px; font: inherit; font-size: 11.5px; color: var(--text); background: var(--panel2);
+  border: 1px solid var(--field-line); border-radius: 5px; padding: 3px 6px; }
 .radios-sheet .use-seg { display: flex; flex-wrap: wrap; gap: 4px; }
 .radios-sheet .use-seg button { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted);
   padding: 2px 10px; font-size: 11.5px; line-height: 1.5; white-space: nowrap; }

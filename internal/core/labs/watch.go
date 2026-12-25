@@ -3,6 +3,7 @@
 package labs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"diphy/internal/core/booking"
 	"diphy/internal/core/events"
 )
 
@@ -189,11 +191,62 @@ func (s *Server) watchPass() {
 		slog.Error("watchlist", "err", err)
 		return
 	}
+	booked, err := s.bookingsWatched(ws)
+	if err != nil {
+		slog.Error("watchlist", "err", err)
+		return
+	}
+	now := time.Now()
 	for i := range ws {
-		if err := s.checkWatch(&ws[i], watchGoing, late); err != nil {
+		start := watchGoing
+		if ws[i].Booking != 0 {
+			slot, ok := watchWindow(booked[ws[i].Booking], now)
+			if !ok {
+				continue
+			}
+			if ws[i].CheckedAt.Before(slot.Start) { // it is on again: what is on the air now is news
+				s.DB.Exec("DELETE FROM watch_entities WHERE watch_id = ?", ws[i].ID)
+				start = watchAnnounce
+			}
+		}
+		if err := s.checkWatch(&ws[i], start, late); err != nil {
 			slog.Error("watchlist", "watch", ws[i].ID, "err", err)
 		}
 	}
+}
+
+// bookingsWatched reads the bookings that have a watch, by id.
+func (s *Server) bookingsWatched(ws []events.Watch) (map[uint]booking.Booking, error) {
+	var ids []uint
+	for _, w := range ws {
+		if w.Booking != 0 {
+			ids = append(ids, w.Booking)
+		}
+	}
+	out := map[uint]booking.Booking{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var bs []booking.Booking
+	err := s.DB.Where("id IN ?", ids).Find(&bs).Error
+	for _, b := range bs {
+		out[b.ID] = b
+	}
+	return out, err
+}
+
+// watchWindow is the slot a booking's watch looks in at now, if any: from its start until
+// what was heard in it is on the record. Pictures of a satellite come later.
+func watchWindow(b booking.Booking, now time.Time) (booking.Slot, bool) {
+	if b.ID == 0 {
+		return booking.Slot{}, false
+	}
+	after := 2 * watchLag
+	if b.Tool == "satellites" {
+		after = passDecode
+	}
+	slot, ok := b.Next(now.Add(-after))
+	return slot, ok && !now.Before(slot.Start)
 }
 
 // watchStart says whether a look starts a watch afresh, and how.
@@ -273,14 +326,37 @@ func (s *Server) checkWatch(w *events.Watch, start watchStart, late time.Time) e
 	var keep []events.WatchEntity
 	for i, e := range heard {
 		label := notes[e.ID].Label
+		if w.Booking != 0 && e.Kind == "satellite" {
+			// A booked pass: that the satellite rose is no news, what came of it is.
+			var was watchSnap
+			_ = json.Unmarshal([]byte(cmp.Or(known[e.ID].Snap, "{}")), &was)
+			var evs []events.Event
+			if err := s.DB.Where("entity_id = ? AND kind IN ? AND id > ? AND time > ?", e.ID,
+				[]string{"satellite.pictures", "satellite.recording", "satellite.nosignal"}, was.LastSig, since).
+				Order("id").Limit(bandSignalsMax).Find(&evs).Error; err != nil {
+				return err
+			}
+			snap := snapOf(e, label)
+			snap.LastSig = was.LastSig
+			for _, ev := range evs {
+				snap.LastSig = max(snap.LastSig, ev.ID)
+				if !prime {
+					alert("watch.appeared", e, label, strings.TrimPrefix(ev.Summary, e.Name+": "), map[string]any{"pass": true})
+				}
+			}
+			keep = append(keep, events.WatchEntity{WatchID: w.ID, EntityID: e.ID, OnAir: true, Snap: events.JSON(snap)})
+			continue
+		}
 		// Starting, a watch tells what it hears on the air now (the latest heard first), so
 		// what stays on the air, a broadcast or a beacon, is not left unsaid.
 		if start == watchAnnounce && w.Appears {
 			switch {
 			case i < onAirNowMax && e.Kind == "band":
-				what := "has a signal on the air now"
-				if on := s.bandOnAir(e.ID, since); on != "" {
+				what, on := "has a signal on the air now", s.bandOnAir(e.ID, since)
+				if on != "" {
 					what = "has on the air now: " + on
+				} else if w.Booking != 0 {
+					break // only just put in the Logbook, for the booking
 				}
 				alert("watch.appeared", e, label, what, map[string]any{"now": true})
 			case i < onAirNowMax:
@@ -506,13 +582,14 @@ func idList(ids []uint) string {
 // are on the air now, and its alerts of the last day.
 type watchView struct {
 	events.Watch
+	Hearing   *Hearing   `json:"hearing,omitempty"` // what can hear it; nil when that is not known
 	OnAir     int64      `json:"on_air"`
 	Alerts24h int64      `json:"alerts_24h"`
 	LastAlert *time.Time `json:"last_alert,omitempty"`
 }
 
-// watches lists every watch, by name.
-func (s *Server) watches(w http.ResponseWriter, _ *http.Request) {
+// watches lists every watch, by name; with ?hearing=1, also with what can hear each.
+func (s *Server) watches(w http.ResponseWriter, r *http.Request) {
 	var ws []events.Watch
 	if err := s.DB.Order("lower(name), id").Find(&ws).Error; err != nil {
 		writeErr(w, 500, err)
@@ -530,9 +607,17 @@ func (s *Server) watches(w http.ResponseWriter, _ *http.Request) {
 	}
 	s.DB.Raw(`SELECT data->>'watch' AS watch, count(*) FILTER (WHERE time >= now() - interval '1 day') AS n, max(time) AS last
 		FROM events WHERE source = ? AND time >= now() - interval '30 days' GROUP BY 1`, watchSource).Scan(&al)
+	var hear map[uint]*Hearing
+	if r.URL.Query().Get("hearing") == "1" {
+		var err error
+		if hear, err = s.hearings(ws); err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+	}
 	out := make([]watchView, len(ws))
 	for i, x := range ws {
-		out[i].Watch = x
+		out[i].Watch, out[i].Hearing = x, hear[x.ID]
 		for _, a := range air {
 			if a.WatchID == x.ID {
 				out[i].OnAir = a.N
@@ -674,11 +759,28 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	query := wt.Query
+	query, paused := wt.Query, wt.Paused
 	restart, err := req.apply(&wt)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	if wt.Booking != 0 { // it and its booking are one: what it watches follows the booking
+		if wt.Query != query {
+			writeErr(w, http.StatusConflict, errors.New("this watch has set times: what it watches is changed with them, on the timeline"))
+			return
+		}
+		if wt.Paused != paused {
+			if code, err := s.pause(wt.Booking, wt.Paused); err != nil {
+				writeErr(w, code, err)
+				return
+			}
+		}
+		if err := s.DB.Model(&booking.Booking{}).Where("id = ?", wt.Booking).Update("name", wt.Name).Error; err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		restart = false // it starts afresh each time it is on
 	}
 	if err := s.DB.Save(&wt).Error; err != nil {
 		writeErr(w, 500, err)
@@ -708,7 +810,7 @@ func quietFor(d time.Duration) string {
 	return fmt.Sprintf("%.0f h", d.Hours())
 }
 
-// deleteWatch removes a watch; its alerts stay on the timeline.
+// deleteWatch removes a watch, with the booking it goes with if any; its alerts stay on the record.
 func (s *Server) deleteWatch(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
 		writeErr(w, http.StatusForbidden, errors.New("watches are deleted in Labs"))
@@ -719,7 +821,20 @@ func (s *Server) deleteWatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	s.DB.Exec("DELETE FROM watches WHERE id = ?", id)
+	var wt events.Watch
+	if err := s.DB.Where("id = ?", id).Limit(1).Find(&wt).Error; err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	if wt.Booking != 0 {
+		err = s.removeBooking(wt.Booking)
+	} else {
+		err = s.DB.Delete(&events.Watch{}, id).Error
+	}
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

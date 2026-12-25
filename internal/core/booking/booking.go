@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package booking is what it takes to book a radio for a tool at a time: what a
+// booking is, when it takes place, which others it overlaps, and which radio suits
+// it. Labs keeps the bookings and lends the radio (internal/core/labs). The tool
+// works with it as with any radio it is given, with the booking's settings; the
+// Receiver also gets what to tune, record and decode (tools/receiver).
+package booking
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"diphy/internal/core/antenna"
+)
+
+// Lead is how long before a booking starts its radio is lent: the tool that has it
+// lets go, and the one it is booked for starts on it. A booking right after
+// another on the same radio starts when that one ends, a few seconds late.
+const Lead = time.Minute
+
+// Receiver is the tool that records and decodes one frequency (a Job).
+const Receiver = "receiver"
+
+// Free, as what a radio does after a booking, leaves it to no tool.
+const Free = "free"
+
+// The longest one booking lasts: a recording is one file, other tools can have a
+// radio for a day.
+const (
+	MaxMinutes    = 24 * 60
+	MaxRecordMins = 4 * 60
+)
+
+// How often a booking repeats.
+const (
+	Once   = ""
+	Daily  = "daily"
+	Weekly = "weekly"
+)
+
+// What starts a booking's recording.
+const (
+	AtTime   = "time"   // the whole time is recorded
+	OnSignal = "signal" // recorded while there is a signal in that time
+)
+
+// Booking is a radio booked for a tool at a time.
+type Booking struct {
+	ID   uint   `gorm:"primaryKey" json:"id"`
+	Name string `gorm:"size:64;not null" json:"name"`
+	Tool string `gorm:"size:32;not null" json:"tool"` // the tool that has the radio then
+	// Settings are the tool's radio settings for it, as in its RadioSettings; those
+	// left out are the radio's own when it is that tool's radio, else the defaults.
+	Settings map[string]string `gorm:"serializer:json;type:text" json:"settings"`
+	LoHz     float64           `json:"lo_hz"` // where it listens, as far as that is known (0: not)
+	HiHz     float64           `json:"hi_hz"`
+	// Then is the tool the radio goes to afterwards, for good: "" is back to the one
+	// it had, Free is no tool.
+	Then string `gorm:"size:32" json:"then"`
+
+	// What the Receiver does with it.
+	FreqHz    float64   `json:"freq_hz"`                              // the dial
+	Mode      string    `gorm:"size:24" json:"mode"`                  // nfm, usb …
+	Decoder   string    `gorm:"size:24" json:"decoder,omitempty"`     // fax, navtex …
+	LowHz     int       `json:"low_hz"`                               // the passband from the dial; both 0: the mode's own
+	HighHz    int       `json:"high_hz"`                              //
+	PickHz    int       `json:"pick_hz"`                              // where in the passband a text decoder listens (0: its default)
+	Start     time.Time `gorm:"not null" json:"start"`                // the first (or only) time
+	Minutes   int       `gorm:"not null" json:"minutes"`              //
+	Repeat    string    `gorm:"size:8" json:"repeat"`                 // "", daily, weekly
+	Zone      string    `gorm:"size:64" json:"zone"`                  // the clock a repeat follows: UTC, Europe/Brussels …
+	Trigger   string    `gorm:"size:8;not null" json:"trigger"`       // time | signal
+	Radio     string    `gorm:"size:64;not null" json:"radio"`        // the radio it has
+	Paused    bool      `gorm:"not null;default:false" json:"paused"` // it takes no radio until it is resumed
+	CreatedBy string    `gorm:"size:64" json:"created_by"`            //
+	CreatedAt time.Time `json:"created_at"`                           //
+
+	Bands []antenna.Range `gorm:"-" json:"-"` // the bands it listens on, to match an antenna to
+	Off   []time.Time     `gorm:"-" json:"-"` // starts of the slots that are over early or skipped: the radio is free then
+}
+
+// Run states: how one occurrence of a booking is going, or went.
+const (
+	Waiting   = "waiting"   // for the radio, or the tool
+	Listening = "listening" // the tool works on it
+	Recording = "recording"
+	Done      = "done"
+	Failed    = "failed"
+	Missed    = "missed"  // its time passed without the radio
+	Skipped   = "skipped" // left out by someone, this once
+)
+
+// Ended are the states of a run that has ended, or will not be.
+var Ended = []string{Done, Failed, Missed, Skipped}
+
+// Run is one occurrence of a booking.
+type Run struct {
+	ID         uint       `gorm:"primaryKey" json:"id"`
+	BookingID  uint       `gorm:"not null;uniqueIndex:run_once,priority:1" json:"booking_id"`
+	Start      time.Time  `gorm:"not null;uniqueIndex:run_once,priority:2" json:"start"`
+	End        time.Time  `gorm:"not null" json:"end"`
+	Radio      string     `gorm:"size:64" json:"radio"`
+	State      string     `gorm:"size:16;not null" json:"state"`
+	Note       string     `gorm:"size:255" json:"note,omitempty"`
+	Recordings int        `json:"recordings"`
+	Pictures   int        `json:"pictures"`
+	Decodes    int        `json:"decodes"`
+	File       string     `gorm:"size:255" json:"file,omitempty"`  // the last recording or picture kept, as a link
+	Began      *time.Time `json:"began"`                           // when the tool had the radio working
+	Handed     bool       `gorm:"not null;default:false" json:"-"` // the radio went to Booking.Then
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+// TableName keeps the table's name apart from other tools' runs.
+func (Run) TableName() string { return "booking_runs" }
+
+// Job is one occurrence as Labs hands it to the tool with the radio. The Receiver
+// works from it; other tools from the radio's settings.
+type Job struct {
+	Run     uint      `json:"run"`
+	Name    string    `json:"name"`
+	FreqHz  float64   `json:"freq_hz,omitempty"`
+	Mode    string    `json:"mode,omitempty"`
+	Decoder string    `json:"decoder,omitempty"`
+	LowHz   int       `json:"low_hz"`
+	HighHz  int       `json:"high_hz"`
+	PickHz  int       `json:"pick_hz"`
+	Trigger string    `json:"trigger"`
+	Start   time.Time `json:"start"`
+	End     time.Time `json:"end"`
+}
+
+// Report is what the Receiver tells Labs about a run. The counts are what was
+// added since the last report that arrived.
+type Report struct {
+	State      string `json:"state"`
+	Note       string `json:"note"`
+	Recordings int    `json:"recordings"`
+	Pictures   int    `json:"pictures"`
+	Decodes    int    `json:"decodes"`
+	File       string `json:"file,omitempty"`
+}
+
+// JobOf is the job of one run of b.
+func JobOf(b Booking, r Run) Job {
+	return Job{Run: r.ID, Name: b.Name, FreqHz: b.FreqHz, Mode: b.Mode, Decoder: b.Decoder, LowHz: b.LowHz, HighHz: b.HighHz,
+		PickHz: b.PickHz, Trigger: b.Trigger, Start: r.Start, End: r.End}
+}
+
+var modeName = regexp.MustCompile(`^[a-z0-9_-]{1,24}$`)
+
+// Check tidies a booking and says what is wrong with it. The tool and its settings
+// are for Labs to check, which knows the tools.
+func (b *Booking) Check(now time.Time) error {
+	b.Name = strings.Join(strings.Fields(b.Name), " ")
+	b.Mode, b.Decoder = strings.ToLower(strings.TrimSpace(b.Mode)), strings.ToLower(strings.TrimSpace(b.Decoder))
+	b.Start = b.Start.UTC().Truncate(time.Second)
+	if b.Tool == "" {
+		b.Tool = Receiver
+	}
+	if b.Zone == "" {
+		b.Zone = "UTC"
+	}
+	if b.Trigger == "" {
+		b.Trigger = AtTime
+	}
+	longest := MaxMinutes
+	if b.Tool == Receiver {
+		longest = MaxRecordMins
+		if err := b.checkTuning(); err != nil {
+			return err
+		}
+	} else {
+		b.FreqHz, b.Mode, b.Decoder, b.LowHz, b.HighHz, b.PickHz, b.Trigger = 0, "", "", 0, 0, 0, AtTime
+	}
+	_, zoneErr := time.LoadLocation(b.Zone)
+	switch {
+	case utf8.RuneCountInString(b.Name) > 64:
+		return errors.New("a name: at most 64 characters")
+	case b.Minutes < 1 || b.Minutes > longest:
+		return fmt.Errorf("this lasts from 1 minute to %d hours", longest/60)
+	case b.Repeat != Once && b.Repeat != Daily && b.Repeat != Weekly:
+		return errors.New("a watch repeats daily, weekly or not at all")
+	case zoneErr != nil || b.Zone == "Local":
+		return fmt.Errorf("unknown time zone %q", b.Zone)
+	case b.Start.After(now.AddDate(1, 0, 0)):
+		return errors.New("a watch starts within a year")
+	}
+	if _, ok := b.Next(now); !ok {
+		return errors.New("that time has passed")
+	}
+	return nil
+}
+
+// checkTuning checks what the Receiver tunes to, and names a booking without a name.
+func (b *Booking) checkTuning() error {
+	switch {
+	case !(b.FreqHz >= 10e3 && b.FreqHz <= 6e9): // also not a number
+		return errors.New("a frequency from 0.01 to 6000 MHz")
+	case !modeName.MatchString(b.Mode) || b.Decoder != "" && !modeName.MatchString(b.Decoder):
+		return errors.New("unknown mode or decoder")
+	case (b.LowHz != 0 || b.HighHz != 0) && !(b.LowHz < b.HighHz && b.LowHz >= -150e3 && b.HighHz <= 150e3):
+		return errors.New("the passband is empty or too wide")
+	case math.Abs(float64(b.PickHz)) > 24e3:
+		return errors.New("the decoder's signal is outside the passband")
+	case b.Trigger != AtTime && b.Trigger != OnSignal:
+		return errors.New("a watch records the whole time, or while there is a signal")
+	}
+	if b.Name == "" {
+		b.Name = fmt.Sprintf("%.4f MHz %s", b.FreqHz/1e6, strings.ToUpper(cmp.Or(b.Decoder, b.Mode)))
+	}
+	b.Bands = []antenna.Range{{Lo: b.FreqHz, Hi: b.FreqHz}}
+	return nil
+}
+
+// Slot is one time a booking takes place.
+type Slot struct {
+	Start time.Time `json:"start"`
+	End   time.Time `json:"end"`
+}
+
+// zones keeps the time zones in use: time.LoadLocation reads the zone's file each time.
+var zones sync.Map
+
+func zone(name string) *time.Location {
+	if l, ok := zones.Load(name); ok {
+		return l.(*time.Location)
+	}
+	l, err := time.LoadLocation(name)
+	if err != nil {
+		return time.UTC
+	}
+	zones.Store(name, l)
+	return l
+}
+
+// Next is the booking's first slot that ends after t: the one going on then, or
+// the next. A repeat keeps the clock time of its zone, summer and winter.
+func (b Booking) Next(t time.Time) (Slot, bool) {
+	length := time.Duration(b.Minutes) * time.Minute
+	first := Slot{b.Start.UTC(), b.Start.UTC().Add(length)}
+	if first.End.After(t) {
+		return first, true
+	}
+	days := map[string]int{Daily: 1, Weekly: 7}[b.Repeat]
+	if days == 0 {
+		return Slot{}, false
+	}
+	loc := zone(b.Zone)
+	base := b.Start.In(loc)
+	// From just before t: a day with a clock change is not 24 hours long.
+	n := max(0, int(t.Sub(first.End)/(time.Duration(days)*24*time.Hour))-1)
+	for ; ; n++ {
+		start := base.AddDate(0, 0, n*days).UTC()
+		if end := start.Add(length); end.After(t) {
+			return Slot{start, end}, true
+		}
+	}
+}
+
+// horizon is how far ahead two repeating bookings are compared: a year holds both
+// clock changes and every weekday.
+const horizon = 370 * 24 * time.Hour
+
+// nextOn is Next, leaving out the slots that are Off.
+func (b Booking) nextOn(t time.Time) (Slot, bool) {
+	s, ok := b.Next(t)
+	for ok && slices.ContainsFunc(b.Off, s.Start.Equal) {
+		s, ok = b.Next(s.End)
+	}
+	return s, ok
+}
+
+// Slots lists the booking's slots that end after from and start before to, at most n.
+func (b Booking) Slots(from, to time.Time, n int) []Slot {
+	var out []Slot
+	for s, ok := b.Next(from); ok && s.Start.Before(to) && len(out) < n; s, ok = b.Next(s.End) {
+		out = append(out, s)
+	}
+	return out
+}
+
+// Meet returns the first slots, from t on, where a and b are on at the same time.
+// One that ends as the other starts does not meet it, nor does one that is Off.
+func Meet(a, b Booking, t time.Time) (sa, sb Slot, ok bool) {
+	limit := t.Add(horizon)
+	for _, x := range []Booking{a, b} { // one that starts later is compared from there
+		if s, ok := x.nextOn(t); ok && s.Start.Add(horizon).After(limit) {
+			limit = s.Start.Add(horizon)
+		}
+	}
+	sa, okA := a.nextOn(t)
+	sb, okB := b.nextOn(t)
+	for okA && okB && sa.Start.Before(limit) && sb.Start.Before(limit) {
+		if sa.Start.Before(sb.End) && sb.Start.Before(sa.End) {
+			return sa, sb, true
+		}
+		if sa.End.Before(sb.End) {
+			sa, okA = a.nextOn(sa.End)
+		} else {
+			sb, okB = b.nextOn(sb.End)
+		}
+	}
+	return Slot{}, Slot{}, false
+}

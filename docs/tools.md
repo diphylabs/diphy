@@ -180,7 +180,7 @@ Thinking is turned off (`reasoning_effort: none` for Ollama, `enable_thinking: f
 
 **On any page, press ⌘K** (Ctrl+K off a Mac) to ask a quick question without leaving it, even while typing in a field. The same keys close it again. One field, rounded like a pill, opens over the page, and the answer comes in below it with the pages it used and their actions; the pages that match show at once. It knows which app it was opened on, so "what does this do?" gets that app's guide. The gear in the field opens the Assistant's settings. The conversation goes on in the Assistant's page for the rest of the tab's life. Esc closes it too. The Handbook's search is on **/**.
 
-How it finds what answers: the page searches the Handbook for the question the way the Handbook's own search does: each app's guide in its parts, and each band's page, with frequencies matched to their band. It sends the best four sections with the question. For a question about the station itself the service also reads Labs' own read-only endpoints at that moment (`/api/labs/watches`, `/summary`, `/tools`, `/devices` and `/hosts`) and adds what they say as "Station now" sections, linked to the Watchlist, the Logbook or the home page. It reads only those, chosen in code by the words of the question, never by the model, and gives counts and names only, never what a message said. Citations [1], [2] become links to the Handbook, and the actions those pages offer show under the answer. Neither the answer nor the model writes a link, so nothing can send anyone to a page that does not exist.
+How it finds what answers: the page searches the Handbook for the question the way the Handbook's own search does: each app's guide in its parts, and each band's page, with frequencies matched to their band. It sends the best four sections with the question. For a question about the station itself the service also reads Labs' own read-only endpoints at that moment (`/api/labs/watches`, `/bookings`, `/summary`, `/tools`, `/devices` and `/hosts`) and adds what they say as "Station now" sections, linked to the Watchlist, the Logbook or the home page. It reads only those, chosen in code by the words of the question, never by the model, and gives counts and names only, never what a message said. Citations [1], [2] become links to the Handbook, and the actions those pages offer show under the answer. Neither the answer nor the model writes a link, so nothing can send anyone to a page that does not exist.
 
 **Instructions** are answered at once by plain rules, without the model, with a link Labs builds:
 
@@ -231,8 +231,9 @@ A question that names something the Logbook knows, such as "listen to Klara Radi
 
    The switches take effect at once on a saved channel; **Update** saves a new name. The saved channels in view are listed under it, to tune to. A WAV recording is 24 kB/s (96 kB/s in wide FM), so over a slow uplink a long one takes a while to play from the Logbook.
 7. **Bookmarks:** OpenWebRX+'s bookmarks and the band plan show on the axis. You can add your own (kept in your browser) and **Scan** (S) the bookmarks in view: the scan stops on a signal above the squelch and moves on 2 s after it ends. **H** lists every shortcut.
+8. **Schedule:** opens the [Watchlist](#watchlist)'s form with what is tuned, passband included, to record and decode it at a set time. A red dot on it means such a watch is on.
 
-How it fits Labs: the tool writes OpenWebRX+'s settings (`settings.json`) from the radios Labs assigns, reached over SoapyRemote. It restarts OpenWebRX+ when the assignment changes, and releases a radio only once OpenWebRX+ has closed it. OpenWebRX+ keeps the radio open as long as it is assigned to the Receiver, like the other tools do. Only OpenWebRX+'s receiver WebSocket is reachable, through the tool, which passes on only receiver commands: no chat, no transmit, and no radios other than the assigned ones. Its settings pages, admin and map are not exposed. Everyone on the page shares the radio's centre frequency; each listener tunes their own channel within it. OpenWebRX+ is AGPL-3.0 and runs unmodified from its Docker image (`slechev/openwebrxplus`, pinned).
+How it fits Labs: the tool writes OpenWebRX+'s settings (`settings.json`) from the radios Labs assigns, reached over SoapyRemote. It restarts OpenWebRX+ when the assignment changes, and releases a radio only once OpenWebRX+ has closed it. A watch at a set time runs an OpenWebRX+ of its own on the radio it is lent, so the page's listeners are not interrupted unless it is their radio. OpenWebRX+ keeps the radio open as long as it is assigned to the Receiver, like the other tools do. Only OpenWebRX+'s receiver WebSocket is reachable, through the tool, which passes on only receiver commands: no chat, no transmit, and no radios other than the assigned ones. Its settings pages, admin and map are not exposed. Everyone on the page shares the radio's centre frequency; each listener tunes their own channel within it. OpenWebRX+ is AGPL-3.0 and runs unmodified from its Docker image (`slechev/openwebrxplus`, pinned).
 
 ## Maps
 
@@ -257,6 +258,42 @@ In every app the name after **Diphy Labs /** in the header is a menu of all the 
 
 The **Handbook** at http://localhost:8080/handbook/ has two parts: how to operate Labs, with a page for every app, and a page for every band of the band plan (what it is for, what you will hear, how to listen, and the antenna and radio to use). It has a search field (press **/**) that also finds a band from a frequency, contents on the left, and previous and next links. Every app’s **Guide** button (the book in its header) opens its page in the Handbook in a tab of its own, so the app keeps running; **?** opens the same guide as a card over the app. The guides live in `ui/howto.js` and the band pages in `ui/handbook.js`, built on the band plan in `internal/core/bandplan` (served at `/api/labs/bands`). A new tool adds its guide to `ui/howto.js` and calls `Howto.button('<id>', mount)`. The old `/guide/` address redirects to the Handbook.
 
+## Watchlist
+
+The **Watchlist** (http://localhost:8080/watch/) holds every watch, shared by everyone. A watch looks for something so that nobody has to keep a tool open. There are two kinds, made with the same **New watch** button:
+
+- **All the time:** a set of Logbook filters. It alerts when something they let through comes on the air, is identified, changes, stays on the air or goes quiet. It looks at what every tool hears, and takes no radio.
+- **At set times:** it gives a radio to a tool for a time, to record or decode one frequency (Receiver), watch a band (Observatory), record a satellite pass, or run any other tool that uses a radio. When it ends the radio goes back, or on to another tool, so a few radios can do many things in a day: record a concert on FM, then follow vessels.
+
+**The timeline** is the main part of the page: one row for each radio, with the watches at set times on it, and what it does the rest of the time (its **Default**, which you can change there). Beside it is the list of all the watches: on now, coming up, all the time, paused, and what came of the last ones. The alerts are under it, of every watch or of the one selected.
+
+**What hears a watch.** Selecting a watch that looks all the time shows which radios can hear it, now and at set times. When there is none it says **No radio listens here**, and **Schedule it** fills in a watch at set times for it. Labs works this out from the frequencies or the tool in its filters and from where each radio's tool listens; a watch on a name or a tag alone says neither, so nothing is shown. The Receiver counts only at set times, as it otherwise hears what someone tunes to. That a radio is on a frequency does not mean its antenna is good for it.
+
+**Pausing** a watch stops its alerts until it is resumed, and what happened meanwhile raises none. A paused watch at set times also takes no radio: one that is on stops, and its radio is free for other watches. It cannot be resumed while another watch has its radio at one of its times.
+
+**Watches at set times:**
+
+- **Make one:** drag across a radio's row, or press **New watch**, and pick what it does.
+- **When:** a start and an end in your time or in UTC, once, every day or every week. A repeat keeps its clock time in summer and winter. One on the Receiver lasts up to 4 hours, others up to 24.
+- **Radio:** Labs picks one that reaches the frequencies, whose antenna is made for them (see [Antennas](#antennas)) and that no other watch has then. Or pick it yourself. A radio never has two watches at once; one can start as the other ends. A watch at the same time on another radio is named, and you agree to it before yours is made.
+- **And then the radio** goes back to the tool it had, stays with another tool, or is left free.
+- **Alert me** tells what it hears while it is on. For a satellite pass it says when the pictures are ready, or that nothing came of it.
+- **Change them** on the timeline: drag one to move it, onto another row for another radio, or by its edge to change its length. Click it for the rest: skip one day of a repeat, pause it, stop it, make it 30 minutes longer, schedule what comes after it, or delete it. Most of these can be undone.
+
+What comes of one is in the Logbook, as when its tool has the radio all day.
+
+**On the Receiver** they record, and decode while they do:
+
+- **Record** the whole time, or only while there is a signal. For a signal, the Receiver first measures the noise beside the channel; a signal 10 dB over it starts a recording, with the 3 seconds before it, and half a minute of silence ends it.
+- **The dial:** weather fax timetables give the middle of the signal, and the dial is 1.9 kHz lower, in USB; for NAVTEX, SITOR-B, DSC, RTTY and the Morse decoder it is 1.5 kHz lower, and for CW by ear 0.8 kHz. The form offers to take it off.
+- The recordings, the fax and SSTV pictures (as PNG) and what the decoder reads go on the frequency's channel in the Logbook, which is made when there is none. 12 kHz sound takes 86 MB an hour, and the oldest recordings and pictures go beyond `RECORDINGS_MAX_MB`.
+
+How it fits Labs: in the code and the API, a watch at set times is a *booking*. The radio is lent up to a minute before the start, or as the one before it ends, and which tool it is assigned to does not change unless the booking says so. The tool gets it as it gets any radio, with the booking's settings. A booking goes on after Labs or the tool restarts, for what is left of its time. Stopping one gives the radio back at once and keeps what was recorded.
+
+### Antennas
+
+In the radios menu (R), **Antenna** says what each radio is connected to: a long wire, an active loop, a discone, a 1090 MHz antenna and so on. Each has the range it is made for; type another range if yours differs (`144M-148M, 430M-440M`). Labs picks a radio for a watch by it, and a radio whose antenna works nowhere its tool listens says so. An RTL-SDR reaches below 24 MHz only as a Blog V4, which it does not report itself: tag it with its HF antenna and watches use it there. A HackRF starts at 1 MHz, so NAVTEX (518 and 490 kHz) takes a Blog V4.
+
 ## Logbook
 
 The Logbook is the station's memory and its signal inventory: everything any tool heard, kept 90 days, at http://localhost:8080/logbook/ (part of Labs, no service of its own). A team sorts it out with tags and notes.
@@ -276,5 +313,5 @@ The Logbook is the station's memory and its signal inventory: everything any too
 - **Remove** (on an open entry, or **Remove…** for the ticked ones) takes entries out of the Logbook: their tags, notes and history go, what was logged stays on the timeline. A removed Observatory signal stops being logged; anything else comes back as a new entry when its tool hears it again (mark it **Noise** to only hide it).
 - **An entry** shows its facts, a grid of when it is heard (weekday × hour, in your time zone) and its latest 100 events. **Open in the Receiver** tunes the Receiver to it, in the mode and decoder that fit; aircraft open the map.
 - The address bar keeps the search, filters, sort and the open entry, so a Logbook link can be shared.
-- What fills it: the Aircraft tool's aircraft, what the Receiver decodes while someone has a decoder on (FT8/WSPR and APRS stations, ships (AIS), pager messages and sensors (rtl_433); the same thing heard again within a minute is logged once), the channels saved from the Receiver with their decodes and recordings (a recording plays in the entry), and the Observatory's signals someone logged.
+- What fills it: the Aircraft tool's aircraft, what the Receiver decodes while someone has a decoder on (FT8/WSPR and APRS stations, ships (AIS), pager messages and sensors (rtl_433); the same thing heard again within a minute is logged once), the channels saved from the Receiver with their decodes and recordings (a recording plays in the entry), what the Receiver's watches at set times record, decode and receive as pictures (shown in the entry), and the Observatory's signals someone logged.
 

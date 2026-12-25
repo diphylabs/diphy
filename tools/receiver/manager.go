@@ -32,9 +32,13 @@ type Manager struct {
 	Proc       *owrx.Process
 	DefaultLat *float64 // RECEIVER_LAT / RECEIVER_LON
 	DefaultLon *float64
+	// Busy says whether a booking has a radio (nil: there are none). It is not taken
+	// for the pages until the booking has let go of it.
+	Busy func(radio string) bool
 
 	mu      sync.Mutex
 	held    map[string]owrx.Radio // leased and configured
+	leaving map[string]bool       // no longer configured, not yet released
 	waiting map[string]string     // assigned but not usable: why
 	sources map[string]bool       // radios OpenWebRX+ has working (polled)
 	viewers map[string]*viewer    // sdr id -> pages on it
@@ -47,6 +51,7 @@ type viewer struct {
 
 func (m *Manager) init() {
 	if m.held == nil {
+		m.leaving = map[string]bool{}
 		m.held, m.waiting, m.sources, m.viewers = map[string]owrx.Radio{}, map[string]string{}, map[string]bool{}, map[string]*viewer{}
 	}
 }
@@ -66,6 +71,10 @@ func (m *Manager) Sync(radios []owrx.Radio) {
 			continue
 		}
 		if _, ok := m.held[r.Name]; !ok {
+			if m.leaving[r.Name] || m.Busy != nil && m.Busy(r.Name) {
+				waiting[r.Name] = "a watch is ending on it"
+				continue
+			}
 			if _, err := m.Leases.Acquire(r.Name, Holder, "receiver"); err != nil {
 				waiting[r.Name] = err.Error()
 				continue
@@ -78,6 +87,7 @@ func (m *Manager) Sync(radios []owrx.Radio) {
 	for n := range m.held {
 		if _, ok := next[n]; !ok {
 			release = append(release, n)
+			m.leaving[n] = true
 		}
 	}
 	m.held, m.waiting = next, waiting
@@ -97,6 +107,7 @@ func (m *Manager) Sync(radios []owrx.Radio) {
 				} else {
 					slog.Info("radio handed back", "radio", n)
 				}
+				m.left(n)
 			}
 		}()
 	}
@@ -131,6 +142,7 @@ func (m *Manager) Drop(name string) {
 		return
 	}
 	delete(m.held, name)
+	m.leaving[name] = true
 	settings := m.settingsLocked()
 	m.mu.Unlock()
 	done := m.Proc.Apply(settings)
@@ -140,8 +152,23 @@ func (m *Manager) Drop(name string) {
 		case <-time.After(20 * time.Second):
 		}
 		_ = m.Leases.Release(name, Holder)
+		m.left(name)
 		slog.Info("radio handed back", "radio", name)
 	}()
+}
+
+func (m *Manager) left(name string) {
+	m.mu.Lock()
+	delete(m.leaving, name)
+	m.mu.Unlock()
+}
+
+// Holding says whether the pages' engine still has a radio, or is letting go of it.
+func (m *Manager) Holding(name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, held := m.held[name]
+	return held || m.leaving[name]
 }
 
 // ReleaseAll gives every radio back (shutdown, after OpenWebRX+ stopped).

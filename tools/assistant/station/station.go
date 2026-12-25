@@ -254,11 +254,28 @@ func (c *Client) watches(ctx context.Context) (Section, error) {
 		return s, err
 	}
 	ws := j.Watches
-	if len(ws) == 0 {
+	// Those at set times that raise no alerts are not among the watches. Without an answer they are left out.
+	var bk struct {
+		Bookings []struct {
+			Paused bool      `json:"paused"`
+			Watch  uint      `json:"watch"`
+			Next   *struct{} `json:"next"`
+		} `json:"bookings"`
+	}
+	_ = c.get(ctx, "/api/labs/bookings", &bk)
+	var silent, paused, alerts int64
+	for _, b := range bk.Bookings {
+		if b.Next != nil && b.Watch == 0 {
+			silent++
+			if b.Paused {
+				paused++
+			}
+		}
+	}
+	if len(ws) == 0 && silent == 0 {
 		s.Text = "The Watchlist has no watches."
 		return s, nil
 	}
-	var paused, alerts int64
 	for _, w := range ws {
 		if w.Paused {
 			paused++
@@ -266,7 +283,7 @@ func (c *Client) watches(ctx context.Context) (Section, error) {
 		alerts += w.Alerts24h
 	}
 	var b strings.Builder
-	n := int64(len(ws))
+	n := int64(len(ws)) + silent
 	s.Facts = []Fact{{num(n), map[bool]string{true: "watch", false: "watches"}[n == 1]}, {num(alerts), "alerts in 24 h"}}
 	if paused > 0 {
 		s.Facts = append(s.Facts, Fact{num(paused), "paused"})
@@ -300,6 +317,9 @@ func (c *Client) watches(ctx context.Context) (Section, error) {
 			fmt.Fprintf(&b, ", %s on the air now", plural(int64(w.OnAir), "thing", "things"))
 		}
 		b.WriteString(".\n")
+	}
+	if silent > 0 {
+		fmt.Fprintf(&b, "%s a radio at set times and %s no alerts.\n", plural(silent, "watch takes", "watches take"), map[bool]string{true: "raises", false: "raise"}[silent == 1])
 	}
 	s.Text = strings.TrimSpace(b.String())
 	return s, nil

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -25,6 +26,7 @@ type Process struct {
 	EtcDir  string // /etc/openwebrx
 	InitDir string // /owrx-init: the image's default bands and bookmarks
 	Port    int    // 8073
+	Conf    string // its core settings file ("": the image's own, in EtcDir)
 
 	mu       sync.Mutex
 	settings []byte
@@ -56,6 +58,29 @@ func (p *Process) Prepare() error {
 		return os.WriteFile(conf, []byte("[core]\ntemporary_directory = /tmp/openwebrx\n"), 0o644)
 	}
 	return nil
+}
+
+// Private returns a second OpenWebRX+ that shares nothing with p but the program:
+// its settings, temporary files and port are its own, under dir. It is for one
+// booking, so neither restarts the other.
+func (p *Process) Private(dir string) (*Process, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0") // a port nobody has
+	if err != nil {
+		return nil, err
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+	q := &Process{Bin: p.Bin, DataDir: filepath.Join(dir, "data"), EtcDir: p.EtcDir, InitDir: p.InitDir, Port: port,
+		Conf: filepath.Join(dir, "openwebrx.conf")}
+	tmp := filepath.Join(dir, "tmp")
+	for _, d := range []string{q.DataDir, tmp} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return nil, err
+		}
+	}
+	conf := fmt.Sprintf("[core]\ndata_directory = %s\ntemporary_directory = %s\n\n[web]\nport = %d\nipv6 = false\nbind_address = 127.0.0.1\n",
+		q.DataDir, tmp, port)
+	return q, os.WriteFile(q.Conf, []byte(conf), 0o644)
 }
 
 // Apply sets the settings; OpenWebRX+ restarts if they differ from the running
@@ -159,7 +184,11 @@ func (p *Process) runOnce(ctx context.Context, settings []byte) (restart bool, e
 	if err := os.WriteFile(filepath.Join(p.DataDir, "settings.json"), settings, 0o644); err != nil {
 		return false, err
 	}
-	cmd := exec.Command(p.Bin)
+	var args []string
+	if p.Conf != "" {
+		args = []string{"-c", p.Conf}
+	}
+	cmd := exec.Command(p.Bin, args...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // its own group, so a stuck one can be killed with its helpers
 	if err := cmd.Start(); err != nil {

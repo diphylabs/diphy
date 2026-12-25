@@ -394,9 +394,11 @@
   ol.evs li:first-child { border-top: 0; }
   ol.evs time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   ol.evs .s { overflow-wrap: anywhere; white-space: pre-line; }
-  ol.evs .rec { grid-column: 2; display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  ol.evs .rec { grid-column: 2; min-width: 0; display: flex; align-items: center; gap: 8px; margin-top: 4px; }
   ol.evs .rec audio { flex: 1; min-width: 0; height: 32px; }
   ol.evs .rec a { color: var(--primary); font-size: 12px; white-space: nowrap; }
+  ol.evs .rec.pic { align-items: flex-end; }
+  ol.evs .rec.pic img { display: block; max-width: 100%; max-height: 260px; border: 1px solid var(--line); border-radius: 6px; }
   .tl-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 18px 0 6px; }
   .tl-head h3 { margin: 0 !important; }
   .tl-f { display: inline-flex; flex-wrap: wrap; gap: 2px; }
@@ -1998,9 +2000,12 @@ $('export-iq').addEventListener('click', async ev => {
 // the Observatory's IQ of a signal, as SigMF. The tool keeps the file (while there is room).
 function recording(v) {
   if (v.kind === 'signal.recording') return iqRecording(v);
-  if (v.kind !== 'channel.recording') return '';
+  if (v.kind !== 'channel.recording' && v.kind !== 'channel.picture') return '';
   let d = {}; try { d = typeof v.data === 'string' ? JSON.parse(v.data) : v.data || {}; } catch { /* none */ }
   if (!/^\/tools\/receiver\/api\/recordings\/[\w.-]+$/.test(d.url || '')) return '';
+  if (v.kind === 'channel.picture') return `<span class="rec pic"><a href="${esc(d.url)}" target="_blank" rel="noopener" title="Open the picture">
+    <img loading="lazy" src="${esc(d.url)}" alt="${esc(`${d.mode || ''} picture of ${when(v.time)}`.trim())}"></a>
+    <a href="${esc(d.url)}" download="${esc('receiver-' + (d.file || 'picture.png'))}">Download</a></span>`;
   return `<span class="rec"><audio controls preload="none" src="${esc(d.url)}" aria-label="Recording of ${esc(when(v.time))}"></audio>
     <a href="${esc(d.url)}" download="${esc('receiver-' + (d.file || 'recording.wav'))}">Download</a></span>`;
 }
@@ -2120,7 +2125,7 @@ const TL_KINDS = [['all', 'All'], ['edit', 'Edits'], ['alert', 'Alerts'], ['rec'
 const TL_MARK = { edit: '✎', alert: '!', rec: '◆' };
 let TL_FILTER = 'all', TL_ALL = false, TL_FOR = 0; // the filter; every line shown, or the latest TL_SHOWN; for which entry
 const TL_SHOWN = 10;
-const tlKind = v => v.source === 'watch' ? 'alert' : /\.recording$/.test(v.kind) ? 'rec' : 'activity';
+const tlKind = v => v.source === 'watch' ? 'alert' : /\.(recording|picture)$/.test(v.kind) ? 'rec' : 'activity';
 function renderHistory() {
   if (!$('e-hist') || !OPEN) return;
   if (TL_FOR !== OPEN.id) { TL_FOR = OPEN.id; TL_ALL = false; } // another entry: its latest lines first

@@ -41,7 +41,7 @@
   // Log position of f across 500 kHz – 2 GHz, in %.
   const covPct = f => Math.min(1, Math.max(0, Math.log(f / 5e5) / Math.log(2e9 / 5e5))) * 100;
 
-  let TOOLS = [], RADIOS = [], HOSTS = [];
+  let TOOLS = [], RADIOS = [], HOSTS = [], ANTENNAS = [];
   const openDetails = new Set();   // keep disclosures (command, settings, connect) open across refreshes
   let showPast = false;            // radios a tool attached once (old scanners, agents) and that are gone
   let wantFor = null;              // the tool proposed on every radio until the menu closes
@@ -58,12 +58,33 @@
     return f?.defaults?.[d.driver] ?? f?.defaults?.['*'] ?? '';
   }
 
+  // The tool that may use a radio now: the one it is lent to for a booking, else its own.
+  const userOf = d => d.loan?.tool || d.assigned_to;
+  const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  // "144M-148M, 430M-440M" as ranges in Hz.
+  const parseRanges = s => (s || '').split(',').map(r => r.split('-').map(parseFreq)).filter(([lo, hi]) => lo < hi).map(([lo, hi]) => ({ lo, hi }));
+
+  // Where a radio's antenna works: the operator's ranges, else its type's. Null when it has no tag.
+  function antennaRanges(d) {
+    const t = ANTENNAS.find(a => a.id === d.antenna);
+    if (!t) return null;
+    const own = parseRanges(d.antenna_ranges);
+    return own.length ? own : t.ranges || [];
+  }
+  // Said on the radio when its antenna works nowhere its tool listens.
+  function antennaWarning(d, segs) {
+    const rs = antennaRanges(d);
+    if (!rs?.length || !segs.length || d.status?.lo && d.connected || segs.some(s => rs.some(r => s.lo <= r.hi && r.lo <= s.hi))) return '';
+    return `Its antenna works at ${rs.map(r => `${fmtF(r.lo)} – ${fmtF(r.hi)}`).join(', ')}, not where ${toolName(d.assigned_to)} listens.`;
+  }
+
   // The ranges a radio covers: what its tool sweeps, or its attached scanner's segments.
   function rangesOf(d) {
     if (d.host_id) {
       if (!d.assigned_to) return [];
       if (d.status?.lo && d.status?.hi && d.connected) return [{ lo: d.status.lo, hi: d.status.hi }]; // tuned freely (the Receiver)
-      return (settingOf(d, 'ranges') || toolOf(d.assigned_to)?.covers || '').split(',').map(r => r.split('-').map(parseFreq)).filter(([lo, hi]) => lo < hi).map(([lo, hi]) => ({ lo, hi }));
+      return parseRanges(settingOf(d, 'ranges') || toolOf(d.assigned_to)?.covers);
     }
     try { return JSON.parse(d.config || '{}').segments || []; } catch { return []; }
   }
@@ -73,16 +94,18 @@
   function radioState(d) {
     const st = d.status, L = d.lease;
     if (!d.online) return ['offline', 'offline'];
-    if (d.host_id && L && L.holder !== d.assigned_to) return ['starting', d.assigned_to ? `switching to ${toolName(d.assigned_to)}…` : 'releasing…'];
+    const user = userOf(d);
+    if (d.host_id && L && L.holder !== user) return ['starting', user ? `switching to ${toolName(user)}…` : 'releasing…'];
     if (d.host_id && !L) {
-      if (!d.assigned_to) return ['free', 'free for other apps'];
-      if (!toolOf(d.assigned_to) || toolOf(d.assigned_to).status !== 'available') return ['stopped', `${toolName(d.assigned_to)} not running`];
+      if (!user) return ['free', 'free for other apps'];
+      if (!toolOf(user) || toolOf(user).status !== 'available') return ['stopped', `${toolName(user)} not running`];
       if (st?.state === 'waiting') return ['backoff', 'waiting'];
-      return ['starting', `starting in ${toolName(d.assigned_to)}…`];
+      return ['starting', `starting in ${toolName(user)}…`];
     }
     if (!d.connected) {
       if (st?.state === 'starting') return ['starting', 'connecting…'];
       if (st?.state === 'waiting') return ['backoff', 'waiting'];
+      if (st?.state === 'backoff' && st.error) return ['backoff', 'failed, trying again'];
       return [L ? 'backoff' : 'stopped', 'not connected'];
     }
     if (st) return [st.state, st.state];
@@ -133,8 +156,10 @@
     // Never wipe a field being edited.
     if (!force && sheet.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) return;
     try {
-      const [{ groups, tools }, { devices }, { hosts }] = await Promise.all([
-        getJSON('/api/labs/tools'), getJSON('/api/labs/devices'), getJSON('/api/labs/hosts')]);
+      const [{ groups, tools }, { devices }, { hosts }, { antennas }] = await Promise.all([
+        getJSON('/api/labs/tools'), getJSON('/api/labs/devices'), getJSON('/api/labs/hosts'),
+        ANTENNAS.length ? { antennas: ANTENNAS } : getJSON('/api/labs/antennas')]);
+      ANTENNAS = antennas;
       TOOLS = groups.flatMap(g => tools.filter(t => t.group === g));
       RADIOS = devices; HOSTS = hosts;
       changed();
@@ -174,7 +199,7 @@
     const used = document.activeElement?.closest?.('[data-assign] button[data-use]');
     const focusAt = used && sheet.contains(used) && [used.closest('[data-assign]').dataset.assign, used.dataset.use];
     $('list').innerHTML = (wantWhy ? `<p class="want-note"><b>${esc(want.name)}</b>: ${esc(wantWhy)}</p>` : '') + devices.map(d => {
-      const L = d.lease, st = d.connected || d.status?.state === 'waiting' ? d.status : null;
+      const L = d.lease, st = d.connected || ['waiting', 'backoff'].includes(d.status?.state) ? d.status : null; // not connected: why not
       const [cls, label] = radioState(d);
       const segs = rangesOf(d), seg = st && d.connected ? segs[st.segment] : null;
       const seen = d.last_seen && !d.last_seen.startsWith('0001') ? ago(d.last_seen) : '';
@@ -188,8 +213,10 @@
         </div></div>` : '';
       const facts = [
         d.host_id ? null : ['Attached to', `<span class="holder">${esc(toolName(d.owner) || 'a tool')}</span>`],
+        d.loan ? ['On a watch', `${esc(d.loan.job.name)} · until ${esc(clock(d.loan.until))}` +
+          (d.assigned_to && d.assigned_to !== d.loan.tool ? `, then back to ${esc(toolName(d.assigned_to))}` : '')] : null,
         L ? ['Held by', `<span class="holder">${esc(toolName(L.holder))}</span> · ${esc(L.mode)} · ` +
-          (d.connected ? `since ${esc(new Date(L.since).toLocaleTimeString())}` : 'waiting for the radio')] : null,
+          (d.connected || st?.state === 'backoff' && st.error ? `since ${esc(new Date(L.since).toLocaleTimeString())}` : 'waiting for the radio')] : null,
         seg ? ['Now', esc(`${fmtF(seg.lo)} – ${fmtF(seg.hi)}` + (segs.length > 1 ? ` · range ${st.segment + 1} of ${segs.length}` : ''))]
           : segs.length ? [d.host_id && toolOf(d.assigned_to)?.covers ? 'Listens on' : 'Sweeps', esc(segs.map(g => `${fmtF(g.lo)} – ${fmtF(g.hi)}`).join(', '))] : null,
         st && d.connected ? ['Data', st.rows ? esc(`${st.rows.toLocaleString()} ${st.unit || 'rows'}`) : 'none yet'] : null,
@@ -197,7 +224,14 @@
         ['Host', d.host_id ? esc(d.host || 'radio host') : d.remote ? 'agent (remote machine)' : 'inside the tool'],
         !d.online && seen ? ['Last seen', seen] : null,
       ].filter(Boolean);
-      const err = st?.error || '';
+      const err = st?.error || '', antWarn = antennaWarning(d, segs);
+      const ant = ANTENNAS.find(a => a.id === d.antenna), antId = `rad-ant-${d.name}`.replace(/[^a-z0-9-]/gi, '-');
+      const antenna = d.host_id ? `<form class="use ant" data-antenna="${esc(d.name)}"><label class="lbl" for="${esc(antId)}">Antenna</label>
+          <select id="${esc(antId)}" name="antenna" title="The antenna on this radio: Labs picks a radio for a watch by it">
+            <option value="">Not said</option>${ANTENNAS.map(a => `<option value="${esc(a.id)}"${a.id === d.antenna ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
+          ${ant ? `<input name="antenna_ranges" value="${esc(d.antenna_ranges || '')}" aria-label="Where the antenna works" spellcheck="false" autocomplete="off"
+            title="Where it works, if not here: e.g. 144M-148M, 430M-440M. Enter saves it."
+            placeholder="${esc((ant.ranges || []).map(r => `${fmtF(r.lo)} – ${fmtF(r.hi)}`).join(', ') || '144M-148M')}">` : ''}</form>` : '';
       const fields = (toolOf(d.assigned_to)?.radio_settings || []).filter(f => !f.kinds?.length || f.kinds.includes(d.driver));
       const key = n => `${d.name}:${n}`;
       const settings = d.host_id && d.assigned_to && fields.length ? `<details data-key="${esc(key('settings'))}" ${openDetails.has(key('settings')) ? 'open' : ''}>
@@ -213,12 +247,13 @@
         <span class="tag">${esc(d.driver)}${d.remote && !d.host_id ? ' · agent' : ''}</span><span class="spacer"></span>
         <span class="m">${esc(label)}</span>${!d.online && !L ? `<button type="button" data-forget="${esc(d.name)}" title="Forget this radio (it is gone)"
           aria-label="Forget ${esc(d.label || d.name)}">✕</button>` : ''}</div>
-        ${assign}<dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
-        ${err ? `<div class="derr">${esc(err)}</div>` : ''}${settings}${connect}${cmd}
+        ${assign}${antenna}<dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+        ${err ? `<div class="derr">${esc(err)}</div>` : ''}${antWarn ? `<div class="meta">${esc(antWarn)}</div>` : ''}${settings}${connect}${cmd}
       </div>`;
     }).join('') + pastBtn;
-    // The list is redrawn every few seconds: a focused Used by button keeps its focus.
-    if (focusAt) $('list').querySelector(`[data-assign="${CSS.escape(focusAt[0])}"] button[data-use="${CSS.escape(focusAt[1])}"]`)?.focus();
+    // The list is redrawn every few seconds: a focused Used by button keeps its focus,
+    // and the list stays where it was scrolled to.
+    if (focusAt) $('list').querySelector(`[data-assign="${CSS.escape(focusAt[0])}"] button[data-use="${CSS.escape(focusAt[1])}"]`)?.focus({ preventScroll: true });
   }
 
   function settingField(d, f) {
@@ -305,6 +340,28 @@
     $('coverage').addEventListener('mouseleave', () => showCovTips(null));
 
     const list = $('list');
+    // The antenna is saved as it is chosen, its ranges when they are entered. One of
+    // another kind has none of its own, so it is saved with them.
+    async function saveAntenna(form, ranges) {
+      const antenna = form.elements.antenna.value;
+      try {
+        RADIOS = (await send('PATCH', `/api/labs/radios/${encodeURIComponent(form.dataset.antenna)}`, { antenna, antenna_ranges: ranges })).devices;
+        changed();
+      } catch (err) { alert('Could not save the antenna: ' + err.message); }
+      render();
+      $('list').querySelector(`[data-antenna="${CSS.escape(form.dataset.antenna)}"] select`)?.focus();
+    }
+    list.addEventListener('change', e => {
+      const ant = e.target.closest('form[data-antenna]');
+      if (ant && e.target.name === 'antenna_ranges') return saveAntenna(ant, e.target.value.trim());
+      if (ant) {
+        const t = ANTENNAS.find(a => a.id === e.target.value);
+        if (!t || t.ranges) return saveAntenna(ant, '');
+        const ranges = prompt('Where does this antenna work? For example 144M-148M, 430M-440M');
+        if (ranges?.trim()) return saveAntenna(ant, ranges.trim());
+        return render();
+      }
+    });
     // Fields that depend on a choice follow it before it is saved.
     list.addEventListener('change', e => {
       const form = e.target.closest('form[data-settings]');
@@ -338,6 +395,7 @@
       }
     });
     list.addEventListener('submit', async e => {
+      if (e.target.closest('form[data-antenna]')) { e.preventDefault(); document.activeElement.blur(); return; } // Enter: its change event saves it
       const form = e.target.closest('form[data-settings]');
       if (!form) return;
       e.preventDefault();

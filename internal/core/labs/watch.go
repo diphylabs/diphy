@@ -582,6 +582,7 @@ func idList(ids []uint) string {
 // are on the air now, and its alerts of the last day.
 type watchView struct {
 	events.Watch
+	Hearing   *Hearing   `json:"hearing,omitempty"` // what can hear it; nil when that is not known
 	OnAir     int64      `json:"on_air"`
 	Alerts24h int64      `json:"alerts_24h"`
 	LastAlert *time.Time `json:"last_alert,omitempty"`
@@ -606,9 +607,14 @@ func (s *Server) watches(w http.ResponseWriter, _ *http.Request) {
 	}
 	s.DB.Raw(`SELECT data->>'watch' AS watch, count(*) FILTER (WHERE time >= now() - interval '1 day') AS n, max(time) AS last
 		FROM events WHERE source = ? AND time >= now() - interval '30 days' GROUP BY 1`, watchSource).Scan(&al)
+	hear, err := s.hearings(ws)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
 	out := make([]watchView, len(ws))
 	for i, x := range ws {
-		out[i].Watch = x
+		out[i].Watch, out[i].Hearing = x, hear[x.ID]
 		for _, a := range air {
 			if a.WatchID == x.ID {
 				out[i].OnAir = a.N
@@ -750,11 +756,28 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	query := wt.Query
+	query, paused := wt.Query, wt.Paused
 	restart, err := req.apply(&wt)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	if wt.Booking != 0 { // it and its booking are one: what it watches follows the booking
+		if wt.Query != query {
+			writeErr(w, http.StatusConflict, errors.New("this watch has set times: what it watches is changed with them, on the timeline"))
+			return
+		}
+		if wt.Paused != paused {
+			if code, err := s.pause(wt.Booking, wt.Paused); err != nil {
+				writeErr(w, code, err)
+				return
+			}
+		}
+		if err := s.DB.Model(&booking.Booking{}).Where("id = ?", wt.Booking).Update("name", wt.Name).Error; err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		restart = false // it starts afresh each time it is on
 	}
 	if err := s.DB.Save(&wt).Error; err != nil {
 		writeErr(w, 500, err)
@@ -784,7 +807,7 @@ func quietFor(d time.Duration) string {
 	return fmt.Sprintf("%.0f h", d.Hours())
 }
 
-// deleteWatch removes a watch; its alerts stay on the timeline.
+// deleteWatch removes a watch, with the booking it goes with if any; its alerts stay on the record.
 func (s *Server) deleteWatch(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
 		writeErr(w, http.StatusForbidden, errors.New("watches are deleted in Labs"))
@@ -795,7 +818,20 @@ func (s *Server) deleteWatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	s.DB.Exec("DELETE FROM watches WHERE id = ?", id)
+	var wt events.Watch
+	if err := s.DB.Where("id = ?", id).Limit(1).Find(&wt).Error; err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	if wt.Booking != 0 {
+		err = s.removeBooking(wt.Booking)
+	} else {
+		err = s.DB.Delete(&events.Watch{}, id).Error
+	}
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

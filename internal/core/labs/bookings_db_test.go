@@ -333,3 +333,110 @@ func TestBookingAlerts(t *testing.T) {
 		t.Errorf("watches left: %+v", ws)
 	}
 }
+
+// A booking and its watch are one: paused, renamed and deleted together, whichever of the
+// two someone does it to.
+func TestBookingAndWatchAreOne(t *testing.T) {
+	s := newBookingBench(t).s
+	s.Broker = broker.New(nil)
+	if err := s.Broker.Discovered(models.RadioHost{ID: 1, Name: "shack"}, []broker.Found{{Kind: "hackrf", Serial: "0a"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	s.Broker.Assign("hackrf-0a", "observatory")
+	mux := http.NewServeMux()
+	s.Register(mux)
+	call := caller(t, mux)
+	start := time.Now().UTC().Truncate(time.Second).Add(30 * time.Second)
+	body := map[string]any{"name": "Net", "freq_hz": 145.5e6, "mode": "nfm", "start": start, "minutes": 60, "repeat": "daily", "alert": true, "paused": true}
+	var b BookingView
+	if code := call("POST", "/api/labs/bookings", body, &b); code != 200 || b.Watch == 0 || b.Paused {
+		t.Fatalf("%d %+v", code, b)
+	}
+	booked, watched := fmt.Sprintf("/api/labs/bookings/%d", b.ID), fmt.Sprintf("/api/labs/watches/%d", b.Watch)
+	state := func() (bk booking.Booking, w events.Watch, lent int) {
+		t.Helper()
+		s.DB.Limit(1).Find(&bk, b.ID)
+		s.DB.Limit(1).Find(&w, b.Watch)
+		if err := s.bookingPass(time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		return bk, w, len(s.assigned("receiver"))
+	}
+	if _, _, lent := state(); lent != 1 {
+		t.Fatal("not lent")
+	}
+	// Paused as a watch: the radio goes back too, and nothing is planned.
+	if code := call("PATCH", watched, map[string]any{"paused": true}, nil); code != 200 {
+		t.Fatalf("pause: %d", code)
+	}
+	if bk, w, lent := state(); !bk.Paused || !w.Paused || lent != 0 {
+		t.Fatalf("paused: %v %v, lent %d", bk.Paused, w.Paused, lent)
+	}
+	var view struct{ Slots []BookedSlot }
+	call("GET", "/api/labs/bookings?from="+start.Add(-time.Hour).Format(time.RFC3339)+"&to="+start.Add(72*time.Hour).Format(time.RFC3339), nil, &view)
+	if len(view.Slots) != 0 {
+		t.Errorf("planned while paused: %+v", view.Slots)
+	}
+	// Changing it does not resume it.
+	body["name"] = "Evening net"
+	if code := call("PUT", booked, body, nil); code != 200 {
+		t.Fatalf("change: %d", code)
+	}
+	if bk, w, _ := state(); !bk.Paused || !w.Paused || w.Name != "Evening net" {
+		t.Fatalf("changed while paused: %+v %+v", bk, w)
+	}
+	// Its radio is free meanwhile; it cannot be resumed over what took it.
+	var other BookingView
+	if code := call("POST", "/api/labs/bookings", map[string]any{"name": "Other", "freq_hz": 99e6, "mode": "wfm", "start": start.Add(24 * time.Hour), "minutes": 10}, &other); code != 200 {
+		t.Fatalf("its radio while paused: %d", code)
+	}
+	for _, path := range []string{booked, watched} {
+		if code := call("PATCH", path, map[string]any{"paused": false}, nil); code != 409 {
+			t.Errorf("resumed over another: %d", code)
+		}
+	}
+	if bk, w, _ := state(); !bk.Paused || !w.Paused {
+		t.Fatal("half resumed")
+	}
+	call("DELETE", fmt.Sprintf("/api/labs/bookings/%d", other.ID), nil, nil)
+	if code := call("PATCH", booked, map[string]any{"paused": false}, nil); code != 204 {
+		t.Fatalf("resume: %d", code)
+	}
+	if bk, w, lent := state(); bk.Paused || w.Paused || lent != 1 { // it had not begun, so today's is still on
+		t.Fatalf("resumed: %v %v, lent %d", bk.Paused, w.Paused, lent)
+	}
+	// One going on stops, and does not start again when it is resumed.
+	run := s.assigned("receiver")[0].Booking.Run
+	call("POST", fmt.Sprintf("/api/labs/runs/%d", run), booking.Report{State: "recording"}, nil)
+	call("PATCH", booked, map[string]any{"paused": true}, nil)
+	call("PATCH", booked, map[string]any{"paused": false}, nil)
+	var r booking.Run
+	if s.DB.First(&r, run); r.State != booking.Done {
+		t.Errorf("stopped by a pause: %+v", r)
+	}
+	if _, _, lent := state(); lent != 0 {
+		t.Error("it started again")
+	}
+	// What it watches is the booking's; its name is both's.
+	if code := call("PATCH", watched, map[string]any{"query": "kind=vessel"}, nil); code != 409 {
+		t.Errorf("another query: %d", code)
+	}
+	if code := call("PATCH", watched, map[string]any{"name": "Net again", "quiet": true}, nil); code != 200 {
+		t.Errorf("another name: %d", code)
+	}
+	if bk, w, _ := state(); bk.Name != "Net again" || !w.Quiet {
+		t.Errorf("renamed: %q %+v", bk.Name, w)
+	}
+	if code := call("PATCH", booked, map[string]any{}, nil); code != 400 {
+		t.Errorf("neither paused nor resumed: %d", code)
+	}
+	if code := call("DELETE", watched, nil, nil); code != 204 {
+		t.Errorf("delete: %d", code)
+	}
+	if bk, w, _ := state(); bk.ID != 0 || w.ID != 0 {
+		t.Errorf("left after deleting the watch: %+v %+v", bk, w)
+	}
+	if code := call("PATCH", booked, map[string]any{"paused": true}, nil); code != 404 {
+		t.Errorf("pause a deleted one: %d", code)
+	}
+}

@@ -149,7 +149,7 @@ func Make(b Booking, radios []Radio, others []Booking, now time.Time) Plan {
 		}
 		if _, at, ok := Meet(b, o, now); ok {
 			if taken[o.Radio] == "" {
-				taken[o.Radio] = fmt.Sprintf("booked for “%s” then", o.Name)
+				taken[o.Radio] = fmt.Sprintf("busy with “%s” then", o.Name)
 			}
 			p.Overlaps = append(p.Overlaps, Overlap{ID: o.ID, Name: o.Name, Tool: o.Tool, Radio: o.Radio, Slot: at})
 		}
@@ -179,11 +179,11 @@ func Make(b Booking, radios []Radio, others []Booking, now time.Time) Plan {
 	}
 	switch {
 	case len(p.Options) == 0:
-		p.Problem = "there is no radio to book: add a radio host in the radios menu (R)"
+		p.Problem = "there is no radio here: add a radio host in the radios menu (R)"
 	case p.Options[0].Why != "":
 		p.Problem = "no radio is free for this: " + p.Options[0].Label + ": " + p.Options[0].Why
 	case p.Options[0].rank >= notAlone:
-		p.Problem = "no radio suits this by itself: pick one to book it anyway"
+		p.Problem = "no radio suits this by itself: pick one to use it anyway"
 	default:
 		p.Radio = p.Options[0].Radio
 	}

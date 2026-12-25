@@ -105,7 +105,7 @@ func (s *Server) bookingPass(now time.Time) error {
 			}
 			continue
 		}
-		if now.Before(slot.Start.Add(-booking.Lead)) {
+		if b.Paused || now.Before(slot.Start.Add(-booking.Lead)) {
 			continue
 		}
 		run := booking.Run{BookingID: b.ID, Start: slot.Start, End: slot.End, Radio: b.Radio, State: booking.Waiting}
@@ -384,6 +384,9 @@ func (s *Server) slots(bs []booking.Booking, tools map[uint]string, from, to, no
 		from = now
 	}
 	for _, b := range bs {
+		if b.Paused {
+			continue
+		}
 		for _, x := range b.Slots(from, to, slotsMax) {
 			if !begun[key{b.ID, x.Start.Unix()}] {
 				out = append(out, BookedSlot{Booking: b.ID, Slot: x, Radio: b.Radio})
@@ -430,7 +433,7 @@ func (s *Server) readBooking(w http.ResponseWriter, r *http.Request) (bookingReq
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
 		return req, err
 	}
-	req.ID, req.CreatedBy, req.CreatedAt = 0, UserOf(r), time.Now()
+	req.ID, req.Paused, req.CreatedBy, req.CreatedAt = 0, false, UserOf(r), time.Now()
 	if err := req.Check(time.Now()); err != nil {
 		return req, err
 	}
@@ -554,7 +557,7 @@ func (s *Server) booked(b *booking.Booking) ([]booking.Booking, error) {
 			b.Off = bs[i].Off
 		}
 	}
-	return bs, nil
+	return slices.DeleteFunc(bs, func(x booking.Booking) bool { return x.Paused }), nil
 }
 
 // planBooking says what a booking would do, without making it: the radio it would
@@ -610,7 +613,7 @@ func (s *Server) agree(w http.ResponseWriter, req bookingReq, was *booking.Booki
 // once each of them is in "accept"; until then the answer is 409 with the plan.
 func (s *Server) addBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("bookings are made in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("watches are made in Labs"))
 		return
 	}
 	req, err := s.readBooking(w, r)
@@ -643,7 +646,7 @@ func (s *Server) addBooking(w http.ResponseWriter, r *http.Request) {
 // it). While it is on, only its name, its length, what comes after and its alerts change.
 func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("bookings are changed in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("watches are changed in Labs"))
 		return
 	}
 	id, err := pathID(r)
@@ -662,7 +665,7 @@ func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 	if err := s.DB.First(&old, id).Error; err != nil {
 		code := 500
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			code, err = http.StatusNotFound, errors.New("that booking was deleted")
+			code, err = http.StatusNotFound, errors.New("that watch was deleted")
 		}
 		writeErr(w, code, err)
 		return
@@ -683,7 +686,7 @@ func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	req.ID, req.CreatedBy, req.CreatedAt = old.ID, old.CreatedBy, old.CreatedAt
+	req.ID, req.Paused, req.CreatedBy, req.CreatedAt = old.ID, old.Paused, old.CreatedBy, old.CreatedAt
 	plan, ok := s.agree(w, req, &old)
 	if !ok {
 		return
@@ -719,7 +722,7 @@ func sameWork(a, b booking.Booking) bool {
 // stops, and what it made is kept. With "undo", a time left out is on again.
 func (s *Server) skipBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("bookings are changed in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("watches are changed in Labs"))
 		return
 	}
 	id, err := pathID(r)
@@ -752,13 +755,13 @@ func (s *Server) skip(id uint, start time.Time, undo bool) (code int, err error)
 	var b booking.Booking
 	if err := s.DB.First(&b, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return http.StatusNotFound, errors.New("that booking was deleted")
+			return http.StatusNotFound, errors.New("that watch was deleted")
 		}
 		return 500, err
 	}
 	slot, ok := b.Next(start)
 	if !ok || !slot.Start.Equal(start) || !slot.End.After(time.Now()) {
-		return http.StatusBadRequest, errors.New("the booking is not on at that time")
+		return http.StatusBadRequest, errors.New("the watch is not on at that time")
 	}
 	at := s.DB.Where("booking_id = ? AND start = ?", id, slot.Start)
 	if undo {
@@ -774,7 +777,7 @@ func (s *Server) skip(id uint, start time.Time, undo bool) (code int, err error)
 				continue
 			}
 			if _, _, met := booking.Meet(once, o, time.Now()); met {
-				return http.StatusConflict, fmt.Errorf("its radio is booked for “%s” then", o.Name)
+				return http.StatusConflict, fmt.Errorf("its radio is busy with “%s” then", o.Name)
 			}
 		}
 		return 500, at.Where("state = ?", booking.Skipped).Delete(&booking.Run{}).Error
@@ -821,8 +824,9 @@ func (s *Server) alertOn(b booking.Booking, on bool) (uint, error) {
 	if query := watchQuery(q.Encode()); w.Query != query { // it starts afresh
 		w.Query, w.CheckedAt = query, time.Unix(0, 0)
 	}
-	w.Name = b.Name
-	return w.ID, s.DB.Save(&w).Error
+	w.Name, w.Paused = b.Name, b.Paused
+	err := s.DB.Save(&w).Error
+	return w.ID, err
 }
 
 // logBands puts the bands of a booking in the Logbook, unless they are there, and
@@ -866,7 +870,7 @@ func (s *Server) logBands(b booking.Booking) ([]uint, error) {
 // what was recorded so far is kept.
 func (s *Server) deleteBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("bookings are deleted in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("watches are deleted in Labs"))
 		return
 	}
 	id, err := pathID(r)
@@ -874,23 +878,111 @@ func (s *Server) deleteBooking(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	s.bookMu.Lock()
-	err = s.dropBooking(uint(id))
-	s.bookMu.Unlock()
-	if err == nil {
-		err = s.bookingPass(time.Now())
-	}
-	if err != nil {
+	if err := s.removeBooking(uint(id)); err != nil {
 		writeErr(w, 500, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) removeBooking(id uint) error {
+	s.bookMu.Lock()
+	err := s.dropBooking(id)
+	s.bookMu.Unlock()
+	if err != nil {
+		return err
+	}
+	return s.bookingPass(time.Now())
+}
+
+// pauseBooking pauses or resumes a booking: {"paused": true}.
+func (s *Server) pauseBooking(w http.ResponseWriter, r *http.Request) {
+	if !SameOrigin(r) {
+		writeErr(w, http.StatusForbidden, errors.New("watches are changed in Labs"))
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	var req struct {
+		Paused *bool `json:"paused"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Paused == nil {
+		writeErr(w, http.StatusBadRequest, errors.New("say whether it is paused"))
+		return
+	}
+	if code, err := s.pause(uint(id), *req.Paused); err != nil {
+		writeErr(w, code, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// pause pauses or resumes a booking and the watch that alerts on it. Paused, it takes no
+// radio: one that is on stops, and its radio is free for others. It is resumed only while
+// its radio is still free at its times.
+func (s *Server) pause(id uint, paused bool) (code int, err error) {
+	if code, err := s.setPaused(id, paused); err != nil {
+		return code, err
+	}
+	return 500, s.bookingPass(time.Now())
+}
+
+func (s *Server) setPaused(id uint, paused bool) (code int, err error) {
+	s.bookMu.Lock()
+	defer s.bookMu.Unlock()
+	var b booking.Booking
+	if err := s.DB.First(&b, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return http.StatusNotFound, errors.New("that watch was deleted")
+		}
+		return 500, err
+	}
+	if b.Paused == paused {
+		return 200, nil
+	}
+	if !paused {
+		others, err := s.booked(&b)
+		if err != nil {
+			return 500, err
+		}
+		for _, o := range others {
+			if o.Radio != b.Radio {
+				continue
+			}
+			if _, _, met := booking.Meet(b, o, time.Now()); met {
+				return http.StatusConflict, fmt.Errorf("its radio is busy with “%s” then: change one of them first", o.Name)
+			}
+		}
+	}
+	return 500, s.DB.Transaction(func(tx *gorm.DB) error {
+		if paused { // one that has not begun leaves no trace, so it can still be resumed in time
+			going := func() *gorm.DB { return tx.Where("booking_id = ? AND state NOT IN ?", id, over) }
+			if err := going().Where("began IS NULL").Delete(&booking.Run{}).Error; err != nil {
+				return err
+			}
+			if err := going().Model(&booking.Run{}).Updates(map[string]any{"state": booking.Done, "note": "stopped by hand",
+				"end": gorm.Expr(`least("end", now())`)}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Model(&b).Update("paused", paused).Error; err != nil {
+			return err
+		}
+		return tx.Model(&events.Watch{}).Where("booking_id = ?", id).Update("paused", paused).Error
+	})
+}
+
 // reportRun takes the Receiver's word on how a run is going. Its counts are added.
 func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 	if UserOf(r) != "" {
-		writeErr(w, http.StatusForbidden, errors.New("the Receiver says how a booking goes"))
+		writeErr(w, http.StatusForbidden, errors.New("the Receiver says how a watch goes"))
 		return
 	}
 	id, err := pathID(r)
@@ -932,7 +1024,7 @@ func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 	case res.Error != nil:
 		writeErr(w, 500, res.Error)
 	case res.RowsAffected == 0:
-		writeErr(w, http.StatusNotFound, errors.New("that booking was deleted"))
+		writeErr(w, http.StatusNotFound, errors.New("that watch was deleted"))
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}

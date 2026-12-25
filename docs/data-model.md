@@ -7,7 +7,7 @@ The database is PostgreSQL 17 with TimescaleDB 2.32.3 (the `db` image: the files
 Platform:
 
 - **devices**: one row per radio (local or agent), with its configuration and the antenna it is tagged with.
-- **bookings**: one row per booking: the tool it is for, its settings for that tool, name, start, length, repeat and the time zone it follows, the radio, the tool the radio goes to afterwards, the frequencies it covers, and who made it. For the Receiver also the dial frequency, mode, decoder and passband, and what starts the recording (the time or a signal). A single one is deleted 14 days after it was on. A booking's alerts are a row in **watches** that points to it (`booking_id`).
+- **bookings**: one row per booking: the tool it is for, its settings for that tool, name, start, length, repeat and the time zone it follows, the radio, the tool the radio goes to afterwards, the frequencies it covers, whether it is paused, and who made it. The Watchlist shows it as a watch at set times. For the Receiver also the dial frequency, mode, decoder and passband, and what starts the recording (the time or a signal). A single one is deleted 14 days after it was on. A booking's alerts are a row in **watches** that points to it (`booking_id`).
 - **booking_runs**: one row each time a booking is on: start and end, radio, state, a note when something went wrong, how many recordings, pictures and decodes it made, and the last file. Kept 90 days.
 - **entities**: things tools report about, keyed like `observatory/signal/42`.
 - **events**: what happened to them and when (hypertable when TimescaleDB is available).

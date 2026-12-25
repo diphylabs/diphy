@@ -108,7 +108,7 @@ func Tuned(r Radio, g Global, freq float64) ([]byte, error) {
 	}
 	rate, _ := parseHz(r.Setting("rate"))
 	centre := math.Max(freq+rate/4, rate/2+100e3)
-	sdr["profiles"] = ordered{{"start", profile("Booking", centre, freq, "usb", stepFor("usb"), rate)}}
+	sdr["profiles"] = ordered{{"start", profile("Watch", centre, freq, "usb", stepFor("usb"), rate)}}
 	s := global(map[string]any{SdrID(r.Name): sdr}, g)
 	s["allow_center_freq_changes"] = false
 	s["fft_fps"] = 5 // nobody looks at the waterfall

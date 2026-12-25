@@ -1994,7 +1994,7 @@ async function loadWatched() {
   let next = new Map();
   try {
     const byEntity = new Map();
-    for (const w of (await getJSON('/api/labs/watches')).watches || [])
+    for (const w of ((await getJSON('/api/labs/watches')).watches || []).filter(w => !w.booking)) // one with set times is kept on the timeline
       for (const id of (new URLSearchParams(w.query).get('entity') || '').split(',').filter(Boolean)) byEntity.set(id, w.id);
     if (byEntity.size) {
       const j = await getJSON(`/api/labs/entities?entity=${[...byEntity.keys()].join(',')}&limit=1000`);
@@ -2023,7 +2023,7 @@ async function unwatchIt(key, name) {
     const j = await getJSON(`/api/labs/entities?${new URLSearchParams({ q: key, limit: 10 })}`);
     const e = (j.entities || []).find(x => x.key === key);
     if (!e) return;
-    const ws = ((await getJSON('/api/labs/watches')).watches || []).filter(w => (new URLSearchParams(w.query).get('entity') || '').split(',').includes(String(e.id)));
+    const ws = ((await getJSON('/api/labs/watches')).watches || []).filter(w => !w.booking && (new URLSearchParams(w.query).get('entity') || '').split(',').includes(String(e.id)));
     if (!ws.length || !confirm(ws.length === 1 && ws[0].query === `entity=${e.id}`
       ? `Stop watching “${name}”?\n\nIts watch “${ws[0].name}” is deleted. It stays in the Logbook.`
       : `Stop watching “${name}”?\n\nIt is taken out of ${ws.length === 1 ? `the watch “${ws[0].name}”` : `${ws.length} watches`}. It stays in the Logbook.`)) return;

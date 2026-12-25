@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* The Watchlist's Bookings side: what every radio does over time, one row each, with the
-   list, a booking's details or the form beside it. */
+/* The Watchlist: what every radio does over time, one row each, with the list of watches, one
+   watch's details or the form beside it. The alerts are the page's own (index.html). */
 
 /* A block takes its tool's colour: three hues that stay apart for every kind of colour
    vision, for the tools booked most; the others are neutral. Every block also has the
@@ -8,10 +8,10 @@
 :root { --t-observatory: #338ced; --t-receiver: #e76624; --t-satellites: #00a888; --t-other: #8592a8; }
 :root[data-theme="daylight"] { --t-observatory: #257de0; --t-receiver: #c2570c; --t-satellites: #00866b; --t-other: #5b6579; }
 
-#bookings-view { display: grid; grid-template-columns: minmax(0, 1fr) 348px; gap: 14px; padding: 14px 16px; max-width: none; align-items: start; }
-#watches-view[hidden], #bookings-view[hidden] { display: none; }
-.views { margin-left: 4px; }
-.views button { min-height: 28px; padding: 3px 14px; font-size: 13px; }
+#watches { display: grid; grid-template-columns: minmax(0, 1fr) 348px; gap: 14px; padding: 14px 16px; align-items: start; }
+#watches .col { display: grid; gap: 14px; min-width: 0; }
+/* The form of a watch that looks all the time has the place of the timeline. */
+.editing .tl { display: none; }
 
 /* ---------------------------------------------------------------- the timeline */
 .tl { --lab: 196px; --row: 62px; overflow: hidden; }
@@ -80,6 +80,9 @@
 .blk .ends { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; z-index: 1; } .blk .ends.l { left: -2px; } .blk .ends.r { right: -2px; }
 .blk.tiny .ends, .blk.done .ends, .blk.bad .ends, .blk.skip .ends { display: none; }
 .dragging, .dragging * { cursor: grabbing !important; } .dragging.sizing, .dragging.sizing * { cursor: ew-resize !important; }
+/* A watch that looks all the time is selected: what hears it stands out. */
+.aim .rest:not(.hears), .aim .blk:not(.hears) { opacity: .35; }
+.aim .rest.hears { background: var(--sel-bg); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent2); }
 .tl-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 9px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .tl-foot .key { display: inline-flex; align-items: center; gap: 6px; }
 .tl-foot .key i { width: 12px; height: 12px; border-radius: 3px; --t: var(--t-other); background: color-mix(in srgb, var(--t) 24%, var(--panel)); border: 1px solid color-mix(in srgb, var(--t) 70%, var(--panel)); }
@@ -93,15 +96,17 @@
 #bk-tip b { display: block; color: var(--strong); font-size: 12.5px; } #bk-tip[hidden] { display: none; }
 
 /* ---------------------------------------------------------------- beside it: the list, the details, the form */
-.side { position: sticky; top: 64px; max-height: calc(100vh - 78px); overflow-y: auto; }
+.side { position: sticky; top: 61px; max-height: calc(100vh - 75px); overflow-y: auto; }
 .side > section { padding: 14px 16px 16px; }
 .side h2 { margin: 0; font: 600 15px/1.35 var(--font-display); color: var(--strong); overflow-wrap: anywhere; }
 .side .top { display: flex; align-items: flex-start; gap: 10px; } .side .top > :first-child { flex: 1; min-width: 0; }
 .side .x { all: unset; cursor: pointer; width: 26px; height: 26px; display: grid; place-items: center; color: var(--muted); border-radius: 6px; margin: -3px -6px 0 0; }
 .side .x:hover { color: var(--text); background: var(--row-hover); } .side .x:focus-visible { outline: 2px solid var(--accent2); }
 .agenda h3 { margin: 14px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--heading); }
-.agenda h3:first-of-type { margin-top: 10px; }
-.item { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: grid; grid-template-columns: 46px 20px minmax(0, 1fr); gap: 0 8px; align-items: start; padding: 7px 8px; margin: 0 -8px; width: calc(100% + 16px); border-radius: 6px; }
+.agenda h3:first-of-type { margin-top: 8px; }
+.agenda .grp + .grp, .agenda .idle-tip + .grp, .agenda .find + .grp { margin-top: 18px; } .agenda .grp h2 { margin-bottom: 4px; } .agenda .find { width: 100%; }
+.agenda .row { margin: 0 -8px; width: calc(100% + 16px); }
+.item { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: grid; grid-template-columns: var(--at, 46px) 20px minmax(0, 1fr); gap: 0 8px; align-items: start; padding: 7px 8px; margin: 0 -8px; width: calc(100% + 16px); border-radius: 6px; }
 .item:hover { background: var(--row-hover); } .item:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
 .item time { color: var(--text); font-variant-numeric: tabular-nums; } .item svg { margin-top: 1px; --t: var(--t-other); color: var(--t); }
 .item[data-t="observatory"] svg { --t: var(--t-observatory); } .item[data-t="receiver"] svg { --t: var(--t-receiver); } .item[data-t="satellites"] svg { --t: var(--t-satellites); }
@@ -111,6 +116,7 @@
 .idle-tip { margin-top: 14px; padding: 10px 12px; border: 1px dashed var(--dot-off); border-radius: 8px; color: var(--text-soft); }
 .idle-tip b { color: var(--strong); font-weight: 600; } .idle-tip .acts { margin-top: 6px; }
 
+.unheard { margin-top: 12px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line)); border-radius: 8px; } .unheard b { color: var(--strong); font-weight: 600; } .unheard p { margin: 2px 0 8px; color: var(--text-soft); }
 .det .st { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: var(--text-soft); } .det .st.bad { color: var(--err-soft); }
 .det dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 14px; margin: 14px 0 0; } .det dt { color: var(--muted); } .det dd { margin: 0; color: var(--text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .det dd small { display: block; color: var(--muted); font-size: 12px; }
@@ -128,7 +134,8 @@
 .tools button { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 8px; text-align: left; padding: 8px 10px; background: transparent; align-items: center; } .tools button:hover:not(:disabled) { background: var(--row-hover); }
 .tools button svg { color: var(--muted); --t: var(--t-other); } .tools button:not(:disabled) svg { color: var(--t); }
 .tools button[data-tool="observatory"] svg { --t: var(--t-observatory); } .tools button[data-tool="receiver"] svg { --t: var(--t-receiver); } .tools button[data-tool="satellites"] svg { --t: var(--t-satellites); }
-.tools b { font-weight: 600; color: var(--strong); font-size: 12.5px; line-height: 1.3; } .tools small { grid-column: 2; color: var(--muted); font-size: 12px; line-height: 1.3; }
+.all-time { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 8px; width: 100%; text-align: left; padding: 9px 10px; background: transparent; align-items: center; } .all-time:hover { background: var(--row-hover); } .all-time svg { color: var(--accent2); width: 17px; height: 17px; }
+.tools b, .all-time b { font-weight: 600; color: var(--strong); font-size: 12.5px; line-height: 1.3; } .tools small, .all-time small { grid-column: 2; color: var(--muted); font-size: 12px; line-height: 1.3; }
 .picked { display: flex; align-items: center; gap: 8px; color: var(--strong); font-weight: 600; } .picked .act { margin-left: auto; font-weight: 400; }
 .picks { display: flex; flex-wrap: wrap; gap: 5px; } .picks button { min-height: 24px; padding: 1px 8px; border-radius: 999px; background: transparent; color: var(--muted); font-size: 12px; } .picks button:hover { color: var(--text); } .picks button[aria-pressed="true"] { background: var(--seg-on); border-color: var(--seg-on); color: var(--text); }
 .passes-l { list-style: none; margin: 0; padding: 0; max-height: 262px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
@@ -148,10 +155,10 @@
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 14px; background: var(--ov-bg); border: 1px solid var(--line-hi); border-radius: 10px; padding: 9px 14px;
   box-shadow: 0 10px 30px var(--shadow); color: var(--text); max-width: min(560px, calc(100vw - 32px)); } .toast[hidden] { display: none; } .toast.bad { border-color: var(--err); }
 
-@media (max-width: 1080px) { #bookings-view { grid-template-columns: minmax(0, 1fr); } .side { position: static; max-height: none; } }
+@media (max-width: 1080px) { #watches { grid-template-columns: minmax(0, 1fr); } #watches .col { display: contents; } .side { position: static; max-height: none; order: 1; } .pane { order: 2; } .editing .pane { order: 0; } }
 /* On a phone a day is too narrow to read as a line: the list has it all, by day. */
 @media (max-width: 640px) {
-  #bookings-view { padding: 12px; }
+  #watches { padding: 12px; }
   .tl .tl-body, .tl .tl-foot, .tl-bar .nav, .tl-bar .span, .tl-bar h2 { display: none; } .tl-bar { border-bottom: 0; } .tl-bar .sp { display: none; } .tl-bar #bk-new { flex: 1; min-height: 36px; }
   .item { padding: 9px 8px; }
 }

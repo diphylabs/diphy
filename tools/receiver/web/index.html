@@ -135,7 +135,7 @@
   .bm i { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
   .bm .x { padding: 2px 5px; display: inline-flex; }
 
-  /* Book this: a link that looks like the buttons beside it; a red dot while a booking is on. */
+  /* Schedule: a link that looks like the buttons beside it; a red dot while a watch is on. */
   #bk-btn { color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; text-decoration: none; }
   #bk-btn:hover { border-color: var(--line-hi); }
   #bk-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rec-bg); }
@@ -365,8 +365,8 @@ Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.g
             </section>
           </div>
         </div>
-        <a class="tool-btn" id="bk-btn" href="/watch/?book=receiver" title="Book a radio to record or decode this at another time">
-          <svg class="ico" aria-hidden="true"><use href="#i-clock" /></svg><span class="tool-word">Book this</span><i id="bk-dot" role="img" aria-label="A booking is on" hidden></i></a>
+        <a class="tool-btn" id="bk-btn" href="/watch/?book=receiver" title="Have a radio record or decode this at a set time">
+          <svg class="ico" aria-hidden="true"><use href="#i-clock" /></svg><span class="tool-word">Schedule</span><i id="bk-dot" role="img" aria-label="A watch is on" hidden></i></a>
         <div class="seg" role="group" aria-label="Zoom"><button id="zoom-out" title="Zoom out (↓)" aria-label="Zoom out">−</button><button id="zoom-lvl" disabled class="num" style="min-width:42px">×1</button><button id="zoom-in" title="Zoom in (↑)" aria-label="Zoom in">+</button></div>
         <button class="tool-btn" id="share" title="Copy a link that opens the Receiver on this frequency and mode"><svg class="ico" aria-hidden="true"><use href="#i-link" /></svg><span class="tool-word">Copy link</span></button>
       </div>
@@ -530,7 +530,7 @@ async function loadRadios() {
   if (!running.length) {
     const waiting = RADIOS.find(r => r.status.state === 'waiting');
     showBanner(waiting ? `Radio <b>${esc(waiting.name)}</b>: ${esc(waiting.status.error)}`
-      : lent.length ? `The radio is booked for <b>${esc(lent[0].job.name)}</b> until ${esc(bookClock(lent[0].job.end))}. It comes back by itself.`
+      : lent.length ? `The radio is with the watch <b>${esc(lent[0].job.name)}</b> until ${esc(bookClock(lent[0].job.end))}. It comes back by itself.`
       : !j.engine_up && j.engine_error ? `The receiver is restarting: ${esc(j.engine_error)}`
       : 'No radio is assigned to the Receiver. Press <b>R</b> to open the radios and set <b>Used by → Receiver</b>.');
     setPill('warn', 'no radio');
@@ -1629,8 +1629,8 @@ $('ch-name').addEventListener('keydown', e => { if (e.key === 'Enter') saveChann
 for (const id of ['ch-dec', 'ch-rec']) $(id).addEventListener('change', () => { if (channelAt(dialHz())) saveChannel(); });
 
 // ============================================================ bookings: a radio at a time
-// Bookings are made for any tool under Watchlist → Bookings; what is tuned here, with its
-// passband, is what Book this fills in there. A booking records and decodes without this page.
+// Watches at set times (bookings) are made for any tool in the Watchlist; what is tuned here, with
+// its passband, is what Schedule fills in there. One records and decodes without this page.
 const bookClock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 function bookHref() {
   const p = new URLSearchParams({ book: 'receiver' });

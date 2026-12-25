@@ -229,7 +229,7 @@
       const mine = radios.filter(d => d.assigned_to === t.id), lent = mine.filter(d => d.loan && d.loan.tool !== t.id);
       if (lent.length && lent.length === mine.length) {
         const l = lent[0].loan;
-        return ['idle', 'radio lent', `${lent[0].label || lent[0].name} is booked for “${l.job.name}” and comes back at ${new Date(l.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`];
+        return ['idle', 'radio lent', `${lent[0].label || lent[0].name} is with the watch “${l.job.name}” and comes back at ${new Date(l.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`];
       }
       if (mine.length) return ['warn', 'radio offline', `${mine.map(d => d.label || d.name).join(', ')}: not reachable (is its radio host running?).`];
       return ['warn', 'no radio', `No radio assigned: in the radios menu, set Used by → ${t.name}.`];

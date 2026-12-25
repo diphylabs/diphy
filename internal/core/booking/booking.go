@@ -66,20 +66,21 @@ type Booking struct {
 	Then string `gorm:"size:32" json:"then"`
 
 	// What the Receiver does with it.
-	FreqHz    float64   `json:"freq_hz"`                          // the dial
-	Mode      string    `gorm:"size:24" json:"mode"`              // nfm, usb …
-	Decoder   string    `gorm:"size:24" json:"decoder,omitempty"` // fax, navtex …
-	LowHz     int       `json:"low_hz"`                           // the passband from the dial; both 0: the mode's own
-	HighHz    int       `json:"high_hz"`                          //
-	PickHz    int       `json:"pick_hz"`                          // where in the passband a text decoder listens (0: its default)
-	Start     time.Time `gorm:"not null" json:"start"`            // the first (or only) time
-	Minutes   int       `gorm:"not null" json:"minutes"`          //
-	Repeat    string    `gorm:"size:8" json:"repeat"`             // "", daily, weekly
-	Zone      string    `gorm:"size:64" json:"zone"`              // the clock a repeat follows: UTC, Europe/Brussels …
-	Trigger   string    `gorm:"size:8;not null" json:"trigger"`   // time | signal
-	Radio     string    `gorm:"size:64;not null" json:"radio"`    // the radio it has
-	CreatedBy string    `gorm:"size:64" json:"created_by"`        //
-	CreatedAt time.Time `json:"created_at"`                       //
+	FreqHz    float64   `json:"freq_hz"`                              // the dial
+	Mode      string    `gorm:"size:24" json:"mode"`                  // nfm, usb …
+	Decoder   string    `gorm:"size:24" json:"decoder,omitempty"`     // fax, navtex …
+	LowHz     int       `json:"low_hz"`                               // the passband from the dial; both 0: the mode's own
+	HighHz    int       `json:"high_hz"`                              //
+	PickHz    int       `json:"pick_hz"`                              // where in the passband a text decoder listens (0: its default)
+	Start     time.Time `gorm:"not null" json:"start"`                // the first (or only) time
+	Minutes   int       `gorm:"not null" json:"minutes"`              //
+	Repeat    string    `gorm:"size:8" json:"repeat"`                 // "", daily, weekly
+	Zone      string    `gorm:"size:64" json:"zone"`                  // the clock a repeat follows: UTC, Europe/Brussels …
+	Trigger   string    `gorm:"size:8;not null" json:"trigger"`       // time | signal
+	Radio     string    `gorm:"size:64;not null" json:"radio"`        // the radio it has
+	Paused    bool      `gorm:"not null;default:false" json:"paused"` // it takes no radio until it is resumed
+	CreatedBy string    `gorm:"size:64" json:"created_by"`            //
+	CreatedAt time.Time `json:"created_at"`                           //
 
 	Bands []antenna.Range `gorm:"-" json:"-"` // the bands it listens on, to match an antenna to
 	Off   []time.Time     `gorm:"-" json:"-"` // starts of the slots that are over early or skipped: the radio is free then
@@ -188,11 +189,11 @@ func (b *Booking) Check(now time.Time) error {
 	case b.Minutes < 1 || b.Minutes > longest:
 		return fmt.Errorf("this lasts from 1 minute to %d hours", longest/60)
 	case b.Repeat != Once && b.Repeat != Daily && b.Repeat != Weekly:
-		return errors.New("a booking repeats daily, weekly or not at all")
+		return errors.New("a watch repeats daily, weekly or not at all")
 	case zoneErr != nil || b.Zone == "Local":
 		return fmt.Errorf("unknown time zone %q", b.Zone)
 	case b.Start.After(now.AddDate(1, 0, 0)):
-		return errors.New("a booking starts within a year")
+		return errors.New("a watch starts within a year")
 	}
 	if _, ok := b.Next(now); !ok {
 		return errors.New("that time has passed")
@@ -212,7 +213,7 @@ func (b *Booking) checkTuning() error {
 	case math.Abs(float64(b.PickHz)) > 24e3:
 		return errors.New("the decoder's signal is outside the passband")
 	case b.Trigger != AtTime && b.Trigger != OnSignal:
-		return errors.New("a booking records the whole time, or while there is a signal")
+		return errors.New("a watch records the whole time, or while there is a signal")
 	}
 	if b.Name == "" {
 		b.Name = fmt.Sprintf("%.4f MHz %s", b.FreqHz/1e6, strings.ToUpper(firstOf(b.Decoder, b.Mode)))

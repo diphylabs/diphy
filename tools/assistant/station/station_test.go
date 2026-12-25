@@ -182,3 +182,22 @@ func TestTagged(t *testing.T) {
 		t.Errorf("no tag asked: %+v", got)
 	}
 }
+
+// A watch at set times that raises no alerts is a watch too; one that is over is not.
+func TestWatchesAtSetTimes(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/labs/watches":
+			w.Write([]byte(`{"watches":[{"name":"Fax","alerts_24h":2}]}`))
+		case "/api/labs/bookings":
+			w.Write([]byte(`{"bookings":[{"watch":1,"next":{"start":"2026-10-25T14:00:00Z"}},{"paused":true,"next":{"start":"2026-10-25T14:00:00Z"}},{"next":null}]}`))
+		}
+	}))
+	defer ts.Close()
+	got := (&Client{Labs: ts.URL}).Sections(context.Background(), []Topic{Watches})[0].Text
+	for _, want := range []string{"The Watchlist has 2 watches. 1 of them is paused and 1 active. Together they raised 2 alerts", "1 watch takes a radio at set times and raises no alerts."} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is not in:\n%s", want, got)
+		}
+	}
+}

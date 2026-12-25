@@ -209,7 +209,7 @@
         </div></div>` : '';
       const facts = [
         d.host_id ? null : ['Attached to', `<span class="holder">${esc(toolName(d.owner) || 'a tool')}</span>`],
-        d.loan ? ['Booked', `${esc(d.loan.job.name)} · until ${esc(clock(d.loan.until))}` +
+        d.loan ? ['On a watch', `${esc(d.loan.job.name)} · until ${esc(clock(d.loan.until))}` +
           (d.assigned_to && d.assigned_to !== d.loan.tool ? `, then back to ${esc(toolName(d.assigned_to))}` : '')] : null,
         L ? ['Held by', `<span class="holder">${esc(toolName(L.holder))}</span> · ${esc(L.mode)} · ` +
           (d.connected ? `since ${esc(new Date(L.since).toLocaleTimeString())}` : 'waiting for the radio')] : null,
@@ -223,7 +223,7 @@
       const err = st?.error || '', antWarn = antennaWarning(d, segs);
       const ant = ANTENNAS.find(a => a.id === d.antenna), antId = `rad-ant-${d.name}`.replace(/[^a-z0-9-]/gi, '-');
       const antenna = d.host_id ? `<form class="use ant" data-antenna="${esc(d.name)}"><label class="lbl" for="${esc(antId)}">Antenna</label>
-          <select id="${esc(antId)}" name="antenna" title="The antenna on this radio: bookings pick a radio by it">
+          <select id="${esc(antId)}" name="antenna" title="The antenna on this radio: Labs picks a radio for a watch by it">
             <option value="">Not said</option>${ANTENNAS.map(a => `<option value="${esc(a.id)}"${a.id === d.antenna ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
           ${ant ? `<input name="antenna_ranges" value="${esc(d.antenna_ranges || '')}" aria-label="Where the antenna works" spellcheck="false" autocomplete="off"
             title="Where it works, if not here: e.g. 144M-148M, 430M-440M. Enter saves it."

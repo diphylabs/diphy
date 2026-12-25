@@ -168,7 +168,7 @@ var Catalog = []Tool{
 		Summary: "Everything heard, by every tool: search it, see when it was on the air.", Range: "90 days",
 		Uses: []string{"every tool"}},
 	{ID: "watch", Name: "Watchlist", Group: "System", Status: Offline, Path: "/watch/", Icon: "bell", Builtin: true, Radioless: true,
-		Summary: "Alerts when a watched signal appears, changes or goes quiet.", Uses: []string{"Logbook filters"}},
+		Summary: "What each radio does and when, and alerts when a watched signal appears, changes or goes quiet.", Uses: []string{"Logbook filters"}},
 	{ID: "aircraft-feeds", Name: "Aircraft trackers", Group: "Connectors", Status: Offline, Path: "/tools/aircraft-feeds/", Icon: "plane",
 		Summary: "Aircraft heard here sent to Flightradar24. FlightAware, ADSBexchange, OpenSky and airplanes.live come next.",
 		Uses:    []string{"Aircraft", "fr24feed"}, Radioless: true},
@@ -272,6 +272,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/labs/bookings", s.addBooking)
 	mux.HandleFunc("POST /api/labs/bookings/plan", s.planBooking)
 	mux.HandleFunc("PUT /api/labs/bookings/{id}", s.changeBooking)
+	mux.HandleFunc("PATCH /api/labs/bookings/{id}", s.pauseBooking)
 	mux.HandleFunc("DELETE /api/labs/bookings/{id}", s.deleteBooking)
 	mux.HandleFunc("POST /api/labs/bookings/{id}/skip", s.skipBooking)
 	mux.HandleFunc("POST /api/labs/runs/{id}", s.reportRun)

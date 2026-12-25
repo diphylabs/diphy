@@ -120,6 +120,20 @@ func BandAttrs(lo, hi float64) string {
 	return fmt.Sprintf(`{"lo_hz":%.0f,"hi_hz":%.0f,"bandwidth_hz":%.0f}`, math.Round(lo), math.Round(hi), math.Round(hi)-math.Round(lo))
 }
 
+// BandEntity is the Logbook entry of a band the Observatory follows.
+func BandEntity(name string, lo, hi float64, at time.Time) *Entity {
+	return &Entity{Kind: "band", Key: BandKey(lo, hi), Name: name, Source: "observatory", FreqHz: (lo + hi) / 2,
+		Attrs: BandAttrs(lo, hi), FirstSeen: at, LastSeen: at}
+}
+
+// BandLogged puts a band in the Logbook, or renames the one there.
+func BandLogged(name string, lo, hi float64, at time.Time) Event {
+	lo, hi = math.Round(lo), math.Round(hi)
+	e := BandEntity(name, lo, hi, at)
+	return Event{Time: at, Kind: "band.logged", Source: e.Source, FreqHz: e.FreqHz, Summary: "Band logged: " + name,
+		Data: JSON(map[string]any{"lo_hz": lo, "hi_hz": hi}), Entity: e}
+}
+
 // WatchEntity is what a watch knows about one entry it let through: whether it
 // is on the air, and what it was at the last look (to tell when it changes).
 type WatchEntity struct {

@@ -251,3 +251,27 @@ func TestMeetOff(t *testing.T) {
 		t.Errorf("the day after: %v %v", s, ok)
 	}
 }
+
+// Where an antenna works, by its tag or by the operator's word.
+func TestFit(t *testing.T) {
+	for _, c := range []struct {
+		id, ranges string
+		hz         float64
+		want       antenna.Fit
+	}{
+		{"", "", 145e6, antenna.Unknown},
+		{"gone", "", 145e6, antenna.Unknown}, // a type no longer in the list
+		{"loop", "", 518e3, antenna.Good},
+		{"wire", "", 518e3, antenna.Poor},
+		{"wire", "300k-30M", 518e3, antenna.Good}, // the operator knows their wire better
+		{"dual-band", "", 145.5e6, antenna.Good},
+		{"dual-band", "", 433.92e6, antenna.Good},
+		{"dual-band", "", 156.8e6, antenna.Poor},
+		{"adsb", "", 7.88e6, antenna.Poor},
+		{"other", "50 MHz - 54 MHz", 51e6, antenna.Good},
+	} {
+		if got := fitOf(Radio{Antenna: c.id, AntennaRanges: c.ranges}, []antenna.Range{{Lo: c.hz, Hi: c.hz}}); got != c.want {
+			t.Errorf("fitOf(%q, %q, %g) = %s, want %s", c.id, c.ranges, c.hz, got, c.want)
+		}
+	}
+}

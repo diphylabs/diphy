@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"slices"
 )
 
 const (
@@ -75,8 +76,16 @@ func unRLE(b []byte, limit int) []byte {
 // worth says whether enough of the picture came to keep it.
 func (p *picture) worth() bool { return len(p.lines) >= min(minPictureLines, p.want) }
 
-// encode writes the picture as PNG, as many lines as came.
+// encode writes the picture as PNG, as many lines as came. A fax is grey: a quarter of
+// the memory, for a picture that can be large.
 func (p *picture) encode(w io.Writer) error {
+	if !slices.ContainsFunc(p.lines, func(l []byte) bool { return len(l) >= p.width*3 }) {
+		img := image.NewGray(image.Rect(0, 0, p.width, len(p.lines)))
+		for y, l := range p.lines {
+			copy(img.Pix[y*img.Stride:(y+1)*img.Stride], l)
+		}
+		return png.Encode(w, img)
+	}
 	img := image.NewRGBA(image.Rect(0, 0, p.width, len(p.lines)))
 	for y, l := range p.lines {
 		grey := len(l) < p.width*3

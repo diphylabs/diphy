@@ -20,20 +20,27 @@ const Schedule = (() => {
   // ---------------------------------------------------------------- words and times
   const tz = () => (ZONE === 'UTC' ? { timeZone: 'UTC' } : {});
   const myZone = () => (ZONE === 'UTC' ? 'UTC' : Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
-  const hm = t => new Date(t).toLocaleTimeString([], { ...tz(), hour: '2-digit', minute: '2-digit' });
-  const dayKey = t => new Date(t).toLocaleDateString('en-CA', tz());
+  // One formatter for each kind of date and zone: making one takes far longer than using it.
+  const FMT = new Map();
+  const fmt = (kind, t, locale, o) => { const k = kind + ZONE; if (!FMT.has(k)) FMT.set(k, new Intl.DateTimeFormat(locale, { ...tz(), ...o })); return FMT.get(k).format(new Date(t)); };
+  const hm = t => fmt('hm', t, [], { hour: '2-digit', minute: '2-digit' });
+  const dayKey = t => fmt('key', t, 'en-CA', {});
+  const shortDay = t => fmt('short', t, [], { weekday: 'short', day: 'numeric', month: 'short' });
   function dayName(t, long) {
     const k = dayKey(t), now = Date.now();
     if (k === dayKey(now)) return 'Today';
     if (k === dayKey(now + DAY)) return 'Tomorrow';
     if (k === dayKey(now - DAY)) return 'Yesterday';
-    return new Date(t).toLocaleDateString([], { ...tz(), weekday: long ? 'long' : 'short', day: 'numeric', month: long ? 'long' : 'short' });
+    return long ? fmt('long', t, [], { weekday: 'long', day: 'numeric', month: 'long' }) : shortDay(t);
   }
   const range = (a, b) => `${dayName(a)} ${hm(a)} – ${dayKey(a) === dayKey(b - 1) ? '' : dayName(b) + ' '}${hm(b)}${ZONE === 'UTC' ? ' UTC' : ''}`;
   const length = m => (m === 90 ? '1½ h' : m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`);
   const stamp = t => { const d = new Date(t); return new Date(+d - (ZONE === 'UTC' ? 0 : d.getTimezoneOffset() * MIN)).toISOString().slice(0, 16); };
   const unstamp = v => +new Date(v + (ZONE === 'UTC' ? 'Z' : ''));
-  const mhz = hz => +(hz / 1e6).toFixed(5) + ' MHz';
+  const inMHz = hz => +(hz / 1e6).toFixed(5), mhz = hz => inMHz(hz) + ' MHz';
+  // The form's fields for what the Receiver tunes to, with the passband it was given in; and for a band.
+  const tuned = (hz, mode, decoder, low = 0, high = 0, pick = 0) => { const as = decoder || mode; return { tool: 'receiver', freq: hz ? String(inMHz(hz)) : '', as, from: as ? { as, mode, low, high, pick } : null }; };
+  const banded = (lo, hi) => ({ tool: 'observatory', settings: { ranges: `${inMHz(lo)}M-${inMHz(hi)}M` } });
   const REPEAT = { daily: 'every day', weekly: 'every week' };
   const toolOf = id => TOOLS.find(t => t.id === id), toolName = id => toolOf(id)?.name || id;
   const radioOf = n => RADIOS.find(d => d.name === n), radioName = n => radioOf(n)?.label || Diphy.radioName(n);
@@ -94,7 +101,7 @@ const Schedule = (() => {
     return ['bad', '', `${r.state === 'missed' ? 'Missed' : 'Failed'}${r.note ? ': ' + r.note : ''}`];
   }
   function made(s) { // what came of it, in words
-    const r = s.run, n = (k, one, many) => (k ? `${k.toLocaleString()} ${k === 1 ? one : many}` : '');
+    const r = s.run, n = (k, one, many) => (k ? plural(k, one, many) : '');
     if (!r) return '';
     const parts = s.tool === 'receiver' ? [n(r.recordings, 'recording', 'recordings'), n(r.pictures, 'picture', 'pictures'), n(r.decodes, 'decode', 'decodes')]
       : s.tool === 'satellites' ? [n(r.pictures, 'pass with pictures', 'passes with pictures')] : [r.decodes ? `heard ${r.decodes.toLocaleString()}` : ''];
@@ -145,7 +152,7 @@ const Schedule = (() => {
   }
   function render() { renderBar(); renderLanes(); renderSide(); renderStat(); }
   function renderBar() {
-    const a = from(), b = to(), d = t => new Date(t).toLocaleDateString([], { ...tz(), weekday: 'short', day: 'numeric', month: 'short' });
+    const a = from(), b = to(), d = shortDay;
     $('tl-title').textContent = SPAN > 24 || dayKey(a) !== dayKey(b - 1) ? `${d(a)} – ${d(b - 1)}` : dayName(a, true);
     for (const x of document.querySelectorAll('[data-span]')) x.setAttribute('aria-pressed', String(+x.dataset.span === SPAN));
     for (const x of document.querySelectorAll('[data-zone]')) x.setAttribute('aria-pressed', String(x.dataset.zone === ZONE));
@@ -158,7 +165,7 @@ const Schedule = (() => {
     for (let t = Math.ceil(a / (15 * MIN)) * 15 * MIN; t < b; t += 15 * MIN) { // quarter hours: some clocks are 30 or 45 minutes off
       const d = new Date(t), [h, m] = ZONE === 'UTC' ? [d.getUTCHours(), d.getUTCMinutes()] : [d.getHours(), d.getMinutes()];
       if (m) continue;
-      if (h === 0) out.push([t, new Date(t).toLocaleDateString([], { ...tz(), weekday: 'short', day: 'numeric' }), true]);
+      if (h === 0) out.push([t, fmt('tick', t, [], { weekday: 'short', day: 'numeric' }), true]);
       else if (h % step === 0) out.push([t, hm(t), false]);
       else if (SPAN > 24 && h === 12) out.push([t, '', false]);
     }
@@ -168,7 +175,7 @@ const Schedule = (() => {
   // What a radio does between its bookings, from now on: its own tool's, until a booking hands it to another.
   function restOf(d, slots) {
     const out = [];
-    let t = Math.max(Date.now(), 0), tool = d.assigned_to;
+    let t = Date.now(), tool = d.assigned_to;
     for (const s of slots) {
       const st = stateOf(s)[0];
       if (st === 'skip' || at(s.end) <= t && st !== 'on') continue;
@@ -237,8 +244,7 @@ const Schedule = (() => {
   async function give(name, tool, undo = true) {
     const was = radioOf(name)?.assigned_to || '';
     try {
-      const r = await fetch(`/api/labs/radios/${encodeURIComponent(name)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assigned_to: tool }) });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+      await send('PATCH', `/api/labs/radios/${encodeURIComponent(name)}`, { assigned_to: tool });
       toast(tool ? `${radioName(name)} is with ${toolName(tool)} whenever no watch has it` : `${radioName(name)} does nothing when no watch has it`, undo && ['Undo', () => give(name, was, false)]);
     } catch (err) { toast(`Could not change it: ${err.message}`, null, true); }
     await load(); loadPlanned();
@@ -255,7 +261,7 @@ const Schedule = (() => {
       <span class="ends l" data-end="l"></span><span class="ends r" data-end="r"></span></button>`;
   }
   // The form's booking, drawn where it would be.
-  const draftRadio = () => (F && F.tool && F.start && F.minutes > 0 ? F.radio || PLAN?.radio || F.lane || '' : '');
+  const draftRadio = () => (F && F.tool && F.start && F.minutes > 0 ? F.radio || PLAN?.radio || '' : '');
   function draftSlots() {
     const out = [], step = { daily: DAY, weekly: 7 * DAY }[F.repeat];
     for (let t = F.start; t < to() && out.length < 32; t += step || Infinity) if (t + F.minutes * MIN > from()) out.push([t, t + F.minutes * MIN]);
@@ -360,8 +366,8 @@ const Schedule = (() => {
   }
 
   // ---------------------------------------------------------------- beside it
-  function renderSide(force) {
-    if (F) { if (force) renderForm(); else renderPlan(); return; }
+  function renderSide() {
+    if (F) { renderPlan(); return; }
     const side = $('side'), focus = side.contains(document.activeElement) ? document.activeElement.dataset.k : null, caret = focus === 'find' ? document.activeElement.selectionStart : 0, html = SEL && (SEL.watch ? watchHTML() : detailsHTML()) || agendaHTML();
     onSelect(SEL, SEL ? SEL.watch || bookingOf(SEL.booking)?.watch || 0 : 0);
     if (side.dataset.html === html) return;
@@ -477,8 +483,8 @@ const Schedule = (() => {
     SEL = x; render();
     if (x) { $('side').scrollTop = 0; if (innerWidth <= 1080) $('side').scrollIntoView({ block: 'nearest' }); }
   }
-  function select(s) { if (!leave()) return; SEL = { booking: s.booking, start: at(s.start) }; show(at(s.start), at(s.end)); render(); $('side').scrollTop = 0; if (innerWidth <= 1080) $('side').scrollIntoView({ block: 'nearest' }); }
-  function show(a, z) { // moves the window when a time is outside it
+  function select(s) { if (!leave()) return; SEL = { booking: s.booking, start: at(s.start) }; show(at(s.start)); render(); $('side').scrollTop = 0; if (innerWidth <= 1080) $('side').scrollIntoView({ block: 'nearest' }); }
+  function show(a) { // moves the window when a time is outside it
     if (a >= from() && a < to() - SPAN * HOUR / 24) return;
     FROM = Math.floor((a - SPAN * HOUR / 4) / HOUR) * HOUR; load();
   }
@@ -521,13 +527,12 @@ const Schedule = (() => {
     if (!leaveEdit()) return;
     F = { id: 0, tool: '', settings: {}, freq: '', as: '', from: null, trigger: 'time', start: nextQuarter(), minutes: 60, repeat: '', radio: '', then: '', alert: false, name: '', lo: 0, hi: 0, pass: null, group: '', passes: null, more: false, ...o };
     F.lane = F.radio; F.first = JSON.stringify(plain()); PLAN = null; SEL = null;
-    show(F.start, F.start + F.minutes * MIN); renderBar(); renderForm(); whenChanged();
+    show(F.start); renderBar(); renderForm(); whenChanged();
     $('side').scrollTop = 0; $('side').querySelector(F.tool ? 'input, select' : '.tools button:not(:disabled)')?.focus({ preventScroll: innerWidth > 1080 });
     if (F.tool === 'satellites' && !F.id) loadPasses();
   }
   function fromBooking(b) {
-    const as = b.decoder || b.mode;
-    return { tool: b.tool, settings: { ...b.settings }, freq: b.freq_hz ? String(+(b.freq_hz / 1e6).toFixed(5)) : '', as, from: b.tool === 'receiver' ? { as, mode: b.mode, low: b.low_hz, high: b.high_hz, pick: b.pick_hz } : null, trigger: b.trigger, start: at(b.start),
+    return { ...tuned(b.freq_hz, b.mode, b.decoder, b.low_hz, b.high_hz, b.pick_hz), tool: b.tool, settings: { ...b.settings }, trigger: b.trigger, start: at(b.start),
       minutes: b.minutes, repeat: b.repeat, radio: b.radio, then: b.then, alert: !!b.watch, name: b.name, lo: b.lo_hz, hi: b.hi_hz, zone: b.zone };
   }
   const plain = () => ({ ...F, first: 0, passes: 0, lane: 0, more: 0, zone: 0 });
@@ -651,7 +656,7 @@ const Schedule = (() => {
     go.disabled = !b || !p || p.stale || !p.radio;
     let say = '';
     if (!b) say = F.tool === 'receiver' ? 'Say which frequency, and what to receive it as.' : F.tool === 'observatory' ? 'Say which band to watch.' : 'Pick a pass.';
-    else if (p?.problem) say = `<span class="bad">${esc(p.problem.charAt(0).toUpperCase() + p.problem.slice(1))}.</span>`;
+    else if (p?.problem) say = `<span class="bad">${esc(cap(p.problem))}.</span>`;
     else if (got) {
       const does = { receiver: () => `${LISTEN.includes(F.as) ? 'records' : 'records and decodes'} <b>${esc(mhz(b.freq_hz))}</b>`, observatory: () => `watches <b>${esc(what({ tool: 'observatory', settings: F.settings }))}</b>`, satellites: () => `records <b>${esc(F.pass?.name || F.name)}</b>` }[F.tool] || (() => `is with <b>${esc(toolName(F.tool))}</b>`);
       say = `<p class="sum"><b>${esc(radioName(got))}</b> ${does()} ${esc(range(F.start, F.start + F.minutes * MIN).replace(/^(Today|Tomorrow)/, x => x.toLowerCase()))}${F.repeat ? ', ' + REPEAT[F.repeat] : ''}, then ${esc(list.find(([v]) => v === F.then)?.[1] || '')}.</p>`
@@ -685,7 +690,7 @@ const Schedule = (() => {
     const start = Math.max(Math.floor(at(x.aos) / MIN) * MIN, Math.floor(Date.now() / MIN) * MIN), end = Math.ceil(at(x.los) / MIN) * MIN + MIN; // a minute more, to finish the file
     F.settings = { ...F.settings, satellites: String(x.norad), min_elevation: '0' }; // this pass, however low
     Object.assign(F, { pass: x, lo: x.downlink.freq, hi: x.downlink.freq, start, minutes: Math.round((end - start) / MIN), repeat: '' });
-    show(start, end); renderPasses(); whenChanged();
+    show(start); renderPasses(); whenChanged();
   }
   async function submit() {
     const b = request(); if (!b || !PLAN || $('bf-go').disabled) return;
@@ -703,7 +708,7 @@ const Schedule = (() => {
   let toastTimer = null, toastDo = null;
   function toast(text, action, bad) {
     const t = $('bk-toast'); clearTimeout(toastTimer); toastDo = action?.[1] || null;
-    t.className = 'toast' + (bad ? ' bad' : ''); t.innerHTML = `<span>${esc(text.charAt(0).toUpperCase() + text.slice(1))}</span>${action ? `<button type="button" class="small">${esc(action[0])}</button>` : ''}`; t.hidden = false;
+    t.className = 'toast' + (bad ? ' bad' : ''); t.innerHTML = `<span>${esc(cap(text))}</span>${action ? `<button type="button" class="small">${esc(action[0])}</button>` : ''}`; t.hidden = false;
     toastTimer = setTimeout(() => { t.hidden = true; }, action ? 9000 : 5000);
   }
 
@@ -728,8 +733,8 @@ const Schedule = (() => {
     });
     body.addEventListener('pointermove', e => { if (DRAG || e.pointerType === 'touch') return; const el = e.target.closest('.blk[data-slot]'); const s = el && slotAt(el.dataset.slot); s ? tip(s, e.clientX, e.clientY) : tip(null); });
     body.addEventListener('pointerleave', () => { if (!DRAG) tip(null); });
-    let wheel = null;
-    body.addEventListener('wheel', e => { if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || DRAG) return; e.preventDefault(); FROM = from() + e.deltaX / Math.max(200, body.clientWidth - 196) * SPAN * HOUR; renderBar(); renderLanes(); clearTimeout(wheel); wheel = setTimeout(load, 250); }, { passive: false });
+    let wheel = null, drawn = 0; // drawn: once a frame, however many events a trackpad sends
+    body.addEventListener('wheel', e => { if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || DRAG) return; e.preventDefault(); FROM = from() + e.deltaX / Math.max(200, body.clientWidth - 196) * SPAN * HOUR; drawn ||= requestAnimationFrame(() => { drawn = 0; renderBar(); renderLanes(); }); clearTimeout(wheel); wheel = setTimeout(load, 250); }, { passive: false });
     addEventListener('resize', () => { renderLanes(); });
     addEventListener('keydown', e => { if (e.key !== 'Escape' || e.target.closest?.('#pane')) return; if (DRAG) return cancel(); if (e.defaultPrevented || document.querySelector('dialog[open], .radios-sheet:not([hidden])')) return; if (MODE === 'edit') { leaveEdit(); return; } if (F) { if (leaveForm()) closeForm(); } else if (SEL) { SEL = null; render(); } });
     addEventListener('beforeunload', e => { if (F && dirty()) e.preventDefault(); });
@@ -754,7 +759,7 @@ const Schedule = (() => {
       if (b.dataset.band) { F.settings.ranges = toRanges(b.dataset.band); $('bf-band').value = b.dataset.band; bandPicks(); changed(); return; }
       if (b.dataset.pass) return takePass(F.passes.passes[+b.dataset.pass]);
       if (b.dataset.group !== undefined) { F.group = b.dataset.group; F.passes = null; renderPasses(); loadPasses(); return; }
-      if (b.id === 'bf-down') { F.freq = String(+(parseFloat(F.freq.replace(',', '.')) - AS[F.as][2] / 1e6).toFixed(5)); F.dialled = F.freq + F.as; $('bf-freq').value = F.freq; renderDial(); changed(); $('bf-freq').focus(); }
+      if (b.id === 'bf-down') { F.freq = String(inMHz(parseFloat(F.freq.replace(',', '.')) * 1e6 - AS[F.as][2])); F.dialled = F.freq + F.as; $('bf-freq').value = F.freq; renderDial(); changed(); $('bf-freq').focus(); }
     });
     const bandPicks = () => side.querySelectorAll('[data-band]').forEach(x => x.setAttribute('aria-pressed', String(toRanges(x.dataset.band) === F.settings.ranges)));
     side.addEventListener('toggle', e => { if (F && e.target.id === 'bf-more') F.more = e.target.open; }, true);
@@ -767,7 +772,7 @@ const Schedule = (() => {
       const set = { 'bf-freq': () => { F.freq = t.value.trim(); renderDial(); }, 'bf-as': () => { F.as = t.value; renderDial(); }, 'bf-trig': () => { F.trigger = t.checked ? 'signal' : 'time'; },
         'bf-band': () => { F.settings.ranges = toRanges(t.value); bandPicks(); }, 'bf-then': () => { F.then = t.value; }, 'bf-alert': () => { F.alert = t.checked; }, 'bf-name': () => { F.name = t.value; },
         // Moving the start keeps the length; the end sets it.
-        'bf-start': () => { const v = unstamp(t.value); if (v) { F.start = v; renderWhen(); if (e.type === 'change') show(v, v + F.minutes * MIN); } }, 'bf-end': () => { const v = unstamp(t.value); if (v) { F.minutes = Math.round((v - F.start) / MIN); renderWhen(); } } }[t.id];
+        'bf-start': () => { const v = unstamp(t.value); if (v) { F.start = v; renderWhen(); if (e.type === 'change') show(v); } }, 'bf-end': () => { const v = unstamp(t.value); if (v) { F.minutes = Math.round((v - F.start) / MIN); renderWhen(); } } }[t.id];
       if (set) { set(); changed(); }
     };
     side.addEventListener('input', input); side.addEventListener('change', input);
@@ -780,14 +785,14 @@ const Schedule = (() => {
   function schedule(query, name, alert) {
     const p = new URLSearchParams(query), o = { name, alert }, ids = list(p.get('entity')), e = ENTITIES.get(ids[0]), a = e ? Heard.attrsOf(e) : {};
     const one = k => { const v = list(p.get(k)); return v.length === 1 && !v[0].startsWith('!') ? v[0] : ''; };
-    const receive = (hz, how) => { const [mode, dec] = (how || '').split('+'), as = dec || mode; Object.assign(o, { tool: 'receiver', freq: String(+(hz / 1e6).toFixed(5)), as, from: as ? { as, mode, low: 0, high: 0, pick: 0 } : null }); };
-    const band = (lo, hi) => Object.assign(o, { tool: 'observatory', settings: { ranges: `${+(lo / 1e6).toFixed(5)}M-${+(hi / 1e6).toFixed(5)}M` } });
+    const receive = (hz, how) => { const [mode, dec] = (how || '').split('+'); Object.assign(o, tuned(hz, mode, dec)); };
+    const band = (lo, hi) => Object.assign(o, banded(lo, hi));
     const lo = +p.get('lo'), hi = +p.get('hi');
     if (e?.kind === 'band') band(+a.lo_hz || +a.lo, +a.hi_hz || +a.hi);
     else if (e && ['receiver', 'observatory'].includes(e.source) && e.freq_hz) receive(e.freq_hz, Heard.mode(e.name, a, e.freq_hz));
     else if (e) o.tool = e.source;
     else if (lo > 0 && hi > lo) { if (hi - lo <= 30e3) receive((lo + hi) / 2, ''); else band(lo, hi); }
-    else o.tool = one('source') || { aircraft: 'aircraft', vessel: 'vessels', sensor: 'sensors', drone: 'drones', satellite: 'satellites', wildlife: 'wildlife' }[one('kind')] || '';
+    else o.tool = one('source') || TOOLS.find(t => t.hears?.includes(one('kind')))?.id || '';
     if (!toolOf(o.tool) || toolOf(o.tool).radioless) o.tool = '';
     openForm(o);
   }
@@ -795,7 +800,8 @@ const Schedule = (() => {
   // ---------------------------------------------------------------- in and out
   async function open(p) {
     shell(); wire(); render();
-    setInterval(() => { if (!DRAG) load(); }, 5000); setInterval(loadPlanned, 6e4);
+    setInterval(() => { if (!DRAG && !document.hidden) load(); }, 5000); setInterval(() => { if (!document.hidden) loadPlanned(); }, 6e4);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !DRAG) { load(); loadPlanned(); } });
     await load(); loadPlanned();
     // From another page: ?book=<tool>, with what is tuned there. The address goes back to plain, so a reload does not make it twice.
     const tool = p.get('book');
@@ -803,10 +809,10 @@ const Schedule = (() => {
     history.replaceState(null, '', location.pathname);
     const o = { tool: toolOf(tool) && !toolOf(tool).radioless ? tool : '' }, hz = +p.get('f');
     if (tool === 'receiver' && hz > 0) {
-      const mode = (p.get('mode') || '').toLowerCase(), as = (p.get('dec') || mode).toLowerCase();
-      Object.assign(o, { freq: String(+(hz / 1e6).toFixed(5)), as, from: { as, mode, low: Math.round(+p.get('low')) || 0, high: Math.round(+p.get('high')) || 0, pick: Math.round(+p.get('pick')) || 0 } });
+      const word = k => (p.get(k) || '').toLowerCase(), hzOf = k => Math.round(+p.get(k)) || 0;
+      Object.assign(o, tuned(hz, word('mode'), word('dec'), hzOf('low'), hzOf('high'), hzOf('pick')));
     }
-    if (tool === 'observatory' && +p.get('hi') > +p.get('lo')) o.settings = { ranges: `${+(+p.get('lo') / 1e6).toFixed(5)}M-${+(+p.get('hi') / 1e6).toFixed(5)}M` };
+    if (tool === 'observatory' && +p.get('hi') > +p.get('lo')) Object.assign(o, banded(+p.get('lo'), +p.get('hi')));
     if (p.get('name')) o.name = p.get('name').slice(0, 64);
     openForm(o);
   }

@@ -48,19 +48,11 @@ func (s *Server) logBand(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, errors.New("the Observatory is not connected to Labs"))
 		return
 	}
-	now, fc := time.Now(), (lo+hi)/2
-	key := model.BandKey(lo, hi)
-	s.Emit(events.Event{
-		Time: now, Kind: "band.logged", Source: "observatory", FreqHz: fc, Summary: "Band logged: " + name,
-		Data: events.JSON(map[string]any{"lo_hz": lo, "hi_hz": hi}),
-		Entity: &events.Entity{Kind: "band", Key: key, Name: name, Source: "observatory", FreqHz: fc,
-			Attrs:     model.BandAttrs(lo, hi),
-			FirstSeen: now, LastSeen: now},
-	})
+	s.Emit(events.BandLogged(name, lo, hi, time.Now()))
 	if req.Lock != 0 {
 		s.DB.Model(&model.Lock{ID: req.Lock}).Updates(map[string]any{"logged": true, "name": name})
 	}
-	writeJSON(w, 200, map[string]any{"key": key, "lo": lo, "hi": hi, "name": name})
+	writeJSON(w, 200, map[string]any{"key": events.BandKey(lo, hi), "lo": lo, "hi": hi, "name": name})
 }
 
 // unlogBand takes a band out of the Logbook: {"lo": Hz, "hi": Hz}. Its locks stop being
@@ -81,7 +73,7 @@ func (s *Server) unlogBand(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, errors.New("the Observatory is not connected to Labs"))
 		return
 	}
-	key := model.BandKey(lo, hi)
+	key := events.BandKey(lo, hi)
 	var ls []model.Lock
 	if err := s.DB.Where("logged").Find(&ls).Error; err != nil {
 		writeErr(w, 500, err)
@@ -89,7 +81,7 @@ func (s *Server) unlogBand(w http.ResponseWriter, r *http.Request) {
 	}
 	name := ""
 	for _, l := range ls {
-		if model.BandKey(l.Lo, l.Hi) == key {
+		if events.BandKey(l.Lo, l.Hi) == key {
 			s.DB.Model(&model.Lock{ID: l.ID}).Update("logged", false)
 			name = l.Name
 		}

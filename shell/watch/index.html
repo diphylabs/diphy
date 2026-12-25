@@ -54,7 +54,6 @@
     padding: 7px 8px; border-radius: 6px; }
   .row:hover { background: var(--row-hover); }
   .row:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
-  .row[aria-current="true"] { background: var(--seg-on); }
   .row .nm { font-weight: 600; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .n { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .row .n b { color: var(--text); font-weight: 600; }
@@ -73,12 +72,9 @@
   .state { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
   .sentence { margin: 12px 0 0; color: var(--text); max-width: 75ch; }
   .sentence b { color: var(--strong); font-weight: 600; }
-  .facts { margin: 6px 0 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 12px; }
-  .acts .sp { flex: 1; }
   .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line-hi); border-radius: 8px; color: var(--text-soft); }
   .confirm span { flex: 1 1 260px; }
-  .divider { border: 0; border-top: 1px solid var(--line); margin: 16px 0 12px; }
 
   /* Alerts: filter chips by what happened, newest first */
   .a-head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 6px; }
@@ -298,7 +294,7 @@ function onSelect(sel, watch) {
 }
 
 async function loadWatches() {
-  try { const j = await getJSON('/api/labs/watches'); WATCHES = j.watches || []; }
+  try { const j = await getJSON('/api/labs/watches?hearing=1'); WATCHES = j.watches || []; }
   catch (err) { alertNote(`Could not load the watches: ${err.message}`); return; }
   const ids = [...new Set(WATCHES.flatMap(w => list(new URLSearchParams(w.query).get('entity'))))].filter(id => !ENTITIES.has(id));
   if (ids.length) await loadEntities(ids);
@@ -374,7 +370,7 @@ function renderAlerts() {
     one && picked()?.paused ? 'No alerts. The watch is paused.' : 'No alerts yet. They appear here as soon as a watch sees something.'}</li>`;
 }
 let LOOKED = 0; // the newest alert seen while the page was in view (for the dot in the tab's title)
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { LOOKED = SEEN_TOP; document.title = 'Watchlist · Diphy Labs'; } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { LOOKED = SEEN_TOP; document.title = 'Watchlist · Diphy Labs'; loadWatches(); } });
 
 // ---------------------------------------------------------------- the editor
 // What to watch: the Logbook's simplest filters as fields (kind, words, frequencies, tag); the
@@ -736,7 +732,7 @@ Promise.all([loadWatches(), Schedule.open(ASKED)]).then(() => {
   else if (w) Schedule.select({ watch: w.id });
   else if (ASKED.has('b')) Schedule.select({ booking: +ASKED.get('b') });
 });
-setInterval(() => { loadWatches(); loadAlerts(); }, 10000);
+setInterval(() => { if (!document.hidden) loadWatches(); loadAlerts(); }, 10000); // the alerts also show in a hidden tab's title
 </script>
 </body>
 </html>

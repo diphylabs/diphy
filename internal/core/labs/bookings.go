@@ -24,6 +24,7 @@ import (
 	"diphy/internal/core/broker"
 	"diphy/internal/core/config"
 	"diphy/internal/core/events"
+	"diphy/internal/core/text"
 )
 
 // Bookings: a radio lent to a tool at a time, with that tool's settings for it. Labs
@@ -46,9 +47,6 @@ const (
 	// passDecode: a satellite's pictures come when the pass is over and decoded.
 	passDecode = time.Hour
 )
-
-// over are the states of a run that has ended.
-var over = []string{booking.Done, booking.Failed, booking.Missed, booking.Skipped}
 
 // MigrateBookings makes the bookings' tables.
 func MigrateBookings(db *gorm.DB) error {
@@ -86,15 +84,15 @@ func (s *Server) bookingPass(now time.Time) error {
 	if err := s.DB.Order("id").Find(&bs).Error; err != nil {
 		return err
 	}
+	if len(bs) == 0 { // their runs went with them
+		s.Broker.Lend(nil)
+		return nil
+	}
 	devs := map[string]broker.Device{}
 	for _, d := range s.Broker.Devices() {
 		devs[d.Name] = d
 	}
-	type lent struct {
-		broker.Loan
-		start time.Time
-	}
-	on := map[string]lent{}
+	loans := map[string]broker.Loan{}
 	for _, b := range bs {
 		slot, ok := b.Next(now)
 		if !ok {
@@ -108,29 +106,28 @@ func (s *Server) bookingPass(now time.Time) error {
 		if b.Paused || now.Before(slot.Start.Add(-booking.Lead)) {
 			continue
 		}
-		run := booking.Run{BookingID: b.ID, Start: slot.Start, End: slot.End, Radio: b.Radio, State: booking.Waiting}
-		if err := s.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&run).Error; err != nil {
+		var run booking.Run
+		if err := s.DB.Where("booking_id = ? AND start = ?", b.ID, slot.Start).Limit(1).Find(&run).Error; err != nil {
 			return err
 		}
-		if err := s.DB.Where("booking_id = ? AND start = ?", b.ID, slot.Start).First(&run).Error; err != nil {
-			return err
+		if run.ID == 0 {
+			run = booking.Run{BookingID: b.ID, Start: slot.Start, End: slot.End, Radio: b.Radio, State: booking.Waiting}
+			if err := s.DB.Create(&run).Error; err != nil {
+				return err
+			}
 		}
-		if booking.Over(run.State) { // one that ended early gives the radio back early
+		if slices.Contains(booking.Ended, run.State) { // one that ended early gives the radio back early
 			continue
 		}
 		// Back to back, a radio is with the one that is on until it ends.
-		if had, ok := on[b.Radio]; !ok || slot.Start.Before(had.start) {
-			on[b.Radio] = lent{broker.Loan{Tool: b.Tool, Until: slot.End, Job: booking.JobOf(b, run), Settings: loanSettings(b, devs)}, slot.Start}
+		if had, ok := loans[b.Radio]; !ok || slot.Start.Before(had.Job.Start) {
+			loans[b.Radio] = broker.Loan{Tool: b.Tool, Until: slot.End, Job: booking.JobOf(b, run), Settings: loanSettings(b, devs)}
 		}
 		if b.Tool != booking.Receiver {
 			if err := s.noteTool(run, b.Tool, devs[b.Radio]); err != nil {
 				return err
 			}
 		}
-	}
-	loans := map[string]broker.Loan{}
-	for name, l := range on {
-		loans[name] = l.Loan
 	}
 	s.Broker.Lend(loans)
 	if err := s.closeRuns(now); err != nil {
@@ -143,16 +140,8 @@ func (s *Server) bookingPass(now time.Time) error {
 // antenna is, which another radio of that tool may know.
 func loanSettings(b booking.Booking, devs map[string]broker.Device) map[string]string {
 	out := map[string]string{}
-	for k, v := range b.Settings {
-		out[k] = v
-	}
-	place := func(d broker.Device) string {
-		set := map[string]string{}
-		if d.AssignedTo == b.Tool && d.Settings != "" {
-			_ = json.Unmarshal([]byte(d.Settings), &set)
-		}
-		return set["location"]
-	}
+	maps.Copy(out, b.Settings)
+	place := func(d broker.Device) string { return settingsOf(d, b.Tool)["location"] }
 	if out["location"] == "" && place(devs[b.Radio]) == "" {
 		for _, d := range devs {
 			if l := place(d); l != "" {
@@ -176,18 +165,12 @@ func (s *Server) noteTool(run booking.Run, tool string, d broker.Device) error {
 		note = "the tool that has the radio lets go of it"
 	case d.Status == nil:
 		note = "the tool has not taken the radio yet"
+	case d.Status.State == "recording":
+		state = booking.Recording
+	case d.Status.Working():
+		state = booking.Listening
 	default:
-		switch d.Status.State {
-		case "recording":
-			state = booking.Recording
-		case "scanning", "capturing", "decoding", "measuring", "streaming", "standby":
-			state = booking.Listening
-		default:
-			note = d.Status.Error
-		}
-	}
-	if n := []rune(note); len(n) > 255 {
-		note = string(n[:255])
+		note = text.Truncate(d.Status.Error, 255)
 	}
 	if state == run.State && note == run.Note {
 		return nil
@@ -196,7 +179,7 @@ func (s *Server) noteTool(run booking.Run, tool string, d broker.Device) error {
 	if state != booking.Waiting && run.Began == nil {
 		set["began"] = time.Now()
 	}
-	return s.DB.Model(&booking.Run{}).Where("id = ? AND state NOT IN ?", run.ID, over).Updates(set).Error
+	return s.DB.Model(&booking.Run{}).Where("id = ? AND state NOT IN ?", run.ID, booking.Ended).Updates(set).Error
 }
 
 // closeRuns ends the runs whose time has passed, and forgets the old ones.
@@ -217,6 +200,10 @@ func (s *Server) closeRuns(now time.Time) error {
 		Updates(map[string]any{"state": booking.Failed, "note": "the Receiver stopped before it ended"}).Error; err != nil {
 		return err
 	}
+	if now.Sub(s.runsSwept) < time.Hour {
+		return nil
+	}
+	s.runsSwept = now
 	return s.DB.Where(`"end" < ?`, now.Add(-runsKept)).Delete(&booking.Run{}).Error
 }
 
@@ -229,7 +216,7 @@ func (s *Server) handOver(now time.Time) error {
 		Next  string
 	}
 	if err := s.DB.Raw(`SELECT r.id, r.radio, b."then" AS next FROM booking_runs r JOIN bookings b ON b.id = r.booking_id
-		WHERE b."then" <> '' AND NOT r.handed AND r.state <> ? AND (r."end" <= ? OR r.state IN ?) ORDER BY r."end"`, booking.Skipped, now, over).Scan(&done).Error; err != nil {
+		WHERE b."then" <> '' AND NOT r.handed AND r.state <> ? AND (r."end" <= ? OR r.state IN ?) ORDER BY r."end"`, booking.Skipped, now, booking.Ended).Scan(&done).Error; err != nil {
 		return err
 	}
 	for _, x := range done {
@@ -313,11 +300,7 @@ func (s *Server) bookings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
-	tools := map[uint]string{}
-	for _, b := range bs {
-		tools[b.ID] = b.Tool
-	}
-	if err := s.countHeard(last, tools); err != nil {
+	if err := s.countHeard(last); err != nil {
 		writeErr(w, 500, err)
 		return
 	}
@@ -339,7 +322,7 @@ func (s *Server) bookings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	answer := map[string]any{"bookings": out, "now": now}
+	answer := map[string]any{"bookings": out}
 	if q := r.URL.Query(); q.Get("from") != "" {
 		from, err1 := time.Parse(time.RFC3339, q.Get("from"))
 		to, err2 := time.Parse(time.RFC3339, q.Get("to"))
@@ -347,7 +330,7 @@ func (s *Server) bookings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, fmt.Errorf("from and to: two times at most %d days apart", timelineDays))
 			return
 		}
-		slots, err := s.slots(bs, tools, from, to, now)
+		slots, err := s.slots(bs, from, to, now)
 		if err != nil {
 			writeErr(w, 500, err)
 			return
@@ -359,13 +342,10 @@ func (s *Server) bookings(w http.ResponseWriter, r *http.Request) {
 
 // slots are the times the bookings are on between from and to: those that have begun as
 // they were, the others as they are planned.
-func (s *Server) slots(bs []booking.Booking, tools map[uint]string, from, to, now time.Time) ([]BookedSlot, error) {
+func (s *Server) slots(bs []booking.Booking, from, to, now time.Time) ([]BookedSlot, error) {
 	var runs []booking.Run
 	// From a day before: one stopped by hand ended before its time, and is not planned again.
 	if err := s.DB.Where("start > ? AND start < ?", from.Add(-booking.MaxMinutes*time.Minute), to).Order("start, id").Find(&runs).Error; err != nil {
-		return nil, err
-	}
-	if err := s.countHeard(runs, tools); err != nil {
 		return nil, err
 	}
 	type key struct {
@@ -373,11 +353,14 @@ func (s *Server) slots(bs []booking.Booking, tools map[uint]string, from, to, no
 		at int64
 	}
 	begun, out := map[key]bool{}, []BookedSlot{}
-	for i, x := range runs {
+	for _, x := range runs {
 		begun[key{x.BookingID, x.Start.Unix()}] = true
-		if !x.End.After(from) {
-			continue
-		}
+	}
+	runs = slices.DeleteFunc(runs, func(x booking.Run) bool { return !x.End.After(from) })
+	if err := s.countHeard(runs); err != nil {
+		return nil, err
+	}
+	for i, x := range runs {
 		out = append(out, BookedSlot{Booking: x.BookingID, Slot: booking.Slot{Start: x.Start, End: x.End}, Radio: x.Radio, Run: &runs[i]})
 	}
 	if from.Before(now) {
@@ -399,23 +382,33 @@ func (s *Server) slots(bs []booking.Booking, tools map[uint]string, from, to, no
 // countHeard fills in what tools other than the Receiver heard in their runs, from the
 // record: entries of the Logbook (as decodes), and passes that gave pictures. It is what
 // the tool heard in that time, on any of its radios.
-func (s *Server) countHeard(runs []booking.Run, tools map[uint]string) error {
-	for i := range runs {
-		x := &runs[i]
-		tool := tools[x.BookingID]
-		if tool == booking.Receiver || tool == "" || x.Began == nil {
-			continue
+func (s *Server) countHeard(runs []booking.Run) error {
+	var ids []uint
+	var since time.Time
+	for _, x := range runs {
+		if x.Began != nil {
+			ids = append(ids, x.ID)
+			if since.IsZero() || x.Start.Before(since) {
+				since = x.Start
+			}
 		}
-		until := x.End
-		if tool == "satellites" {
-			until = until.Add(passDecode)
-		}
-		var n struct{ Heard, Pictures int }
-		if err := s.DB.Raw(`SELECT count(DISTINCT entity_id) AS heard, count(*) FILTER (WHERE kind = 'satellite.pictures') AS pictures
-			FROM events WHERE source = ? AND time >= ? AND time <= ?`, tool, x.Start, until).Scan(&n).Error; err != nil {
-			return err
-		}
-		x.Decodes, x.Pictures = n.Heard, n.Pictures
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var rows []struct {
+		ID              uint
+		Heard, Pictures int
+	}
+	if err := s.DB.Raw(`SELECT r.id, count(DISTINCT e.entity_id) AS heard, count(*) FILTER (WHERE e.kind = 'satellite.pictures') AS pictures
+		FROM booking_runs r JOIN bookings b ON b.id = r.booking_id
+		JOIN events e ON e.source = b.tool AND e.time >= r.start AND e.time <= r."end" + make_interval(secs => CASE WHEN b.tool = 'satellites' THEN ? ELSE 0 END)
+		WHERE r.id IN ? AND b.tool <> ? AND e.time >= ? GROUP BY r.id`, passDecode.Seconds(), ids, booking.Receiver, since).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, n := range rows {
+		i := slices.IndexFunc(runs, func(x booking.Run) bool { return x.ID == n.ID })
+		runs[i].Decodes, runs[i].Pictures = n.Heard, n.Pictures
 	}
 	return nil
 }
@@ -502,13 +495,9 @@ func listensOn(b *booking.Booking, t Tool, fields map[string]Field) error {
 		if b.Settings["ranges"] == "" {
 			return fmt.Errorf("say which band %s listens on, e.g. 88M-108M", t.Name)
 		}
-		for _, part := range strings.Split(b.Settings["ranges"], ",") {
-			band, _, _ := strings.Cut(part, ":") // 169M-170M:5k:10s has its own bin width and pace
-			rs, err := antenna.Parse(band)
-			if err != nil {
-				return fmt.Errorf("%s: %w", f.Label, err)
-			}
-			b.Bands = append(b.Bands, rs...)
+		var err error
+		if b.Bands, err = antenna.ParseSweep(b.Settings["ranges"]); err != nil {
+			return fmt.Errorf("%s: %w", f.Label, err)
 		}
 	} else if f, ok := fields["frequencies"]; ok {
 		at := b.Settings["frequencies"]
@@ -544,7 +533,7 @@ func (s *Server) booked(b *booking.Booking) ([]booking.Booking, error) {
 		return nil, err
 	}
 	var runs []booking.Run
-	if err := s.DB.Where("state IN ? AND start > ?", over, time.Now().Add(-booking.MaxMinutes*time.Minute)).Find(&runs).Error; err != nil {
+	if err := s.DB.Where("state IN ? AND start > ?", booking.Ended, time.Now().Add(-booking.MaxMinutes*time.Minute)).Find(&runs).Error; err != nil {
 		return nil, err
 	}
 	for i := range bs {
@@ -558,6 +547,27 @@ func (s *Server) booked(b *booking.Booking) ([]booking.Booking, error) {
 		}
 	}
 	return slices.DeleteFunc(bs, func(x booking.Booking) bool { return x.Paused }), nil
+}
+
+// clash names the booking that has b's radio at one of b's times ("" when none does).
+func clash(b booking.Booking, others []booking.Booking) string {
+	for _, o := range others {
+		if o.ID != b.ID && o.Radio == b.Radio {
+			if _, _, met := booking.Meet(b, o, time.Now()); met {
+				return o.Name
+			}
+		}
+	}
+	return ""
+}
+
+// bookingByID is the booking with this id, or the HTTP code that says why not.
+func (s *Server) bookingByID(id uint) (b booking.Booking, code int, err error) {
+	err = s.DB.First(&b, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return b, http.StatusNotFound, errors.New("that watch was deleted")
+	}
+	return b, 500, err
 }
 
 // planBooking says what a booking would do, without making it: the radio it would
@@ -661,19 +671,15 @@ func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 	}
 	s.bookMu.Lock()
 	defer s.bookMu.Unlock()
-	var old booking.Booking
-	if err := s.DB.First(&old, id).Error; err != nil {
-		code := 500
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			code, err = http.StatusNotFound, errors.New("that watch was deleted")
-		}
+	old, code, err := s.bookingByID(uint(id))
+	if err != nil {
 		writeErr(w, code, err)
 		return
 	}
 	now := time.Now()
 	slot, _ := old.Next(now)
 	var run booking.Run
-	if err := s.DB.Where("booking_id = ? AND start = ? AND state NOT IN ?", id, slot.Start, over).Limit(1).Find(&run).Error; err != nil {
+	if err := s.DB.Where("booking_id = ? AND start = ? AND state NOT IN ?", id, slot.Start, booking.Ended).Limit(1).Find(&run).Error; err != nil {
 		writeErr(w, 500, err)
 		return
 	}
@@ -752,12 +758,9 @@ func (s *Server) skipBooking(w http.ResponseWriter, r *http.Request) {
 func (s *Server) skip(id uint, start time.Time, undo bool) (code int, err error) {
 	s.bookMu.Lock()
 	defer s.bookMu.Unlock()
-	var b booking.Booking
-	if err := s.DB.First(&b, id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return http.StatusNotFound, errors.New("that watch was deleted")
-		}
-		return 500, err
+	b, code, err := s.bookingByID(id)
+	if err != nil {
+		return code, err
 	}
 	slot, ok := b.Next(start)
 	if !ok || !slot.Start.Equal(start) || !slot.End.After(time.Now()) {
@@ -772,13 +775,8 @@ func (s *Server) skip(id uint, start time.Time, undo bool) (code int, err error)
 		if err != nil {
 			return 500, err
 		}
-		for _, o := range others {
-			if o.ID == b.ID || o.Radio != b.Radio {
-				continue
-			}
-			if _, _, met := booking.Meet(once, o, time.Now()); met {
-				return http.StatusConflict, fmt.Errorf("its radio is busy with “%s” then", o.Name)
-			}
+		if o := clash(once, others); o != "" {
+			return http.StatusConflict, fmt.Errorf("its radio is busy with “%s” then", o)
 		}
 		return 500, at.Where("state = ?", booking.Skipped).Delete(&booking.Run{}).Error
 	}
@@ -787,7 +785,7 @@ func (s *Server) skip(id uint, start time.Time, undo bool) (code int, err error)
 		return 500, err
 	}
 	// One that has begun is done with; its time ended when it was stopped.
-	return 500, s.DB.Model(&booking.Run{}).Where("booking_id = ? AND start = ? AND state NOT IN ?", id, slot.Start, over).
+	return 500, s.DB.Model(&booking.Run{}).Where("booking_id = ? AND start = ? AND state NOT IN ?", id, slot.Start, booking.Ended).
 		Updates(map[string]any{"state": gorm.Expr("CASE WHEN began IS NULL THEN ? ELSE ? END", booking.Skipped, booking.Done), "note": "stopped by hand",
 			"end": gorm.Expr("greatest(start, now())")}).Error
 }
@@ -845,15 +843,11 @@ func (s *Server) logBands(b booking.Booking) ([]uint, error) {
 		if slices.ContainsFunc(have, func(e events.Entity) bool { return e.Key == keys[i] }) {
 			continue
 		}
-		fc := (x.Lo + x.Hi) / 2
 		name := b.Name
 		if len(b.Bands) > 1 {
 			name = fmtHz(x.Lo) + " – " + fmtHz(x.Hi)
 		}
-		s.Events.Emit(events.Event{Time: now, Kind: "band.logged", Source: "observatory", FreqHz: fc, Summary: "Band logged: " + name,
-			Data: events.JSON(map[string]any{"lo_hz": x.Lo, "hi_hz": x.Hi}),
-			Entity: &events.Entity{Kind: "band", Key: keys[i], Name: name, Source: "observatory", FreqHz: fc, Attrs: events.BandAttrs(x.Lo, x.Hi),
-				FirstSeen: now, LastSeen: now}})
+		s.Events.Emit(events.BandLogged(name, x.Lo, x.Hi, now))
 	}
 	s.Events.Flush()
 	var ids []uint
@@ -937,12 +931,9 @@ func (s *Server) pause(id uint, paused bool) (code int, err error) {
 func (s *Server) setPaused(id uint, paused bool) (code int, err error) {
 	s.bookMu.Lock()
 	defer s.bookMu.Unlock()
-	var b booking.Booking
-	if err := s.DB.First(&b, id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return http.StatusNotFound, errors.New("that watch was deleted")
-		}
-		return 500, err
+	b, code, err := s.bookingByID(id)
+	if err != nil {
+		return code, err
 	}
 	if b.Paused == paused {
 		return 200, nil
@@ -952,18 +943,13 @@ func (s *Server) setPaused(id uint, paused bool) (code int, err error) {
 		if err != nil {
 			return 500, err
 		}
-		for _, o := range others {
-			if o.Radio != b.Radio {
-				continue
-			}
-			if _, _, met := booking.Meet(b, o, time.Now()); met {
-				return http.StatusConflict, fmt.Errorf("its radio is busy with “%s” then: change one of them first", o.Name)
-			}
+		if o := clash(b, others); o != "" {
+			return http.StatusConflict, fmt.Errorf("its radio is busy with “%s” then: change one of them first", o)
 		}
 	}
 	return 500, s.DB.Transaction(func(tx *gorm.DB) error {
 		if paused { // one that has not begun leaves no trace, so it can still be resumed in time
-			going := func() *gorm.DB { return tx.Where("booking_id = ? AND state NOT IN ?", id, over) }
+			going := func() *gorm.DB { return tx.Where("booking_id = ? AND state NOT IN ?", id, booking.Ended) }
 			if err := going().Where("began IS NULL").Delete(&booking.Run{}).Error; err != nil {
 				return err
 			}
@@ -1001,21 +987,15 @@ func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("unknown state %q", rep.State))
 		return
 	}
-	if n := []rune(rep.Note); len(n) > 255 {
-		rep.Note = string(n[:255])
-	}
-	if rep.State == booking.Listening || rep.State == booking.Recording {
-		if err := s.DB.Model(&booking.Run{}).Where("id = ? AND began IS NULL", id).Update("began", time.Now()).Error; err != nil {
-			writeErr(w, 500, err)
-			return
-		}
-	}
 	// One that has ended stays as it did, stopped by hand say; its last files still count.
 	keep := func(col, v string) any {
-		return gorm.Expr("CASE WHEN state IN ? THEN "+col+" ELSE ? END", over, v)
+		return gorm.Expr("CASE WHEN state IN ? THEN "+col+" ELSE ? END", booking.Ended, v)
 	}
-	set := map[string]any{"state": keep("state", rep.State), "note": keep("note", rep.Note), "recordings": gorm.Expr("recordings + ?", max(0, rep.Recordings)),
+	set := map[string]any{"state": keep("state", rep.State), "note": keep("note", text.Truncate(rep.Note, 255)), "recordings": gorm.Expr("recordings + ?", max(0, rep.Recordings)),
 		"pictures": gorm.Expr("pictures + ?", max(0, rep.Pictures)), "decodes": gorm.Expr("decodes + ?", max(0, rep.Decodes))}
+	if rep.State == booking.Listening || rep.State == booking.Recording {
+		set["began"] = gorm.Expr("COALESCE(began, now())")
+	}
 	if rep.File != "" && len(rep.File) <= 255 {
 		set["file"] = rep.File
 	}

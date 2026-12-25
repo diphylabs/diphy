@@ -48,6 +48,16 @@ type Status struct {
 	Restarts int       `json:"restarts"`
 }
 
+// Working says whether the radio does what its tool is for: it receives, or stands by
+// for the next satellite pass.
+func (s Status) Working() bool {
+	switch s.State {
+	case "scanning", "decoding", "measuring", "streaming", "capturing", "recording", "standby":
+		return true
+	}
+	return false
+}
+
 // Runner drives one scanner: it runs its segments in turn and restarts the
 // underlying tool with backoff when it fails (e.g. device unplugged).
 type Runner struct {

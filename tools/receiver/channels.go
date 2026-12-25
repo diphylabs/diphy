@@ -506,27 +506,28 @@ func (c *Channels) forBooking(j booking.Job, low, high float64) Channel {
 }
 
 // keepFile puts a finished file under its own name among the recordings, and on
-// the channel in the Logbook. It returns where it is served.
-func (c *Channels) keepFile(ch Channel, path, ext string, dial float64, started time.Time, summary string, data map[string]any) (string, error) {
+// the channel in the Logbook. It returns its name, and where it is served: under base,
+// where the tool is reached (its Labs prefix).
+func (c *Channels) keepFile(ch Channel, base, path, ext string, dial float64, started time.Time, summary string, data map[string]any) (name, url string, err error) {
 	var rnd [3]byte
 	_, _ = rand.Read(rnd[:])
-	name := fmt.Sprintf("%s-%.0fkHz-%s%s", started.UTC().Format("20060102-150405"), dial/1e3, hex.EncodeToString(rnd[:]), ext)
+	name = fmt.Sprintf("%s-%.0fkHz-%s%s", started.UTC().Format("20060102-150405"), dial/1e3, hex.EncodeToString(rnd[:]), ext)
 	if err := os.Rename(path, filepath.Join(c.Dir, name)); err != nil {
-		return "", err
+		return "", "", err
 	}
 	c.prune()
 	kind := "channel.recording"
 	if ext == ".png" {
 		kind = "channel.picture"
 	}
-	url := "/tools/" + Holder + "/api/recordings/" + name
+	url = strings.TrimSuffix(base, "/") + "/api/recordings/" + name
 	now := c.now()
 	data["file"], data["url"], data["started"] = name, url, started.UTC()
 	if c.Emit != nil {
 		c.Emit(events.Event{Time: now, Kind: kind, Source: "receiver", FreqHz: dial, Summary: trunc(summary, 255), Data: events.JSON(data),
 			Entity: &events.Entity{Kind: "channel", Key: ch.Key, Name: trunc(ch.Name, 128), Source: "receiver", FreqHz: ch.FreqHz, LastSeen: now}})
 	}
-	return url, nil
+	return name, url, nil
 }
 
 // Recording keeps a WAV recording made on a saved channel and logs it there.
@@ -561,23 +562,9 @@ func (c *Channels) Recording(key string, dial float64, start time.Time, body io.
 	if dial <= 0 {
 		dial = ch.FreqHz
 	}
-	var rnd [3]byte
-	_, _ = rand.Read(rnd[:])
-	name := fmt.Sprintf("%s-%.0fkHz-%s.wav", start.UTC().Format("20060102-150405"), dial/1e3, hex.EncodeToString(rnd[:]))
-	if err := os.Rename(tmp.Name(), filepath.Join(c.Dir, name)); err != nil {
-		return "", err
-	}
-	c.prune()
-	url := strings.TrimSuffix(base, "/") + "/api/recordings/" + name
-	now := c.now()
-	if c.Emit != nil {
-		c.Emit(events.Event{Time: now, Kind: "channel.recording", Source: "receiver", FreqHz: dial,
-			Summary: fmt.Sprintf("Recording, %s, at %.4f MHz", duration(seconds), dial/1e6),
-			Data: events.JSON(map[string]any{"file": name, "url": url, "seconds": math.Round(seconds*10) / 10, "bytes": n,
-				"started": start.UTC()}),
-			Entity: &events.Entity{Kind: "channel", Key: ch.Key, Name: trunc(ch.Name, 128), Source: "receiver", FreqHz: ch.FreqHz, LastSeen: now}})
-	}
-	return name, nil
+	name, _, err := c.keepFile(ch, base, tmp.Name(), ".wav", dial, start, fmt.Sprintf("Recording, %s, at %.4f MHz", duration(seconds), dial/1e6),
+		map[string]any{"seconds": math.Round(seconds*10) / 10, "bytes": n})
+	return name, err
 }
 
 func duration(s float64) string {

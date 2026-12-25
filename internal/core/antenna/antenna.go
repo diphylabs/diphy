@@ -9,8 +9,9 @@ package antenna
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
+
+	"diphy/internal/core/config"
 )
 
 // Range is a stretch of spectrum in Hz.
@@ -103,20 +104,6 @@ const (
 	Poor    Fit = "poor"
 )
 
-// FitOf says how a tagged antenna suits a frequency.
-func FitOf(id, ranges string, hz float64) Fit {
-	rs := RangesOf(id, ranges)
-	if len(rs) == 0 {
-		return Unknown
-	}
-	for _, r := range rs {
-		if hz >= r.Lo && hz <= r.Hi {
-			return Good
-		}
-	}
-	return Poor
-}
-
 // Parse reads "144M-148M, 430M-440M". An empty text is no ranges.
 func Parse(s string) ([]Range, error) {
 	var out []Range
@@ -129,8 +116,8 @@ func Parse(s string) ([]Range, error) {
 		if !ok {
 			return nil, bad
 		}
-		lo, err1 := parseHz(a)
-		hi, err2 := parseHz(b)
+		lo, err1 := config.ParseFreq(a)
+		hi, err2 := config.ParseFreq(b)
 		if err1 != nil || err2 != nil || !(lo >= 0 && lo < hi && hi <= 100e9) {
 			return nil, bad
 		}
@@ -139,15 +126,16 @@ func Parse(s string) ([]Range, error) {
 	return out, nil
 }
 
-func parseHz(s string) (float64, error) {
-	s = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), "hz")
-	mul := 1.0
-	for suffix, m := range map[string]float64{"k": 1e3, "m": 1e6, "g": 1e9} {
-		if strings.HasSuffix(s, suffix) {
-			s, mul = strings.TrimSuffix(s, suffix), m
-			break
+// ParseSweep reads the ranges of a sweep, which may have a bin width and a pace of
+// their own ("169M-170M:5k:10s"). It returns those it could read, and the first error.
+func ParseSweep(s string) (out []Range, err error) {
+	for _, part := range strings.Split(s, ",") {
+		band, _, _ := strings.Cut(part, ":")
+		rs, bad := Parse(band)
+		if err == nil {
+			err = bad
 		}
+		out = append(out, rs...)
 	}
-	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	return v * mul, err
+	return out, err
 }

@@ -3,6 +3,7 @@
 package labs
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/url"
 	"slices"
@@ -35,8 +36,15 @@ type want struct {
 
 // kindTool is the tool that hears each kind of entry. The Receiver decodes some of
 // them too, while someone has it do so.
-var kindTool = map[string]string{"aircraft": "aircraft", "vessel": "vessels", "sensor": "sensors", "drone": "drones", "satellite": "satellites",
-	"wildlife": "wildlife", "rf.signal": "observatory", "band": "observatory", "channel": booking.Receiver, "station": booking.Receiver, "pager": booking.Receiver}
+var kindTool = func() map[string]string {
+	out := map[string]string{}
+	for _, t := range Catalog {
+		for _, k := range t.Hears {
+			out[k] = t.ID
+		}
+	}
+	return out
+}()
 
 // wants reads what a watch waits for from its filters; ents are the entries it names.
 // Nil when they do not say (a name, a tag).
@@ -113,11 +121,7 @@ func hearing(ws []want, tools []Tool, devs []broker.Device, bs []booking.Booking
 		byID[t.ID] = t
 	}
 	for _, d := range devs {
-		if d.Loan != nil {
-			own[d.Loan.Tool]++
-		} else {
-			own[d.AssignedTo]++
-		}
+		own[d.User()]++
 	}
 	h := &Hearing{Radios: []string{}, Bookings: []uint{}, Tool: ws[0].tool, Lo: ws[0].lo, Hi: ws[0].hi}
 	for _, w := range ws {
@@ -161,22 +165,9 @@ func bandsOf(t Tool, d broker.Device) (bands []antenna.Range, known bool) {
 		if f.Key != "ranges" {
 			continue
 		}
-		set := map[string]string{}
-		if d.Settings != "" {
-			_ = json.Unmarshal([]byte(d.Settings), &set)
-		}
-		if text = set["ranges"]; text == "" {
-			if text = f.Defaults[d.Driver]; text == "" {
-				text = f.Defaults["*"]
-			}
-		}
+		text = cmp.Or(settingsOf(d, t.ID)["ranges"], f.Defaults[d.Driver], f.Defaults["*"])
 	}
-	for _, part := range strings.Split(text, ",") {
-		band, _, _ := strings.Cut(part, ":") // 169M-170M:5k:10s has its own bin width and pace
-		if rs, err := antenna.Parse(band); err == nil {
-			bands = append(bands, rs...)
-		}
-	}
+	bands, _ = antenna.ParseSweep(text)
 	return bands, len(bands) > 0
 }
 

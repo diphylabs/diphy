@@ -30,7 +30,6 @@
 .axis .ticks span.day { color: var(--strong); font-weight: 600; transform: none; padding-left: 7px; bottom: 5px; }
 .axis .ticks i { position: absolute; bottom: 0; width: 1px; height: 5px; background: var(--line-hi); }
 .lane { display: grid; grid-template-columns: var(--lab) minmax(0, 1fr); min-height: var(--row); border-top: 1px solid var(--row-line); }
-.lane:first-of-type { border-top: 0; }
 .lane .who { padding: 9px 10px 8px 14px; border-right: 1px solid var(--line); min-width: 0; display: grid; align-content: center; gap: 1px; background: var(--panel); z-index: 3; }
 .lane .who b { color: var(--strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lane .who .ant { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -106,7 +105,7 @@
 .agenda h3:first-of-type { margin-top: 8px; }
 .agenda .grp + .grp, .agenda .idle-tip + .grp, .agenda .find + .grp { margin-top: 18px; } .agenda .grp h2 { margin-bottom: 4px; } .agenda .find { width: 100%; }
 .agenda .row { margin: 0 -8px; width: calc(100% + 16px); }
-.item { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: grid; grid-template-columns: var(--at, 46px) 20px minmax(0, 1fr); gap: 0 8px; align-items: start; padding: 7px 8px; margin: 0 -8px; width: calc(100% + 16px); border-radius: 6px; }
+.item { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: var(--at, 46px) 20px minmax(0, 1fr); gap: 0 8px; align-items: start; padding: 7px 8px; margin: 0 -8px; width: calc(100% + 16px); border-radius: 6px; }
 .item:hover { background: var(--row-hover); } .item:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
 .item time { color: var(--text); font-variant-numeric: tabular-nums; } .item svg { margin-top: 1px; --t: var(--t-other); color: var(--t); }
 .item[data-t="observatory"] svg { --t: var(--t-observatory); } .item[data-t="receiver"] svg { --t: var(--t-receiver); } .item[data-t="satellites"] svg { --t: var(--t-satellites); }
@@ -124,9 +123,8 @@
 
 /* The form: what, when, on which radio, then what. */
 .bkf { display: grid; gap: 0; }
-.bkf .blk-sec { padding: 11px 0; border-top: 1px solid var(--line); display: grid; gap: 8px; min-width: 0; } .bkf .blk-sec:first-of-type { border-top: 0; }
+.bkf .blk-sec { padding: 11px 0; border-top: 1px solid var(--line); display: grid; gap: 8px; min-width: 0; }
 .bkf .lbl { font-size: 12px; color: var(--muted); }
-.radios-l input { min-height: 0; width: 14px; height: 14px; padding: 0; }
 .bkf input:not([type="checkbox"], [type="radio"]), .bkf select { width: 100%; min-width: 0; min-height: 32px; }
 .bkf .unit { position: relative; } .bkf .unit input { padding-right: 46px; } .bkf .unit span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 12px; }
 .bkf .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .bkf label.f { gap: 3px; }

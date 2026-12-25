@@ -8,12 +8,14 @@
 package booking
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -97,10 +99,8 @@ const (
 	Skipped   = "skipped" // left out by someone, this once
 )
 
-// Over says whether a run has ended, or will not be.
-func Over(state string) bool {
-	return state == Done || state == Failed || state == Missed || state == Skipped
-}
+// Ended are the states of a run that has ended, or will not be.
+var Ended = []string{Done, Failed, Missed, Skipped}
 
 // Run is one occurrence of a booking.
 type Run struct {
@@ -216,25 +216,31 @@ func (b *Booking) checkTuning() error {
 		return errors.New("a watch records the whole time, or while there is a signal")
 	}
 	if b.Name == "" {
-		b.Name = fmt.Sprintf("%.4f MHz %s", b.FreqHz/1e6, strings.ToUpper(firstOf(b.Decoder, b.Mode)))
+		b.Name = fmt.Sprintf("%.4f MHz %s", b.FreqHz/1e6, strings.ToUpper(cmp.Or(b.Decoder, b.Mode)))
 	}
 	b.Bands = []antenna.Range{{Lo: b.FreqHz, Hi: b.FreqHz}}
 	return nil
-}
-
-func firstOf(ss ...string) string {
-	for _, s := range ss {
-		if s != "" {
-			return s
-		}
-	}
-	return ""
 }
 
 // Slot is one time a booking takes place.
 type Slot struct {
 	Start time.Time `json:"start"`
 	End   time.Time `json:"end"`
+}
+
+// zones keeps the time zones in use: time.LoadLocation reads the zone's file each time.
+var zones sync.Map
+
+func zone(name string) *time.Location {
+	if l, ok := zones.Load(name); ok {
+		return l.(*time.Location)
+	}
+	l, err := time.LoadLocation(name)
+	if err != nil {
+		return time.UTC
+	}
+	zones.Store(name, l)
+	return l
 }
 
 // Next is the booking's first slot that ends after t: the one going on then, or
@@ -249,10 +255,7 @@ func (b Booking) Next(t time.Time) (Slot, bool) {
 	if days == 0 {
 		return Slot{}, false
 	}
-	loc, err := time.LoadLocation(b.Zone)
-	if err != nil {
-		loc = time.UTC
-	}
+	loc := zone(b.Zone)
 	base := b.Start.In(loc)
 	// From just before t: a day with a clock change is not 24 hours long.
 	n := max(0, int(t.Sub(first.End)/(time.Duration(days)*24*time.Hour))-1)

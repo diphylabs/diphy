@@ -62,11 +62,14 @@
   const userOf = d => d.loan?.tool || d.assigned_to;
   const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+  // "144M-148M, 430M-440M" as ranges in Hz.
+  const parseRanges = s => (s || '').split(',').map(r => r.split('-').map(parseFreq)).filter(([lo, hi]) => lo < hi).map(([lo, hi]) => ({ lo, hi }));
+
   // Where a radio's antenna works: the operator's ranges, else its type's. Null when it has no tag.
   function antennaRanges(d) {
     const t = ANTENNAS.find(a => a.id === d.antenna);
     if (!t) return null;
-    const own = (d.antenna_ranges || '').split(',').map(r => r.split('-').map(parseFreq)).filter(([lo, hi]) => lo < hi).map(([lo, hi]) => ({ lo, hi }));
+    const own = parseRanges(d.antenna_ranges);
     return own.length ? own : t.ranges || [];
   }
   // Said on the radio when its antenna works nowhere its tool listens.
@@ -81,7 +84,7 @@
     if (d.host_id) {
       if (!d.assigned_to) return [];
       if (d.status?.lo && d.status?.hi && d.connected) return [{ lo: d.status.lo, hi: d.status.hi }]; // tuned freely (the Receiver)
-      return (settingOf(d, 'ranges') || toolOf(d.assigned_to)?.covers || '').split(',').map(r => r.split('-').map(parseFreq)).filter(([lo, hi]) => lo < hi).map(([lo, hi]) => ({ lo, hi }));
+      return parseRanges(settingOf(d, 'ranges') || toolOf(d.assigned_to)?.covers);
     }
     try { return JSON.parse(d.config || '{}').segments || []; } catch { return []; }
   }

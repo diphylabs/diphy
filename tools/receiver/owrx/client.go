@@ -165,11 +165,10 @@ type session struct {
 	p            plan
 	tuned        bool
 
-	probes  []float64 // offsets still to look at
-	since   time.Time // when the engine was put on the one it is on
-	levels  []float64
-	noise   float64
-	probing bool
+	probes []float64 // offsets still to look at (none: it does not measure the noise)
+	since  time.Time // when the engine was put on the one it is on
+	levels []float64
+	noise  float64
 }
 
 func (s *session) send(kind string, more map[string]any) error {
@@ -197,7 +196,7 @@ func (s *session) run() error {
 		}
 		if kind == websocket.BinaryMessage && len(msg) > 1 {
 			last = time.Now()
-			if !s.tuned || s.h.Audio == nil {
+			if !s.tuned {
 				continue
 			}
 			switch msg[0] {
@@ -260,13 +259,9 @@ func (s *session) text(msg []byte) error {
 		var line string
 		switch {
 		case json.Unmarshal(m.Value, &v) == nil && v != nil:
-			if s.h.Decoded != nil {
-				s.h.Decoded(v)
-			}
+			s.h.Decoded(v)
 		case json.Unmarshal(m.Value, &line) == nil:
-			if s.h.Text != nil {
-				s.h.Text(line)
-			}
+			s.h.Text(line)
 		}
 	case "sdr_error", "demodulator_error":
 		var why string
@@ -282,7 +277,7 @@ func (s *session) offset() float64 { return s.t.FreqHz - s.centre }
 
 // start tunes once the engine has said where the radio is and which modes it has.
 func (s *session) start() error {
-	if s.tuned || s.probing || s.centre == 0 || s.rate == 0 || len(s.modes) == 0 {
+	if s.tuned || len(s.probes) > 0 || s.centre == 0 || s.rate == 0 || len(s.modes) == 0 {
 		return nil
 	}
 	if math.Abs(s.offset()) > s.rate/2 {
@@ -303,7 +298,7 @@ func (s *session) start() error {
 			}
 		}
 		if len(s.probes) > 0 {
-			s.probing, s.noise, offset = true, math.Inf(1), s.probes[0]
+			s.noise, offset = math.Inf(1), s.probes[0]
 		}
 	}
 	if err := s.send("dspcontrol", map[string]any{"params": s.t.params(s.p, offset)}); err != nil {
@@ -313,22 +308,20 @@ func (s *session) start() error {
 		return err
 	}
 	s.since = time.Now()
-	if !s.probing {
+	if len(s.probes) == 0 {
 		s.ready(math.NaN())
 	}
 	return nil
 }
 
 func (s *session) ready(noise float64) {
-	s.tuned, s.probing = true, false
-	if s.h.Tuned != nil {
-		s.h.Tuned(s.p.low, s.p.high, noise, s.p.sound)
-	}
+	s.tuned = true
+	s.h.Tuned(s.p.low, s.p.high, noise, s.p.sound)
 }
 
 func (s *session) level(db float64) error {
-	if !s.probing {
-		if s.tuned && s.h.Level != nil {
+	if len(s.probes) == 0 {
+		if s.tuned {
 			s.h.Level(db)
 		}
 		return nil

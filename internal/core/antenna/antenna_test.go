@@ -4,29 +4,6 @@ package antenna
 
 import "testing"
 
-func TestFit(t *testing.T) {
-	for _, c := range []struct {
-		id, ranges string
-		hz         float64
-		want       Fit
-	}{
-		{"", "", 145e6, Unknown},
-		{"gone", "", 145e6, Unknown}, // a type no longer in the list
-		{"loop", "", 518e3, Good},
-		{"wire", "", 518e3, Poor},
-		{"wire", "300k-30M", 518e3, Good}, // the operator knows their wire better
-		{"dual-band", "", 145.5e6, Good},
-		{"dual-band", "", 433.92e6, Good},
-		{"dual-band", "", 156.8e6, Poor},
-		{"adsb", "", 7.88e6, Poor},
-		{"other", "50 MHz - 54 MHz", 51e6, Good},
-	} {
-		if got := FitOf(c.id, c.ranges, c.hz); got != c.want {
-			t.Errorf("FitOf(%q, %q, %g) = %s, want %s", c.id, c.ranges, c.hz, got, c.want)
-		}
-	}
-}
-
 func TestCheck(t *testing.T) {
 	for _, ok := range [][2]string{{"", ""}, {"loop", ""}, {"other", "144M-148M, 430M-440M"}, {"discone", "100M-1.3G"}} {
 		if err := Check(ok[0], ok[1]); err != nil {

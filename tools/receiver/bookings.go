@@ -52,7 +52,8 @@ type Bookings struct {
 
 const (
 	bookingRetry  = time.Second      // for the radio, and an engine that stopped
-	bookingReport = 5 * time.Second  // between two reports to Labs, at most
+	bookingReport = 5 * time.Second  // between two looks at whether there is something to report
+	bookingRepeat = time.Minute      // between two reports that say the same
 	preRoll       = 3                // seconds kept from before a signal opens the gate
 	engineStart   = 45 * time.Second // for an engine to start its radio
 )
@@ -193,13 +194,14 @@ type bookingRun struct {
 	timer   *time.Timer // cancels it then
 	state   string
 	note    string
-	stopped string // why it was stopped early
-	early   bool
+	stopped string  // why it was stopped early ("": it was not)
 	low     float64 // the band it listens on (Hz)
 	high    float64
 	last    time.Time      // sound or a level came
 	all     booking.Report // everything so far
 	unsent  booking.Report // since the last report that arrived
+	told    booking.Report // the last one that arrived
+	toldAt  time.Time
 }
 
 // stop ends the run before its time. At its time it ends by itself, and Labs taking
@@ -209,8 +211,8 @@ func (r *bookingRun) stop(why string) {
 		return
 	}
 	r.mu.Lock()
-	if !r.early {
-		r.early, r.stopped = true, why
+	if r.stopped == "" {
+		r.stopped = why
 	}
 	r.mu.Unlock()
 	r.cancel()
@@ -235,7 +237,7 @@ func (r *bookingRun) until(end time.Time) {
 func (r *bookingRun) gone() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.early
+	return r.stopped != ""
 }
 
 func (r *bookingRun) set(state, note string) {
@@ -281,21 +283,25 @@ func (r *bookingRun) report(ctx context.Context) error {
 	r.mu.Lock()
 	rep := r.unsent
 	rep.State, rep.Note = r.state, r.note
+	// Nothing new is said again now and then only, in case Labs lost it.
+	same := r.unsent == booking.Report{} && rep.State == r.told.State && rep.Note == r.told.Note && time.Since(r.toldAt) < bookingRepeat
 	r.unsent = booking.Report{}
 	r.mu.Unlock()
-	if r.b.Report == nil {
+	if r.b.Report == nil || same {
 		return nil
 	}
 	err := r.b.Report(ctx, r.job.Run, rep)
-	if err != nil {
-		r.mu.Lock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err == nil {
+		r.told, r.toldAt = rep, time.Now()
+	} else {
 		r.unsent.Recordings += rep.Recordings
 		r.unsent.Pictures += rep.Pictures
 		r.unsent.Decodes += rep.Decodes
 		if r.unsent.File == "" {
 			r.unsent.File = rep.File
 		}
-		r.mu.Unlock()
 	}
 	return err
 }
@@ -348,7 +354,7 @@ func (r *bookingRun) run(ctx context.Context) {
 	r.mu.Lock()
 	made := r.all.Recordings + r.all.Pictures + r.all.Decodes
 	switch {
-	case r.early: // Labs hands the job out again if there is still time for it
+	case r.stopped != "": // Labs hands the job out again if there is still time for it
 		r.state, r.note = booking.Waiting, r.stopped
 	case made > 0:
 		r.state, r.note = booking.Done, ""
@@ -518,7 +524,7 @@ func (t *take) keep() {
 	if err != nil {
 		slog.Error("booking: recording", "booking", t.r.job.Name, "err", err)
 	}
-	url, err := t.r.b.Channels.keepFile(t.ch, path, ".wav", t.r.job.FreqHz, w.started,
+	_, url, err := t.r.b.Channels.keepFile(t.ch, "/tools/"+Holder, path, ".wav", t.r.job.FreqHz, w.started,
 		fmt.Sprintf("Recording, %s, at %.4f MHz (watch: %s)", duration(seconds), t.r.job.FreqHz/1e6, t.r.job.Name),
 		map[string]any{"seconds": math.Round(seconds*10) / 10, "bytes": n, "booking": t.r.job.Name})
 	if err != nil {
@@ -573,7 +579,7 @@ func (t *take) keepPicture() {
 	}
 	var url string
 	if err == nil {
-		url, err = c.keepFile(t.ch, f.Name(), ".png", t.r.job.FreqHz, time.Now(),
+		_, url, err = c.keepFile(t.ch, "/tools/"+Holder, f.Name(), ".png", t.r.job.FreqHz, time.Now(),
 			fmt.Sprintf("%s picture, %d×%d, at %.4f MHz (watch: %s)", strings.ToUpper(p.mode), p.width, len(p.lines), t.r.job.FreqHz/1e6, t.r.job.Name),
 			map[string]any{"width": p.width, "height": len(p.lines), "mode": strings.ToUpper(p.mode), "booking": t.r.job.Name})
 	}

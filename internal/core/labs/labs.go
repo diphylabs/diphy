@@ -58,6 +58,8 @@ type Tool struct {
 	// RadioSettings describe what the tool needs to know about a radio assigned to it;
 	// Labs shows them as a form on the radio.
 	RadioSettings []Field `json:"radio_settings,omitempty"`
+	// Hears is the kinds of Logbook entries that come from its radios.
+	Hears []string `json:"hears,omitempty"`
 }
 
 // RadioUse summarises the radios a tool drives: how many, how many are working
@@ -72,13 +74,10 @@ type RadioUse struct {
 func radioUse(rs []sdr.Status) *RadioUse {
 	u := &RadioUse{Total: len(rs)}
 	for _, r := range rs {
-		switch r.State {
-		case "scanning", "decoding", "measuring", "streaming", "capturing", "recording", "standby":
+		if r.Working() {
 			u.Working++
-		default:
-			if u.Problem == "" && r.Error != "" {
-				u.Problem = r.Name + ": " + r.Error
-			}
+		} else if u.Problem == "" && r.Error != "" {
+			u.Problem = r.Name + ": " + r.Error
 		}
 	}
 	return u
@@ -136,28 +135,28 @@ var Groups = []string{"System", "Observe", "Decode", "Analyse", "Monitor", "Conn
 var Catalog = []Tool{
 	{ID: "observatory", Name: "Observatory", Group: "Observe", Status: Offline, Path: "/tools/observatory/", Icon: "spiral", Experimental: true,
 		Summary: "Sweeps 500 kHz – 2 GHz, tracks every emitter and fingerprints it.",
-		Range:   "500 kHz – 2 GHz", Uses: []string{"RTL-SDR", "HackRF"}},
+		Range:   "500 kHz – 2 GHz", Uses: []string{"RTL-SDR", "HackRF"}, Hears: []string{"rf.signal", "band"}},
 	{ID: "aircraft", Name: "Aircraft", Group: "Decode", Status: Offline, Path: "/tools/aircraft/", Icon: "plane",
 		Summary: "ADS-B and Mode S positions on a live map, with every flight kept.", Range: "1090 MHz",
-		Uses: []string{"dump1090-fa", "RTL-SDR", "HackRF"}, Covers: "1089M-1091M"},
+		Uses: []string{"dump1090-fa", "RTL-SDR", "HackRF"}, Covers: "1089M-1091M", Hears: []string{"aircraft"}},
 	{ID: "vessels", Name: "Vessels", Group: "Decode", Status: Offline, Path: "/tools/vessels/", Icon: "ship",
 		Summary: "AIS ship positions and voyage data on a live map, with every passage kept.", Range: "161.975 / 162.025 MHz",
-		Uses: []string{"AIS-catcher", "RTL-SDR", "HackRF"}, Covers: "161.9M-162.1M"},
+		Uses: []string{"AIS-catcher", "RTL-SDR", "HackRF"}, Covers: "161.9M-162.1M", Hears: []string{"vessel"}},
 	{ID: "sensors", Name: "Sensors", Group: "Decode", Status: Offline, Path: "/tools/sensors/", Icon: "sensor",
 		Summary: "Weather stations, tyre sensors, meters and remotes, with their readings kept.", Range: "315 / 433 / 868 / 915 MHz",
-		Uses: []string{"rtl_433", "RTL-SDR", "HackRF"}, Covers: "433.05M-434.79M"},
+		Uses: []string{"rtl_433", "RTL-SDR", "HackRF"}, Covers: "433.05M-434.79M", Hears: []string{"sensor"}},
 	{ID: "receiver", Name: "Receiver", Group: "Decode", Status: Offline, Path: "/tools/receiver/", Icon: "headphones",
 		Summary: "Tune, listen and decode: voice, FT8, APRS, pagers, sensors and more.", Range: "any frequency",
-		Uses: []string{"OpenWebRX+", "RTL-SDR", "HackRF"}},
+		Uses: []string{"OpenWebRX+", "RTL-SDR", "HackRF"}, Hears: []string{"channel", "station", "pager"}},
 	{ID: "drones", Name: "Drones", Group: "Decode", Status: Offline, Path: "/tools/drones/", Icon: "drone", Under: "aircraft", Experimental: true,
 		Summary: "Drone Remote ID broadcasts on a live map: drone, pilot position and every flight kept.", Range: "2402 / 2426 / 2480 MHz",
-		Uses: []string{"Remote ID (ASTM F3411)", "opendroneid", "HackRF"}, Covers: "2401M-2403M"},
+		Uses: []string{"Remote ID (ASTM F3411)", "opendroneid", "HackRF"}, Covers: "2401M-2403M", Hears: []string{"drone"}},
 	{ID: "satellites", Name: "Satellites", Group: "Decode", Status: Offline, Path: "/tools/satellites/", Icon: "satellite", Experimental: true,
 		Summary: "Weather pictures and recordings from passing satellites, recorded on each predicted pass.", Range: "137 MHz – 1.7 GHz",
-		Uses: []string{"SatDump", "SGP4", "RTL-SDR", "HackRF"}},
+		Uses: []string{"SatDump", "SGP4", "RTL-SDR", "HackRF"}, Hears: []string{"satellite"}},
 	{ID: "wildlife", Name: "Wildlife", Group: "Decode", Status: Offline, Path: "/tools/wildlife/", Icon: "paw", Experimental: true,
 		Summary: "Radio tags on birds, bats and animals: Motus coded tags and collar beacons, every detection kept.", Range: "150.1 / 166.38 / 151.5 MHz",
-		Uses: []string{"Motus", "RTL-SDR", "HackRF"}, Covers: "150.09M-150.11M"},
+		Uses: []string{"Motus", "RTL-SDR", "HackRF"}, Covers: "150.09M-150.11M", Hears: []string{"wildlife"}},
 	{ID: "science", Name: "Science", Group: "Analyse", Status: Offline, Path: "/tools/science/", Icon: "dish", Experimental: true,
 		Summary: "Hydrogen line, meteor echoes and the ionosphere, measured over time.", Range: "HF – 1420 MHz",
 		Uses: []string{"astropy", "RTL-SDR", "HackRF"}},
@@ -221,7 +220,9 @@ type Server struct {
 	// watchMu: one look at the record at a time (the Watchlist's loop, or a watch just made).
 	watchMu sync.Mutex
 	bookMu  sync.Mutex // one change to the bookings at a time
-	scan    chan uint  // radio hosts to discover now
+	// runsSwept: when the old runs were last forgotten. Under bookMu.
+	runsSwept time.Time
+	scan      chan uint // radio hosts to discover now
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -457,10 +458,7 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 func (s *Server) assigned(tool string) []AssignedRadio {
 	out := []AssignedRadio{}
 	for _, d := range s.Broker.AssignedTo(tool) {
-		set := map[string]string{}
-		if d.Settings != "" && d.AssignedTo == tool { // a lent radio's settings are for its own tool
-			_ = json.Unmarshal([]byte(d.Settings), &set)
-		}
+		set := settingsOf(d, tool)
 		a := AssignedRadio{ID: d.ID, Name: d.Name, Kind: d.Driver, Label: d.Label, Args: d.Args, Settings: set}
 		if d.Loan != nil {
 			job := d.Loan.Job
@@ -472,6 +470,16 @@ func (s *Server) assigned(tool string) []AssignedRadio {
 		out = append(out, a)
 	}
 	return out
+}
+
+// settingsOf are a radio's settings for a tool: they are for the one it is assigned to,
+// not for one it is lent to.
+func settingsOf(d broker.Device, tool string) map[string]string {
+	set := map[string]string{}
+	if d.Settings != "" && d.AssignedTo == tool {
+		_ = json.Unmarshal([]byte(d.Settings), &set)
+	}
+	return set
 }
 
 // ExpireTools takes tools that stopped checking in offline: their attached

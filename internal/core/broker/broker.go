@@ -80,6 +80,15 @@ type Device struct {
 	Owner     string      `json:"owner,omitempty"` // tool that registered an attached device
 }
 
+// User is the tool that may use the radio now: the one it is lent to, else the one it
+// is assigned to.
+func (d Device) User() string {
+	if d.Loan != nil {
+		return d.Loan.Tool
+	}
+	return d.AssignedTo
+}
+
 // Spec describes an attached device when a tool registers it.
 type Spec struct {
 	Name, Driver, Serial string
@@ -357,7 +366,7 @@ func (b *Broker) Acquire(device, holder, mode string) (Lease, error) {
 	if !b.online[device] {
 		return Lease{}, fmt.Errorf("device %q is offline", device)
 	}
-	if user := b.user(d); d.HostID != nil && user != holder {
+	if user := (Device{Device: d, Loan: b.loan(d.Name)}).User(); d.HostID != nil && user != holder {
 		to := user
 		if to == "" {
 			to = "nobody (free for other apps)"
@@ -410,15 +419,6 @@ func (b *Broker) loan(device string) *Loan {
 		return nil
 	}
 	return &l
-}
-
-// user is the tool that may use a radio on a radio host now: the one it is lent
-// to, else the one it is assigned to. Called with b.mu held.
-func (b *Broker) user(d models.Device) string {
-	if l := b.loan(d.Name); l != nil {
-		return l.Tool
-	}
-	return d.AssignedTo
 }
 
 // Lend sets which radios are lent now, by name; the others are with their own
@@ -524,11 +524,7 @@ func (b *Broker) Tag(device, typ, ranges string) (models.Device, error) {
 func (b *Broker) AssignedTo(tool string) []Device {
 	var out []Device
 	for _, d := range b.Devices() {
-		user := d.AssignedTo
-		if d.Loan != nil {
-			user = d.Loan.Tool
-		}
-		if d.HostID != nil && user == tool && d.Online {
+		if d.HostID != nil && d.User() == tool && d.Online {
 			out = append(out, d)
 		}
 	}
@@ -577,14 +573,14 @@ func (b *Broker) Devices() []Device {
 		}
 		// The status comes from the lease holder or, while nobody holds the radio, from the
 		// tool that may use it (which says why it is waiting, e.g. bad settings).
-		from := b.user(d)
+		from := dev.User()
 		if dev.Lease != nil {
 			from = dev.Lease.Holder
 		}
 		if r, ok := b.reports[name]; ok && now.Sub(r.at) < statusTTL && from != "" && r.tool == from {
 			st := r.st
 			dev.Status = &st
-			dev.Connected = dev.Lease != nil && dev.Online && (st.State == "scanning" || st.State == "capturing" || st.State == "decoding" || st.State == "measuring" || st.State == "streaming" || st.State == "recording" ||
+			dev.Connected = dev.Lease != nil && dev.Online && (st.Working() && st.State != "standby" ||
 				(!st.LastRow.IsZero() && now.Sub(st.LastRow) < statusTTL && st.State != "backoff" && st.State != "stopped"))
 		}
 		out = append(out, dev)

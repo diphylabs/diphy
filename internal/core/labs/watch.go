@@ -588,8 +588,8 @@ type watchView struct {
 	LastAlert *time.Time `json:"last_alert,omitempty"`
 }
 
-// watches lists every watch, by name.
-func (s *Server) watches(w http.ResponseWriter, _ *http.Request) {
+// watches lists every watch, by name; with ?hearing=1, also with what can hear each.
+func (s *Server) watches(w http.ResponseWriter, r *http.Request) {
 	var ws []events.Watch
 	if err := s.DB.Order("lower(name), id").Find(&ws).Error; err != nil {
 		writeErr(w, 500, err)
@@ -607,10 +607,13 @@ func (s *Server) watches(w http.ResponseWriter, _ *http.Request) {
 	}
 	s.DB.Raw(`SELECT data->>'watch' AS watch, count(*) FILTER (WHERE time >= now() - interval '1 day') AS n, max(time) AS last
 		FROM events WHERE source = ? AND time >= now() - interval '30 days' GROUP BY 1`, watchSource).Scan(&al)
-	hear, err := s.hearings(ws)
-	if err != nil {
-		writeErr(w, 500, err)
-		return
+	var hear map[uint]*Hearing
+	if r.URL.Query().Get("hearing") == "1" {
+		var err error
+		if hear, err = s.hearings(ws); err != nil {
+			writeErr(w, 500, err)
+			return
+		}
 	}
 	out := make([]watchView, len(ws))
 	for i, x := range ws {

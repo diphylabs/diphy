@@ -3,7 +3,9 @@
 package booking
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -22,7 +24,7 @@ type Radio struct {
 	ToolName      string
 }
 
-func (r Radio) called() string { return firstOf(r.Label, r.Name) }
+func (r Radio) called() string { return cmp.Or(r.Label, r.Name) }
 
 // Option is a radio with how it suits a booking.
 type Option struct {
@@ -61,7 +63,7 @@ func reachAll(r Radio, fit antenna.Fit, bands []antenna.Range) (why, note string
 			if w != "" {
 				return w, ""
 			}
-			note = firstOf(note, n)
+			note = cmp.Or(note, n)
 		}
 	}
 	return "", note
@@ -76,7 +78,7 @@ func fitOf(r Radio, bands []antenna.Range) antenna.Fit {
 	}
 	for _, b := range bands {
 		if b.Hi <= b.Lo {
-			if antenna.FitOf(r.Antenna, r.AntennaRanges, b.Lo) != antenna.Good {
+			if !slices.ContainsFunc(rs, func(a antenna.Range) bool { return a.Lo <= b.Lo && b.Lo <= a.Hi }) {
 				return antenna.Poor
 			}
 			continue
@@ -228,14 +230,14 @@ func option(b Booking, r Radio, taken string) Option {
 		if b.Tool == Receiver {
 			o.Notes = append(o.Notes, "nobody can listen on it in the Receiver then")
 		} else {
-			o.Notes = append(o.Notes, fmt.Sprintf("%s does only this with it then", firstOf(r.ToolName, r.Tool)))
+			o.Notes = append(o.Notes, fmt.Sprintf("%s does only this with it then", cmp.Or(r.ToolName, r.Tool)))
 		}
 	case "satellites": // a pass missed does not come back
 		o.rank += 3
 		o.Notes = append(o.Notes, "Satellites misses the passes in that time")
 	default:
 		o.rank += 2
-		o.Notes = append(o.Notes, fmt.Sprintf("%s is without it then", firstOf(r.ToolName, r.Tool)))
+		o.Notes = append(o.Notes, fmt.Sprintf("%s is without it then", cmp.Or(r.ToolName, r.Tool)))
 	}
 	return o
 }

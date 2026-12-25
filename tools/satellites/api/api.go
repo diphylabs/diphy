@@ -282,7 +282,6 @@ func (s *Server) upcomingPasses(w http.ResponseWriter, r *http.Request) {
 	type item struct {
 		Norad    int              `json:"norad"`
 		Name     string           `json:"name"`
-		Group    string           `json:"group"`
 		Downlink catalog.Downlink `json:"downlink"`
 		orbit.Pass
 	}
@@ -298,11 +297,11 @@ func (s *Server) upcomingPasses(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		for _, p := range el.Passes(*st, now, now.Add(time.Duration(hours*float64(time.Hour))), minEl) {
-			out = append(out, item{sat.Norad, sat.Name, sat.Group, sat.Downlinks[i], p})
+			out = append(out, item{sat.Norad, sat.Name, sat.Downlinks[i], p})
 		}
 	}
 	slices.SortFunc(out, func(a, b item) int { return a.AOS.Compare(b.AOS) })
-	httpx.WriteJSON(w, 200, map[string]any{"passes": out, "lat": st.Lat, "lon": st.Lon, "unknown": unknown})
+	httpx.WriteJSON(w, 200, map[string]any{"passes": out, "unknown": unknown})
 }
 
 // track: where a satellite (?norad) goes from ?from to ?to (RFC 3339; default

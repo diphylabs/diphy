@@ -105,6 +105,7 @@
     if (!d.connected) {
       if (st?.state === 'starting') return ['starting', 'connecting…'];
       if (st?.state === 'waiting') return ['backoff', 'waiting'];
+      if (st?.state === 'backoff' && st.error) return ['backoff', 'failed, trying again'];
       return [L ? 'backoff' : 'stopped', 'not connected'];
     }
     if (st) return [st.state, st.state];
@@ -198,7 +199,7 @@
     const used = document.activeElement?.closest?.('[data-assign] button[data-use]');
     const focusAt = used && sheet.contains(used) && [used.closest('[data-assign]').dataset.assign, used.dataset.use];
     $('list').innerHTML = (wantWhy ? `<p class="want-note"><b>${esc(want.name)}</b>: ${esc(wantWhy)}</p>` : '') + devices.map(d => {
-      const L = d.lease, st = d.connected || d.status?.state === 'waiting' ? d.status : null;
+      const L = d.lease, st = d.connected || ['waiting', 'backoff'].includes(d.status?.state) ? d.status : null; // not connected: why not
       const [cls, label] = radioState(d);
       const segs = rangesOf(d), seg = st && d.connected ? segs[st.segment] : null;
       const seen = d.last_seen && !d.last_seen.startsWith('0001') ? ago(d.last_seen) : '';
@@ -250,8 +251,9 @@
         ${err ? `<div class="derr">${esc(err)}</div>` : ''}${antWarn ? `<div class="meta">${esc(antWarn)}</div>` : ''}${settings}${connect}${cmd}
       </div>`;
     }).join('') + pastBtn;
-    // The list is redrawn every few seconds: a focused Used by button keeps its focus.
-    if (focusAt) $('list').querySelector(`[data-assign="${CSS.escape(focusAt[0])}"] button[data-use="${CSS.escape(focusAt[1])}"]`)?.focus();
+    // The list is redrawn every few seconds: a focused Used by button keeps its focus,
+    // and the list stays where it was scrolled to.
+    if (focusAt) $('list').querySelector(`[data-assign="${CSS.escape(focusAt[0])}"] button[data-use="${CSS.escape(focusAt[1])}"]`)?.focus({ preventScroll: true });
   }
 
   function settingField(d, f) {

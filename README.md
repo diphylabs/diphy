@@ -28,7 +28,7 @@
 |---|---|---|---|
 | **Radios** | Lend each radio to one tool at a time, move it between tools without restarting, or free it for SDR++, GQRX or rtl_433 | [SoapyRemote](https://github.com/pothosware/SoapyRemote) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Observatory** | Sweeps the spectrum as far as your radios reach, up to 6 GHz on a HackRF, then detects, identifies and stores signals | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-FFDD00?style=flat-square"> |
-| **Logbook** | Everything every tool heard, searchable, with tags, notes and watches | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Logbook** | Everything every tool heard, searchable, with tags, notes and alerts | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Receiver** | A web receiver with decoders | [OpenWebRX+](https://github.com/luarvique/openwebrx) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Aircraft** | ADS-B and Mode S on a live map, with flight history | [dump1090&#8209;fa](https://github.com/flightaware/dump1090) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Vessels** | AIS ships on a live map, with every passage kept | [AIS-catcher](https://github.com/jvde-github/AIS-catcher) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |

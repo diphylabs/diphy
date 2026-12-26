@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -379,36 +380,72 @@ func (s *Server) slots(bs []booking.Booking, from, to, now time.Time) ([]BookedS
 	return out, nil
 }
 
+// heard keeps the counts of runs that are over, by run: the pages ask for them every few
+// seconds, and each count reads all the station heard in that time.
+type heard struct {
+	mu   sync.Mutex
+	runs map[uint]heardCount
+}
+
+type heardCount struct {
+	ID              uint
+	Heard, Pictures int
+}
+
+func (h *heard) forget() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.runs = nil
+}
+
+func (n heardCount) fill(r *booking.Run) { r.Decodes, r.Pictures = n.Heard, n.Pictures }
+
 // countHeard fills in what tools other than the Receiver heard in their runs, from the
 // record: entries of the Logbook (as decodes), and passes that gave pictures. It is what
 // the tool heard in that time, on any of its radios.
 func (s *Server) countHeard(runs []booking.Run) error {
+	s.heard.mu.Lock() // while it counts too, so that an entry removed meanwhile is forgotten after
+	defer s.heard.mu.Unlock()
+	at := map[uint]int{} // run → its place in runs
 	var ids []uint
 	var since time.Time
-	for _, x := range runs {
-		if x.Began != nil {
-			ids = append(ids, x.ID)
-			if since.IsZero() || x.Start.Before(since) {
-				since = x.Start
-			}
+	for i, x := range runs {
+		if x.Began == nil {
+			continue
+		}
+		if n, ok := s.heard.runs[x.ID]; ok {
+			n.fill(&runs[i])
+			continue
+		}
+		at[x.ID] = i
+		ids = append(ids, x.ID)
+		if since.IsZero() || x.Start.Before(since) {
+			since = x.Start
 		}
 	}
 	if len(ids) == 0 {
 		return nil
 	}
-	var rows []struct {
-		ID              uint
-		Heard, Pictures int
-	}
+	var rows []heardCount
 	if err := s.DB.Raw(`SELECT r.id, count(DISTINCT e.entity_id) AS heard, count(*) FILTER (WHERE e.kind = 'satellite.pictures') AS pictures
 		FROM booking_runs r JOIN bookings b ON b.id = r.booking_id
 		JOIN events e ON e.source = b.tool AND e.time >= r.start AND e.time <= r."end" + make_interval(secs => CASE WHEN b.tool = 'satellites' THEN ? ELSE 0 END)
 		WHERE r.id IN ? AND b.tool <> ? AND e.time >= ? GROUP BY r.id`, passDecode.Seconds(), ids, booking.Receiver, since).Scan(&rows).Error; err != nil {
 		return err
 	}
+	counts := map[uint]heardCount{}
 	for _, n := range rows {
-		i := slices.IndexFunc(runs, func(x booking.Run) bool { return x.ID == n.ID })
-		runs[i].Decodes, runs[i].Pictures = n.Heard, n.Pictures
+		counts[n.ID] = n
+		n.fill(&runs[at[n.ID]])
+	}
+	// Those that nothing more can come of are counted once.
+	if s.heard.runs == nil {
+		s.heard.runs = map[uint]heardCount{}
+	}
+	for id, i := range at {
+		if time.Since(runs[i].End) > passDecode+fileLate {
+			s.heard.runs[id] = heardCount{ID: id, Heard: counts[id].Heard, Pictures: counts[id].Pictures}
+		}
 	}
 	return nil
 }
@@ -565,7 +602,7 @@ func clash(b booking.Booking, others []booking.Booking) string {
 func (s *Server) bookingByID(id uint) (b booking.Booking, code int, err error) {
 	err = s.DB.First(&b, id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return b, http.StatusNotFound, errors.New("that watch was deleted")
+		return b, http.StatusNotFound, errors.New("that task was deleted")
 	}
 	return b, 500, err
 }
@@ -623,7 +660,7 @@ func (s *Server) agree(w http.ResponseWriter, req bookingReq, was *booking.Booki
 // once each of them is in "accept"; until then the answer is 409 with the plan.
 func (s *Server) addBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are made in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are made in Labs"))
 		return
 	}
 	req, err := s.readBooking(w, r)
@@ -656,7 +693,7 @@ func (s *Server) addBooking(w http.ResponseWriter, r *http.Request) {
 // it). While it is on, only its name, its length, what comes after and its alerts change.
 func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are changed in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are changed in Labs"))
 		return
 	}
 	id, err := pathID(r)
@@ -728,7 +765,7 @@ func sameWork(a, b booking.Booking) bool {
 // stops, and what it made is kept. With "undo", a time left out is on again.
 func (s *Server) skipBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are changed in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are changed in Labs"))
 		return
 	}
 	id, err := pathID(r)
@@ -764,7 +801,7 @@ func (s *Server) skip(id uint, start time.Time, undo bool) (code int, err error)
 	}
 	slot, ok := b.Next(start)
 	if !ok || !slot.Start.Equal(start) || !slot.End.After(time.Now()) {
-		return http.StatusBadRequest, errors.New("the watch is not on at that time")
+		return http.StatusBadRequest, errors.New("the task is not on at that time")
 	}
 	at := s.DB.Where("booking_id = ? AND start = ?", id, slot.Start)
 	if undo {
@@ -864,7 +901,7 @@ func (s *Server) logBands(b booking.Booking) ([]uint, error) {
 // what was recorded so far is kept.
 func (s *Server) deleteBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are deleted in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are deleted in Labs"))
 		return
 	}
 	id, err := pathID(r)
@@ -892,7 +929,7 @@ func (s *Server) removeBooking(id uint) error {
 // pauseBooking pauses or resumes a booking: {"paused": true}.
 func (s *Server) pauseBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are changed in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are changed in Labs"))
 		return
 	}
 	id, err := pathID(r)
@@ -968,7 +1005,7 @@ func (s *Server) setPaused(id uint, paused bool) (code int, err error) {
 // reportRun takes the Receiver's word on how a run is going. Its counts are added.
 func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 	if UserOf(r) != "" {
-		writeErr(w, http.StatusForbidden, errors.New("the Receiver says how a watch goes"))
+		writeErr(w, http.StatusForbidden, errors.New("the Receiver says how a task goes"))
 		return
 	}
 	id, err := pathID(r)
@@ -1004,7 +1041,7 @@ func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 	case res.Error != nil:
 		writeErr(w, 500, res.Error)
 	case res.RowsAffected == 0:
-		writeErr(w, http.StatusNotFound, errors.New("that watch was deleted"))
+		writeErr(w, http.StatusNotFound, errors.New("that task was deleted"))
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}

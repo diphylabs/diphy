@@ -25,7 +25,7 @@ import (
 	"diphy/internal/core/events"
 )
 
-// The Watchlist: sets of Logbook filters that raise an alert when an entry they
+// The Planner: sets of Logbook filters that raise an alert when an entry they
 // let through comes on the air, changes what it is, or goes quiet. Labs looks at
 // the record every watchEvery; alerts are events of source "watch" (watch.appeared,
 // watch.identified, watch.changed, watch.still, watch.quiet) on the entry's timeline, so the Logbook and the home
@@ -188,12 +188,12 @@ func (s *Server) watchPass() {
 	late := s.Events.TakeArrived()
 	var ws []events.Watch
 	if err := s.DB.Where("NOT paused").Order("id").Find(&ws).Error; err != nil {
-		slog.Error("watchlist", "err", err)
+		slog.Error("planner", "err", err)
 		return
 	}
 	booked, err := s.bookingsWatched(ws)
 	if err != nil {
-		slog.Error("watchlist", "err", err)
+		slog.Error("planner", "err", err)
 		return
 	}
 	now := time.Now()
@@ -210,7 +210,7 @@ func (s *Server) watchPass() {
 			}
 		}
 		if err := s.checkWatch(&ws[i], start, late); err != nil {
-			slog.Error("watchlist", "watch", ws[i].ID, "err", err)
+			slog.Error("planner", "watch", ws[i].ID, "err", err)
 		}
 	}
 }
@@ -578,7 +578,7 @@ func idList(ids []uint) string {
 
 // ---------------------------------------------------------------- the API
 
-// watchView is a watch as the Watchlist lists it: with how many of its entries
+// watchView is a watch as the Planner lists it: with how many of its entries
 // are on the air now, and its alerts of the last day.
 type watchView struct {
 	events.Watch
@@ -689,9 +689,9 @@ func (req watchReq) apply(w *events.Watch) (restart bool, err error) {
 	}
 	switch {
 	case w.Name == "" || utf8.RuneCountInString(w.Name) > 64:
-		return false, errors.New("a watch needs a name of at most 64 characters")
+		return false, errors.New("a task needs a name of at most 64 characters")
 	case len(w.Query) > 2000:
-		return false, errors.New("these filters are too long for a watch")
+		return false, errors.New("these filters are too long for a task")
 	case !w.Appears && !w.Identified && !w.Changes && !w.Quiet && !w.Record && w.RemindSec == 0:
 		return false, errors.New("say what to do: alert when it appears, is identified, changes, stays on the air or goes quiet, or record its IQ")
 	case w.RemindSec != 0 && (w.RemindSec < remindMin || w.RemindSec > remindMax):
@@ -699,7 +699,7 @@ func (req watchReq) apply(w *events.Watch) (restart bool, err error) {
 	case w.QuietMin < quietMin || w.QuietMin > quietMax:
 		return false, fmt.Errorf("the quiet time is %d minutes to %d days", quietMin, quietMax/(24*60))
 	case w.Record && (w.RecordPerHour < recordMin || w.RecordPerHour > recordMax):
-		return false, fmt.Errorf("a watch records %d to %d times an hour", recordMin, recordMax)
+		return false, fmt.Errorf("a task records %d to %d times an hour", recordMin, recordMax)
 	}
 	return restart, nil
 }
@@ -709,7 +709,7 @@ func (req watchReq) apply(w *events.Watch) (restart bool, err error) {
 // what that is, once, and then what happens next.
 func (s *Server) addWatch(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are made in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are made in Labs"))
 		return
 	}
 	var req watchReq
@@ -728,7 +728,7 @@ func (s *Server) addWatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.checkWatch(&wt, watchAnnounce, time.Time{}); err != nil {
-		slog.Error("watchlist: start", "watch", wt.ID, "err", err)
+		slog.Error("planner: start", "watch", wt.ID, "err", err)
 	}
 	writeJSON(w, 200, wt)
 }
@@ -737,7 +737,7 @@ func (s *Server) addWatch(w http.ResponseWriter, r *http.Request) {
 // a new quiet time or a resume start it afresh.
 func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are changed in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are changed in Labs"))
 		return
 	}
 	id, err := pathID(r)
@@ -767,7 +767,7 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if wt.Booking != 0 { // it and its booking are one: what it watches follows the booking
 		if wt.Query != query {
-			writeErr(w, http.StatusConflict, errors.New("this watch has set times: what it watches is changed with them, on the timeline"))
+			writeErr(w, http.StatusConflict, errors.New("this task has set times: what it looks for is changed with them, on the timeline"))
 			return
 		}
 		if wt.Paused != paused {
@@ -795,7 +795,7 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 			start = watchAnnounce
 		}
 		if err := s.checkWatch(&wt, start, time.Time{}); err != nil {
-			slog.Error("watchlist: restart", "watch", wt.ID, "err", err)
+			slog.Error("planner: restart", "watch", wt.ID, "err", err)
 		}
 	}
 	writeJSON(w, 200, wt)
@@ -813,7 +813,7 @@ func quietFor(d time.Duration) string {
 // deleteWatch removes a watch, with the booking it goes with if any; its alerts stay on the record.
 func (s *Server) deleteWatch(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are deleted in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are deleted in Labs"))
 		return
 	}
 	id, err := pathID(r)

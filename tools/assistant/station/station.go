@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Package station gives the Assistant what the station is doing now, for questions
-// about it: the watches and their alerts, what was heard in the last 24 hours,
+// about it: the Planner's tasks and their alerts, what was heard in the last 24 hours,
 // which tools are running and how the radios are. The Assistant reads a fixed set
 // of Labs' read-only endpoints when such a question is asked, and writes what they
 // say as a section of plain sentences the model answers from, like a Handbook
@@ -44,7 +44,7 @@ const (
 func OnAirOf(kinds ...string) Topic { return OnAir + ":" + Topic(strings.Join(kinds, ",")) }
 
 var topicRe = map[Topic]*regexp.Regexp{
-	Watches: regexp.MustCompile(`\bwatch(es|ed|ing|list)?\b`),
+	Watches: regexp.MustCompile(`\b(tasks?|planner|watch(es|ed|ing|list)?)\b`),
 	Alerts:  regexp.MustCompile(`\b(alerts?|alarms?|notifications?|triggered|fired|bell)\b`),
 	Heard:   regexp.MustCompile(`\b(heard|logbook|logged|records?|seen|detected|aircraft|planes?|flights?|vessels?|ships?|boats?|signals?|drones?|bands?|entries)\b`),
 	Tools:   regexp.MustCompile(`\b(tools?|services?|running|offline|started|stopped)\b|` + healthWords),
@@ -240,7 +240,7 @@ func (c *Client) ago(t time.Time) string {
 }
 
 func (c *Client) watches(ctx context.Context) (Section, error) {
-	s := Section{Title: "Station now: the Watchlist", Page: "/watch/", Links: [][2]string{{"Open the Watchlist", "/watch/"}}}
+	s := Section{Title: "Station now: the Planner", Page: "/planner/", Links: [][2]string{{"Open the Planner", "/planner/"}}}
 	var j struct {
 		Watches []struct {
 			Name      string    `json:"name"`
@@ -273,7 +273,7 @@ func (c *Client) watches(ctx context.Context) (Section, error) {
 		}
 	}
 	if len(ws) == 0 && silent == 0 {
-		s.Text = "The Watchlist has no watches."
+		s.Text = "The Planner has no tasks."
 		return s, nil
 	}
 	for _, w := range ws {
@@ -284,11 +284,11 @@ func (c *Client) watches(ctx context.Context) (Section, error) {
 	}
 	var b strings.Builder
 	n := int64(len(ws)) + silent
-	s.Facts = []Fact{{num(n), map[bool]string{true: "watch", false: "watches"}[n == 1]}, {num(alerts), "alerts in 24 h"}}
+	s.Facts = []Fact{{num(n), map[bool]string{true: "task", false: "tasks"}[n == 1]}, {num(alerts), "alerts in 24 h"}}
 	if paused > 0 {
 		s.Facts = append(s.Facts, Fact{num(paused), "paused"})
 	}
-	fmt.Fprintf(&b, "The Watchlist has %s. ", plural(n, "watch", "watches"))
+	fmt.Fprintf(&b, "The Planner has %s. ", plural(n, "task", "tasks"))
 	switch {
 	case paused == 0:
 		b.WriteString("None of them is paused. ")
@@ -302,14 +302,14 @@ func (c *Client) watches(ctx context.Context) (Section, error) {
 	const shown = 10
 	for i, w := range ws {
 		if i == shown {
-			fmt.Fprintf(&b, "And %s more.\n", plural(int64(len(ws)-shown), "watch", "watches"))
+			fmt.Fprintf(&b, "And %s more.\n", plural(int64(len(ws)-shown), "task", "tasks"))
 			break
 		}
 		state := "active"
 		if w.Paused {
 			state = "paused"
 		}
-		fmt.Fprintf(&b, "Watch %q (%s): %s in the last 24 hours", w.Name, state, plural(w.Alerts24h, "alert", "alerts"))
+		fmt.Fprintf(&b, "Task %q (%s): %s in the last 24 hours", w.Name, state, plural(w.Alerts24h, "alert", "alerts"))
 		if !w.LastAlert.IsZero() {
 			fmt.Fprintf(&b, ", the last %s", c.ago(w.LastAlert))
 		}
@@ -319,7 +319,7 @@ func (c *Client) watches(ctx context.Context) (Section, error) {
 		b.WriteString(".\n")
 	}
 	if silent > 0 {
-		fmt.Fprintf(&b, "%s a radio at set times and %s no alerts.\n", plural(silent, "watch takes", "watches take"), map[bool]string{true: "raises", false: "raise"}[silent == 1])
+		fmt.Fprintf(&b, "%s a radio at set times and %s no alerts.\n", plural(silent, "task takes", "tasks take"), map[bool]string{true: "raises", false: "raise"}[silent == 1])
 	}
 	s.Text = strings.TrimSpace(b.String())
 	return s, nil
@@ -332,11 +332,11 @@ var alertKinds = []struct{ kind, words string }{
 	{"drone.emergency", "drone emergencies"},
 	{"wildlife.mortality", "collars in mortality mode"},
 	{"exposure.high", "exposure above the limits"},
-	{"watch.appeared", "watched things that came on the air"},
-	{"watch.identified", "watched things identified"},
-	{"watch.changed", "watched things that changed"},
-	{"watch.still", "reminders of watched things still on the air"},
-	{"watch.quiet", "watched things that went quiet"},
+	{"watch.appeared", "things a task looks for that came on the air"},
+	{"watch.identified", "things a task looks for that were identified"},
+	{"watch.changed", "things a task looks for that changed"},
+	{"watch.still", "reminders of things a task looks for still on the air"},
+	{"watch.quiet", "things a task looks for that went quiet"},
 }
 
 type summary struct {
@@ -347,7 +347,7 @@ type summary struct {
 }
 
 func (c *Client) alerts(ctx context.Context) (Section, error) {
-	s := Section{Title: "Station now: alerts in the last 24 hours", Page: "/watch/", Links: [][2]string{{"Open the Watchlist", "/watch/"}}}
+	s := Section{Title: "Station now: alerts in the last 24 hours", Page: "/planner/", Links: [][2]string{{"Open the Planner", "/planner/"}}}
 	var j summary
 	if err := c.get(ctx, "/api/labs/summary", &j); err != nil {
 		return s, err
@@ -593,7 +593,7 @@ func init() {
 	for _, w := range strings.Fields(`the a an and or of on in at to for from with by is are was be it this that what which who where when how why
 		can could do does did i me my you your we our please show open find tell give get let want need see hear heard listen listening tune tuned
 		play start go take put make about any some all now today last there here radio radios station stations channel channels signal signals band bands
-		frequency frequencies freq mhz khz ghz hz logbook receiver tool tools page app thing things one entry entries name named called heard watch watches
+		frequency frequencies freq mhz khz ghz hz logbook receiver tool tools page app thing things one entry entries name named called heard watch watches task tasks planner
 		alert alerts aircraft plane planes vessel vessels ship ships sensor sensors many much number
 		favorite favorites favourite favourites starred star stars tag tags tagged last latest recent recently seen`) {
 		generic[w] = true
@@ -786,7 +786,7 @@ func (c *Client) Tools(ctx context.Context) []actions.Tool {
 	return out
 }
 
-// Entry is the Logbook entry a name means, for /listen and /watch: the whole name first
+// Entry is the Logbook entry a name means, for /listen and /task: the whole name first
 // ("klara radio"), then its words, the most recently heard winning.
 func (c *Client) Entry(ctx context.Context, name string) (actions.Entry, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)

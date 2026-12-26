@@ -135,7 +135,7 @@
   .bm i { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
   .bm .x { padding: 2px 5px; display: inline-flex; }
 
-  /* Schedule: a link that looks like the buttons beside it; a red dot while a watch is on. */
+  /* Schedule: a link that looks like the buttons beside it; a red dot while a task is on. */
   #bk-btn { color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; text-decoration: none; }
   #bk-btn:hover { border-color: var(--line-hi); }
   #bk-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rec-bg); }
@@ -276,7 +276,7 @@
   <symbol id="i-x" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></symbol>
   <symbol id="i-bands" viewBox="0 0 16 16"><path d="M8 2L2 5.2 8 8.4l6-3.2zM2 8l6 3.2L14 8M2 10.8L8 14l6-3.2" /></symbol>
   <symbol id="i-mark" viewBox="0 0 16 16"><path d="M4.5 2.5h7v11L8 10.6l-3.5 2.9z" /></symbol>
-  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" /><path d="M8 4.8V8l2.3 1.6" /></symbol>
+  <symbol id="i-plan" viewBox="0 0 24 24"><path stroke-width="2" d="M20 11V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h7M3 9.5h17M7.5 3v4M15.5 3v4M18 14.5v7M14.5 18h7" /></symbol>
   <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.8 9.2a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9.2 6.8a3 3 0 0 0-4.2 0l-2 2A3 3 0 0 0 7.2 13l.8-.8" /></symbol>
 </svg>
 <header>
@@ -365,8 +365,8 @@ Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.g
             </section>
           </div>
         </div>
-        <a class="tool-btn" id="bk-btn" href="/watch/?book=receiver" title="Have a radio record or decode this at a set time">
-          <svg class="ico" aria-hidden="true"><use href="#i-clock" /></svg><span class="tool-word">Schedule</span><i id="bk-dot" role="img" aria-label="A watch is on" hidden></i></a>
+        <a class="tool-btn" id="bk-btn" href="/planner/?book=receiver" title="Have a radio record or decode this at a set time">
+          <svg class="ico" aria-hidden="true"><use href="#i-plan" /></svg><span class="tool-word">Schedule</span><i id="bk-dot" role="img" aria-label="A task is on" hidden></i></a>
         <div class="seg" role="group" aria-label="Zoom"><button id="zoom-out" title="Zoom out (↓)" aria-label="Zoom out">−</button><button id="zoom-lvl" disabled class="num" style="min-width:42px">×1</button><button id="zoom-in" title="Zoom in (↑)" aria-label="Zoom in">+</button></div>
         <button class="tool-btn" id="share" title="Copy a link that opens the Receiver on this frequency and mode"><svg class="ico" aria-hidden="true"><use href="#i-link" /></svg><span class="tool-word">Copy link</span></button>
       </div>
@@ -530,7 +530,7 @@ async function loadRadios() {
   if (!running.length) {
     const waiting = RADIOS.find(r => r.status.state === 'waiting');
     showBanner(waiting ? `Radio <b>${esc(waiting.name)}</b>: ${esc(waiting.status.error)}`
-      : lent.length ? `The radio is with the watch <b>${esc(lent[0].job.name)}</b> until ${esc(bookClock(lent[0].job.end))}. It comes back by itself.`
+      : lent.length ? `The radio is with the task <b>${esc(lent[0].job.name)}</b> until ${esc(bookClock(lent[0].job.end))}. It comes back by itself.`
       : !j.engine_up && j.engine_error ? `The receiver is restarting: ${esc(j.engine_error)}`
       : 'No radio is assigned to the Receiver. Press <b>R</b> to open the radios and set <b>Used by → Receiver</b>.');
     setPill('warn', 'no radio');
@@ -1629,7 +1629,7 @@ $('ch-name').addEventListener('keydown', e => { if (e.key === 'Enter') saveChann
 for (const id of ['ch-dec', 'ch-rec']) $(id).addEventListener('change', () => { if (channelAt(dialHz())) saveChannel(); });
 
 // ============================================================ bookings: a radio at a time
-// Watches at set times (bookings) are made for any tool in the Watchlist; what is tuned here, with
+// Tasks at set times (bookings) are made for any tool in the Planner; what is tuned here, with
 // its passband, is what Schedule fills in there. One records and decodes without this page.
 const bookClock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 function bookHref() {
@@ -1639,7 +1639,7 @@ function bookHref() {
     if (demod.digi) { p.set('dec', demod.digi); p.set('pick', Math.round(secOffset)); }
     if (demod.low !== null) { p.set('low', Math.round(demod.low)); p.set('high', Math.round(demod.high)); }
   }
-  return '/watch/?' + p;
+  return '/planner/?' + p;
 }
 // The address is worked out as it is followed, in whichever way.
 for (const e of ['pointerenter', 'pointerdown', 'focus', 'click']) $('bk-btn').addEventListener(e, () => { $('bk-btn').href = bookHref(); });

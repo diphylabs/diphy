@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"diphy/tools/observatory/recordings"
+	"diphy/tools/observatory/scan"
 )
 
 // signalRecordings lists the IQ recordings kept of a signal, and whether any are kept here.
@@ -172,7 +173,7 @@ func (s *Server) recordForBand(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, errors.New("recordings are not kept here (RECORDINGS_DIR)"))
 		return
 	}
-	if err := s.Ident.Record(id, &[2]float64{math.Round(req.Lo), math.Round(req.Hi)}); err != nil {
+	if err := s.Ident.Record(id, scan.Ask{Band: &[2]float64{math.Round(req.Lo), math.Round(req.Hi)}}); err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}

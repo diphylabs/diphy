@@ -76,12 +76,17 @@ func newRecordings() *recordings.Store {
 }
 
 // recordingEvent puts an IQ recording kept of a signal on its Logbook entry, with
-// the link the Logbook downloads it from (through Labs).
-func recordingEvent(s model.Signal, in recordings.Info) events.Event {
+// the link the Logbook downloads it from (through Labs). watch: the one it was recorded for, 0 for none.
+func recordingEvent(s model.Signal, in recordings.Info, watch uint) events.Event {
 	ev := signalEvent("signal.recording", s, in.Start)
 	ev.Summary = fmt.Sprintf("IQ recording, %.1f s at %.0f kS/s", in.Seconds, in.RateHz/1e3)
-	ev.Data = events.JSON(map[string]any{"file": in.Name + ".sigmf", "url": tool.Path + "api/recordings/" + in.Name + ".sigmf",
-		"seconds": math.Round(in.Seconds*10) / 10, "bytes": in.Bytes, "rate_hz": in.RateHz, "datatype": in.Datatype, "signal_id": s.ID})
+	data := map[string]any{"file": in.Name + ".sigmf", "url": tool.Path + "api/recordings/" + in.Name + ".sigmf",
+		"seconds": math.Round(in.Seconds*10) / 10, "bytes": in.Bytes, "rate_hz": in.RateHz, "datatype": in.Datatype, "signal_id": s.ID,
+		"name": s.Label, "modulation": s.Modulation}
+	if watch != 0 {
+		data["recorded_for"] = watch
+	}
+	ev.Data = events.JSON(data)
 	return ev
 }
 

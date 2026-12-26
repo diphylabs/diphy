@@ -5,7 +5,7 @@ package actions
 import "testing"
 
 var tools = []Tool{{ID: "aircraft", Name: "Aircraft", Path: "/tools/aircraft/"}, {ID: "vessels", Name: "Vessels", Path: "/tools/vessels/"},
-	{ID: "watch", Name: "Watchlist", Path: "/watch/"}, {ID: "receiver", Name: "Receiver", Path: "/tools/receiver/"}}
+	{ID: "watch", Name: "Planner", Path: "/planner/"}, {ID: "receiver", Name: "Receiver", Path: "/tools/receiver/"}}
 
 func TestParse(t *testing.T) {
 	for q, want := range map[string]string{
@@ -24,7 +24,8 @@ func TestParse(t *testing.T) {
 		"decode pagers":                 "/tools/receiver/?dec=page",
 		"open Aircraft":                 "/tools/aircraft/",
 		"show me the ships":             "/tools/vessels/",
-		"take me to the watchlist":      "/watch/",
+		"take me to the planner":        "/planner/",
+		"take me to the watchlist":      "/planner/",
 		"open the handbook":             "/handbook/",
 		"find PI3UTR":                   "/logbook/?q=pi3utr",
 		"search the logbook for klara":  "/logbook/?q=klara",
@@ -35,7 +36,7 @@ func TestParse(t *testing.T) {
 			t.Errorf("%q: %+v, want %s", q, got, want)
 		}
 	}
-	for _, q := range []string{"How do I listen to the radio?", "listen to Klara Radio", "how many watches are there?", "open the pod bay doors",
+	for _, q := range []string{"How do I listen to the radio?", "listen to Klara Radio", "how many tasks are there?", "open the pod bay doors",
 		"What does FT8 mean?", "listen on 2 m"} {
 		if got := Parse(q, tools); len(got) != 0 {
 			t.Errorf("%q: %+v, want nothing", q, got)
@@ -66,9 +67,10 @@ func TestRun(t *testing.T) {
 		"/listen nobody":      "/logbook/?q=nobody",
 		"/decode ft8":         "/tools/receiver/?dec=ft8&f=14.074&mode=usb",
 		"/decode ais":         "/tools/receiver/?dec=ais&f=161.975&mode=nfm",
-		"/watch 433.92":       "/watch/?name=433.92+MHz&new=lo%3D433907500%26hi%3D433932500",
-		"/watch Klara":        "/watch/?name=Klara+Radio&new=entity%3D630",
-		"/watch PI3UTR":       "/watch/?name=PI3UTR&new=q%3DPI3UTR",
+		"/task 433.92":        "/planner/?name=433.92+MHz&new=lo%3D433907500%26hi%3D433932500",
+		"/watch 90.4":         "/planner/?name=90.4+MHz&new=lo%3D90300000%26hi%3D90500000",
+		"/task Klara":         "/planner/?name=Klara+Radio&new=entity%3D630",
+		"/watch PI3UTR":       "/planner/?name=PI3UTR&new=q%3DPI3UTR",
 		"/find PI3UTR":        "/logbook/?q=PI3UTR",
 		"/logbook 433.92":     "/logbook/?f=433907500-433932500",
 		"/band 145.5":         "/handbook/#/f/145.5",

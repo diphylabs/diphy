@@ -97,12 +97,12 @@ func runServer(ctx context.Context) error {
 		// Signals in the Logbook are reported while they stay on the air.
 		go heardLogged(trackCtx, tracker, lc.Emit)
 		// IQ kept goes on the signal's entry, and on the band's when a watch on a band asked for it.
-		identifier.Recorded = func(s model.Signal, in recordings.Info, band *[2]float64) {
+		identifier.Recorded = func(s model.Signal, in recordings.Info, what scan.Ask) {
 			if s.Logged {
-				lc.Emit(recordingEvent(s, in))
+				lc.Emit(recordingEvent(s, in, what.Watch))
 			}
-			if band != nil {
-				if ev, ok := bands.recording(s, in, *band); ok {
+			if what.Band != nil {
+				if ev, ok := bands.recording(s, in, what.Watch, *what.Band); ok {
 					lc.Emit(ev)
 				}
 			}

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The Watchlist's timeline, one row per radio (the watches at set times on it, and what it does the
-// rest of the time), and beside it the list of every watch, one watch's details, or the form.
-// A watch at set times is a booking in Labs, which picks the radio and lends it
+// The Planner's timeline, one row per radio (the tasks at set times on it, and what it does the
+// rest of the time), and beside it the list of every task, one task's details, or the form.
+// A task at set times is a booking in Labs, which picks the radio and lends it
 // (internal/core/labs/bookings.go); one that looks all the time takes no radio (watch.go), and
-// its form is the page's. Uses the page's $, esc, getJSON, WATCHES and how it words a watch.
+// its form is the page's. Uses the page's $, esc, getJSON, WATCHES and how it words a task.
 'use strict';
 const Schedule = (() => {
   const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
@@ -12,7 +12,7 @@ const Schedule = (() => {
   let SPAN = SPANS.some(([h]) => String(h) === keep('span')) ? +keep('span') : 24, FROM = null; // FROM null: it follows the clock
   let ZONE = keep('zone') === 'UTC' ? 'UTC' : ''; // '' is this browser's
   let TOOLS = [], RADIOS = [], ANTENNAS = [], BOOKINGS = [], SLOTS = [], PLANNED = [], LOADED = false, FAILED = '';
-  let SEL = null;  // what is shown: a time of a booking { booking, start }, or a watch that looks all the time { watch }
+  let SEL = null;  // what is shown: a time of a booking { booking, start }, or a task that looks all the time { watch }
   let ASK = false, MORE = false, FIND = ''; // asked before deleting; all of what comes is listed; the list's search
   let F = null, PLAN = null; // the form, and what Labs says it would do
   let DRAG = null;
@@ -40,9 +40,9 @@ const Schedule = (() => {
   const inMHz = hz => +(hz / 1e6).toFixed(5), mhz = hz => inMHz(hz) + ' MHz';
   // The form's fields for what the Receiver tunes to, with the passband it was given in; and for a band.
   const tuned = (hz, mode, decoder, low = 0, high = 0, pick = 0) => { const as = decoder || mode; return { tool: 'receiver', freq: hz ? String(inMHz(hz)) : '', as, from: as ? { as, mode, low, high, pick } : null }; };
-  const banded = (lo, hi) => ({ tool: 'observatory', settings: { ranges: `${inMHz(lo)}M-${inMHz(hi)}M` } });
+  const banded = rs => ({ tool: 'observatory', settings: { ranges: rs.map(([lo, hi]) => `${inMHz(lo)}M-${inMHz(hi)}M`).join(',') } });
   const REPEAT = { daily: 'every day', weekly: 'every week' };
-  const toolOf = id => TOOLS.find(t => t.id === id), toolName = id => toolOf(id)?.name || id;
+  const toolOf = id => TOOLS.find(t => t.id === id), toolName = id => toolOf(id)?.name || id, takesRadio = id => !!toolOf(id) && !toolOf(id).radioless;
   const radioOf = n => RADIOS.find(d => d.name === n), radioName = n => radioOf(n)?.label || Diphy.radioName(n);
   const antennaOf = d => ANTENNAS.find(a => a.id === d?.antenna)?.name || '';
   const icon = (id, size = 16) => Diphy.iconSVG(toolOf(id)?.icon, size);
@@ -146,11 +146,11 @@ const Schedule = (() => {
         <div class="nav" role="group" aria-label="Move in time"><button type="button" data-go="-1" aria-label="Earlier">‹</button><button type="button" data-go="0">Now</button><button type="button" data-go="1" aria-label="Later">›</button></div>
         <div class="seg span" role="group" aria-label="How much to show">${SPANS.map(([h, l]) => `<button type="button" data-span="${h}">${l}</button>`).join('')}</div>
         <div class="seg" role="group" aria-label="Clock"><button type="button" data-zone="">My time</button><button type="button" data-zone="UTC">UTC</button></div>
-        <span class="sp"></span><button type="button" class="primary" id="bk-new">New watch</button></div>
+        <span class="sp"></span><button type="button" class="primary" id="bk-new">New task</button></div>
       <div class="tl-body" id="tl-body"></div>
       <div class="tl-foot" id="tl-foot"></div>`;
   }
-  function render() { renderBar(); renderLanes(); renderSide(); renderStat(); }
+  function render() { renderBar(); renderLanes(); renderSide(); renderStat(); Activity.render(); }
   function renderBar() {
     const a = from(), b = to(), d = shortDay;
     $('tl-title').textContent = SPAN > 24 || dayKey(a) !== dayKey(b - 1) ? `${d(a)} – ${d(b - 1)}` : dayName(a, true);
@@ -199,7 +199,7 @@ const Schedule = (() => {
     }
     const focus = document.activeElement?.closest?.('#tl-body [data-k]')?.dataset.k;
     const a = from(), b = to(), now = Date.now(), w = Math.max(200, body.clientWidth - 196), px = t => pct(t) / 100 * w, hs = hours(), seen = now > a && now < b;
-    const aim = SEL?.watch && WATCHES.find(x => x.id === SEL.watch)?.hearing; // what hears the watch selected stands out
+    const aim = SEL?.watch && WATCHES.find(x => x.id === SEL.watch)?.hearing; // what hears the task selected stands out
     $('tl').classList.toggle('aim', !!aim);
     const grid = hs.map(([t, , day]) => `<span class="grid${day ? ' day' : ''}" style="left:${pct(t)}%"></span>`).join('');
     const shown = new Set();
@@ -219,7 +219,7 @@ const Schedule = (() => {
       const ant = antennaOf(d);
       return `<div class="lane${d.online ? '' : ' off'}"><div class="who"><b title="${esc(d.name)}">${esc(radioName(d.name))}</b>
           <span class="ant" title="${esc(ant)}">${d.online ? '' : 'Offline · '}${ant ? esc(ant) : `<button type="button" data-k="ant-${esc(d.name)}" data-tag="${esc(d.name)}" title="Labs picks a radio by its antenna">Which antenna?</button>`}</span>
-          <label class="else"><span>Default</span><select data-k="else-${esc(d.name)}" data-else="${esc(d.name)}" title="What it does when no watch has it">${elseOptions(d)}</select></label></div>
+          <label class="else"><span>Default</span><select data-k="else-${esc(d.name)}" data-else="${esc(d.name)}" title="What it does when no task has it">${elseOptions(d)}</select></label></div>
         <div class="track" data-radio="${esc(d.name)}">${seen ? `<span class="gone" style="width:${pct(now)}%"></span>` : ''}${grid}${rest}${blocks}${seen ? `<span class="now" style="left:${pct(now)}%"></span>` : ''}</div></div>`;
     }).join('');
     body.style.setProperty('--row', (RADIOS.length < 6 ? 82 : 74) + 'px');
@@ -230,7 +230,7 @@ const Schedule = (() => {
     const named = ['observatory', 'receiver', 'satellites'].filter(id => shown.has(id)), other = [...shown].some(id => !named.includes(id));
     $('tl-foot').innerHTML = named.map(id => `<span class="key"><i style="--t:var(--t-${id})"></i>${esc(toolName(id))}</span>`).join('')
       + (other ? '<span class="key"><i></i>Other tools</span>' : '') + (RADIOS.some(d => restOf(d, slotsOn(d.name)).some(r => !r[2])) ? '<span class="key"><i class="idle"></i>Doing nothing</span>' : '')
-      + (PLANNED.length ? '<span class="key"><i class="pass"></i>Passes it records by itself</span>' : '') + '<span class="how">Drag across a row to schedule a watch. Drag one to move it, or its edge to change its length.</span>';
+      + (PLANNED.length ? '<span class="key"><i class="pass"></i>Passes it records by itself</span>' : '') + '<span class="how">Drag across a row to schedule a task. Drag one to move it, or its edge to change its length.</span>';
   }
   // Whether a block too short for its name has it beside it: when there is room before the next one.
   function outside(s, px, until) {
@@ -245,7 +245,7 @@ const Schedule = (() => {
     const was = radioOf(name)?.assigned_to || '';
     try {
       await send('PATCH', `/api/labs/radios/${encodeURIComponent(name)}`, { assigned_to: tool });
-      toast(tool ? `${radioName(name)} is with ${toolName(tool)} whenever no watch has it` : `${radioName(name)} does nothing when no watch has it`, undo && ['Undo', () => give(name, was, false)]);
+      toast(tool ? `${radioName(name)} is with ${toolName(tool)} whenever no task has it` : `${radioName(name)} does nothing when no task has it`, undo && ['Undo', () => give(name, was, false)]);
     } catch (err) { toast(`Could not change it: ${err.message}`, null, true); }
     await load(); loadPlanned();
   }
@@ -374,18 +374,17 @@ const Schedule = (() => {
     side.dataset.html = html; side.innerHTML = html;
     if (focus) { const el = side.querySelector(`[data-k="${CSS.escape(focus)}"]`); el?.focus({ preventScroll: true }); if (focus === 'find') el?.setSelectionRange(caret, caret); }
   }
-  // The watches that look all the time, and those of them that nothing hears.
+  // The tasks that look all the time, and those of them that nothing hears.
   const always = () => WATCHES.filter(w => !w.booking);
   const unheard = w => !w.paused && !w.on_air && w.hearing && !w.hearing.radios.length && !w.hearing.bookings.length;
   const hzRange = h => (h.hi > h.lo ? (h.hi >= 10e9 ? `above ${fmtF(h.lo)}` : `${h.lo ? fmtF(h.lo) : '0'} – ${fmtF(h.hi)}`) : h.hi ? fmtF(h.hi) : '');
   function agendaHTML() {
-    if (!LOADED) return `<section><p class="muted" style="margin:0">${FAILED ? esc('Could not read the watches: ' + FAILED) : 'Reading the watches…'}</p></section>`;
+    if (!LOADED) return `<section><p class="muted" style="margin:0">${FAILED ? esc('Could not read the tasks: ' + FAILED) : 'Reading the tasks…'}</p></section>`;
     const f = FIND.toLowerCase(), has = (...xs) => !f || xs.some(x => String(x || '').toLowerCase().includes(f));
     const now = Date.now(), all = SLOTS.filter(s => { const b = bookingOf(s.booking); return has(b.name, what(b), toolName(s.tool)); }).sort((a, b) => at(a.start) - at(b.start));
     const going = all.filter(s => stateOf(s)[0] === 'on'), once = new Set();
     // Of a repeat, the next time: the timeline has them all.
     const coming = all.filter(s => stateOf(s)[0] === 'next' && at(s.end) > now && !once.has(s.booking) && once.add(s.booking));
-    const past = all.filter(s => ['done', 'bad'].includes(stateOf(s)[0]) && at(s.end) > now - 2 * DAY).reverse();
     const row = s => {
       const b = bookingOf(s.booking), [cls, dot, words] = stateOf(s), m = made(s), k = keyOf(s);
       return `<button type="button" class="item" data-t="${esc(s.tool)}" data-k="i-${k}" data-open="${k}"><time>${hm(s.start)}</time>${icon(s.tool, 17)}<span><b>${esc(b.name)}</b>
@@ -406,21 +405,21 @@ const Schedule = (() => {
     const standing = always().filter(w => has(w.name, describe(w.query)));
     const off = [...standing.filter(w => w.paused).map(alwaysRow), ...BOOKINGS.filter(b => b.paused && b.next && has(b.name, what(b))).map(pausedRow)];
     const total = always().length + BOOKINGS.filter(b => b.next).length, group = (l, html) => (html ? `<div class="grp"><h2>${l}</h2>${html}</div>` : '');
-    if (!total && !past.length) return `<section class="agenda"><h2>Nothing is watched yet</h2><p class="lead">A watch looks for something so that you don't have to. It can look all the time and tell you when something comes on the air, or take a radio at set times: record a concert, catch a satellite passing over, watch a band while you sleep.</p>${free}</section>`;
+    if (!total) return `<section class="agenda"><h2>Nothing is planned yet</h2><p class="lead">A task looks for something so that you don't have to. It can look all the time and tell you when something comes on the air, or take a radio at set times: record a concert, catch a satellite passing over, watch a band while you sleep.</p>${free}</section>`;
     const lists = group('On now', going.map(row).join(''))
       + group('Coming up', [...days].map(([d, ss]) => `<h3>${esc(d)}</h3>${ss.map(row).join('')}`).join('') + (coming.length > first.length ? `<button type="button" class="act" data-k="more" data-more>and ${coming.length - first.length} more</button>` : ''))
-      + group('All the time', standing.filter(w => !w.paused).map(alwaysRow).join('')) + group('Paused', off.join('')) + (f ? '' : free) + group('Lately', past.slice(0, 6).map(row).join(''));
-    return `<section class="agenda" style="--at:${hm(now).length > 5 ? 62 : 46}px">${total >= 8 || f ? `<input type="search" class="find" data-k="find" id="bk-find" value="${esc(FIND)}" placeholder="Find a watch" aria-label="Find a watch by name or what it watches" autocomplete="off" spellcheck="false">` : ''}
-      ${lists || '<p class="lead">No watch is like that.</p>'}</section>`;
+      + group('All the time', standing.filter(w => !w.paused).map(alwaysRow).join('')) + group('Paused', off.join('')) + (f ? '' : free);
+    return `<section class="agenda" style="--at:${hm(now).length > 5 ? 62 : 46}px">${total >= 8 || f ? `<input type="search" class="find" data-k="find" id="bk-find" value="${esc(FIND)}" placeholder="Find a task" aria-label="Find a task by name or what it looks for" autocomplete="off" spellcheck="false">` : ''}
+      ${lists || '<p class="lead">No task is like that.</p>'}</section>`;
   }
-  // A watch that looks all the time: what it does, and what can hear it.
+  // A task that looks all the time: what it does, and what can hear it.
   function watchHTML() {
     const w = WATCHES.find(x => x.id === SEL.watch);
     if (!w) { SEL = null; return ''; }
     const h = w.hearing, lb = logbookHref(w.query), where = h && hzRange(h), tool = h?.tool;
-    const state = w.paused ? 'Paused. It raises no alerts until you resume it.' : w.on_air ? `${plural(w.on_air, 'entry', 'entries')} on the air now` : 'Nothing it watches is on the air now';
+    const state = w.paused ? 'Paused. It raises no alerts until you resume it.' : w.on_air ? `${plural(w.on_air, 'entry', 'entries')} on the air now` : 'Nothing it looks for is on the air now';
     const none = unheard(w) && `<div class="unheard"><b>${tool === 'receiver' ? 'Nothing listens here by itself' : 'No radio listens here'}</b>
-      <p>${tool === 'receiver' ? `The Receiver hears ${where || 'it'} only while someone tunes to it, or at set times.` : tool && !where ? `No radio is with ${esc(toolName(tool))} now.` : `No radio${tool ? ` with ${esc(toolName(tool))}` : ''} is on ${where} now, so this watch stays silent.`}</p>
+      <p>${tool === 'receiver' ? `The Receiver hears ${where || 'it'} only while someone tunes to it, or at set times.` : tool && !where ? `No radio is with ${esc(toolName(tool))} now.` : `No radio${tool ? ` with ${esc(toolName(tool))}` : ''} is on ${where} now, so this task stays silent.`}</p>
       <button type="button" class="small" data-k="w-plan" data-do="plan">Schedule it</button></div>`;
     const by = h && !none && [...h.radios.map(n => esc(radioName(n))), ...h.bookings.map(bookingOf).filter(Boolean).map(b => `${esc(b.name)}<small>at its set times</small>`)];
     const facts = [`${plural(w.alerts_24h, 'alert', 'alerts')} in the last 24 hours`, w.last_alert && `the last one ${ago(w.last_alert)}`].filter(Boolean).join(', ');
@@ -429,14 +428,14 @@ const Schedule = (() => {
       <button type="button" class="x" data-k="d-x" data-do="close" aria-label="Close">${X}</button></div>
       <p class="lead">${sentence(w)}</p>${none || ''}
       <dl><dt>When</dt><dd>All the time</dd>${by?.length && !w.paused ? `<dt>Heard by</dt><dd>${by.join('<br>')}</dd>` : ''}<dt>Alerts</dt><dd>${facts}</dd>${w.created_by ? `<dt>Made by</dt><dd>${esc(w.created_by)}</dd>` : ''}</dl>
-      ${ASK ? `<div class="confirm" role="alertdialog" aria-label="Delete the watch"><span>Delete “${esc(w.name)}” for everyone? Its alerts stay on the record.</span>${btn('yes', 'Delete', 'small')}${btn('no', 'Keep it', 'act')}</div>`
+      ${ASK ? `<div class="confirm" role="alertdialog" aria-label="Delete the task"><span>Delete “${esc(w.name)}” for everyone? Its alerts stay on the record.</span>${btn('yes', 'Delete', 'small')}${btn('no', 'Keep it', 'act')}</div>`
       : `<div class="bk-acts">${btn('change', 'Change')}${btn('pause', w.paused ? 'Resume' : 'Pause')}${lb ? `<a class="act" href="${esc(lb)}">In the Logbook</a>` : ''}${btn('ask', 'Delete', 'act del')}</div>`}</section>`;
   }
   async function actWatch(id) {
     const w = WATCHES.find(x => x.id === SEL.watch); if (!w) return;
     if (id === 'ask' || id === 'no') { ASK = id === 'ask'; renderSide(); $('side').querySelector(ASK ? '[data-do="no"]' : '[data-do="ask"]')?.focus(); return; }
     if (id === 'change') return window.openForm(w);
-    if (id === 'plan') return schedule(w.query, w.name, false); // the watch itself tells what is heard then
+    if (id === 'plan') return schedule(w.query, w.name); // the task itself tells what is heard then
     try {
       if (id === 'yes') { await send('DELETE', `/api/labs/watches/${w.id}`); ASK = false; SEL = null; toast(`“${w.name}” is deleted. Its alerts stay on the record.`); }
       if (id === 'pause') await send('PATCH', `/api/labs/watches/${w.id}`, { paused: !w.paused });
@@ -451,20 +450,20 @@ const Schedule = (() => {
     if (b.next) return SLOTS.find(x => x.booking === b.id && at(x.start) === at(b.next.start)) || { booking: b.id, tool: b.tool, radio: b.radio, start: b.next.start, end: b.next.end, paused: b.paused };
     return b.last ? { booking: b.id, tool: b.tool, radio: b.last.radio, start: b.last.start, end: b.last.end, run: b.last } : null;
   }
+  // Where what a booking heard is kept.
+  const whereTo = (b, c = '') => (b.tool === 'receiver' ? `<a${c} href="/logbook/?source=receiver&f=${b.freq_hz - 5e3}-${b.freq_hz + 5e3}">In the Logbook</a>` : b.tool === 'satellites' ? `<a${c} href="/tools/satellites/">In Satellites</a>`
+    : `<a${c} href="/logbook/?source=${esc(b.tool)}">In the Logbook</a>`);
   function detailsHTML() {
     if (!LOADED) return '';
     const s = shownSlot(), b = bookingOf(SEL.booking);
     if (!s) { SEL = null; return ''; }
     const [cls, dot, words] = stateOf(s), a = at(s.start), z = at(s.end), m = made(s), d = radioOf(s.radio), going = cls === 'on', next = cls === 'next', paused = cls === 'pause';
     const other = z0 => (ZONE === 'UTC' ? `${new Date(z0).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} my time` : `${new Date(z0).toLocaleTimeString([], { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' })} UTC`);
-    const link = s.tool === 'receiver' ? `<a href="/logbook/?source=receiver&f=${b.freq_hz - 5e3}-${b.freq_hz + 5e3}">In the Logbook</a>` : s.tool === 'satellites' ? '<a href="/tools/satellites/">In Satellites</a>'
-      : `<a href="/logbook/?source=${esc(s.tool)}">In the Logbook</a>`;
-    const file = s.run?.file && /^\/tools\/[\w./-]+$/.test(s.run.file) ? `<a href="${esc(s.run.file)}">The latest file</a>, ` : '';
     const rows = [['When', `${esc(range(a, z))}<small>${length(Math.round((z - a) / MIN))}, from ${other(a)}${b.repeat ? `, ${REPEAT[b.repeat]}` : ''}</small>`],
       ['Radio', `${esc(radioName(s.radio))}${antennaOf(d) ? `<small>${esc(antennaOf(d))}</small>` : ''}`],
       what(b) && [s.tool === 'receiver' ? 'Frequency' : 'Listens on', esc(what(b)) + (b.trigger === 'signal' ? '<small>only while there is a signal</small>' : '')],
       ['Afterwards', esc(b.then === 'free' ? 'the radio is left free' : b.then ? `the radio stays with ${toolName(b.then)}` : d?.assigned_to ? `back to ${toolName(d.assigned_to)}` : 'the radio is free')],
-      ['Alerts', b.watch ? 'On, to what it hears' : 'Off'], s.run && !next && cls !== 'skip' && ['Made', `${esc(m || (going ? 'nothing yet' : 'nothing'))}<small>${file}${link}</small>`]].filter(Boolean);
+      ['Alerts', b.watch ? 'On, to what it hears' : 'Off'], s.run && !next && cls !== 'skip' && ['Made', `${esc(m || (going ? 'nothing yet' : 'nothing'))}<small>${whereTo(b)}</small>`]].filter(Boolean);
     const btn = (id, l, c = '') => `<button type="button" class="${c}" data-k="d-${id}" data-do="${id}">${l}</button>`;
     const acts = going ? [btn('stop', 'Stop now'), b.tool === 'satellites' ? '' : btn('more', '30 min longer'), btn('after', 'Schedule what comes after', 'act')]
       : paused ? [btn('resume', 'Resume'), btn('edit', 'Change'), btn('del', 'Delete', 'act del')]
@@ -477,7 +476,7 @@ const Schedule = (() => {
   }
   // Whether what is being filled in, here or in the page's form, can be left; it is closed then.
   function leave() { if (F && !leaveForm() || !leaveEdit()) return false; F = null; PLAN = null; ASK = false; return true; }
-  // Shows a watch from the list or another page: { watch } or { booking }, or null for none.
+  // Shows a task from the list or another page: { watch } or { booking }, or null for none.
   function pick(x) {
     if (!leave()) return;
     SEL = x; render();
@@ -525,25 +524,25 @@ const Schedule = (() => {
   const nextQuarter = () => Math.ceil((Date.now() + 2 * MIN) / (15 * MIN)) * 15 * MIN;
   function openForm(o = {}) {
     if (!leaveEdit()) return;
-    F = { id: 0, tool: '', settings: {}, freq: '', as: '', from: null, trigger: 'time', start: nextQuarter(), minutes: 60, repeat: '', radio: '', then: '', alert: false, name: '', lo: 0, hi: 0, pass: null, group: '', passes: null, more: false, ...o };
+    F = { id: 0, tool: '', settings: {}, freq: '', as: '', from: null, trigger: 'time', start: nextQuarter(), minutes: 60, repeat: '', radio: '', then: '', alert: false, name: '', lo: 0, hi: 0, pass: null, group: '', passes: null, more: false, about: null, ...o };
     F.lane = F.radio; F.first = JSON.stringify(plain()); PLAN = null; SEL = null;
     show(F.start); renderBar(); renderForm(); whenChanged();
-    $('side').scrollTop = 0; $('side').querySelector(F.tool ? 'input, select' : '.tools button:not(:disabled)')?.focus({ preventScroll: innerWidth > 1080 });
+    $('side').scrollTop = 0; $('side').querySelector(F.tool ? 'input, select' : F.about ? '#bf-all' : '.tools button:not(:disabled)')?.focus({ preventScroll: innerWidth > 1080 });
     if (F.tool === 'satellites' && !F.id) loadPasses();
   }
   function fromBooking(b) {
     return { ...tuned(b.freq_hz, b.mode, b.decoder, b.low_hz, b.high_hz, b.pick_hz), tool: b.tool, settings: { ...b.settings }, trigger: b.trigger, start: at(b.start),
       minutes: b.minutes, repeat: b.repeat, radio: b.radio, then: b.then, alert: !!b.watch, name: b.name, lo: b.lo_hz, hi: b.hi_hz, zone: b.zone };
   }
-  const plain = () => ({ ...F, first: 0, passes: 0, lane: 0, more: 0, zone: 0 });
+  const plain = () => ({ ...F, about: 0, first: 0, passes: 0, lane: 0, more: 0, zone: 0 });
   const dirty = () => F && JSON.stringify(plain()) !== F.first && (F.tool || F.name);
   const leaveForm = () => !dirty() || confirm(F.id ? 'Leave without saving the changes?' : 'Leave without scheduling it?');
-  function closeForm() { F = null; PLAN = null; render(); $('bk-new').focus({ preventScroll: true }); }
+  function closeForm() { F = null; PLAN = null; render(); remember(); $('bk-new').focus({ preventScroll: true }); }
   const fieldWhen = f => { if (!f.when) return true; const [k, v] = f.when.split('='); const g = fieldsOf(F.tool).find(x => x.key === k); return (F.settings[k] || defaultOf(g, radioOf(draftRadio())?.driver)) === v; };
   function autoName() {
-    if (F.tool === 'receiver') return F.freq ? `${F.freq.replace(',', '.')} MHz` : 'New watch';
-    if (F.tool === 'observatory') return F.settings.ranges ? `${nice(fromRanges(F.settings.ranges))}${/[a-z]/i.test(fromRanges(F.settings.ranges)) ? '' : ' MHz'}`.slice(0, 64) : 'New watch';
-    return F.pass?.name || (F.tool ? toolName(F.tool) : 'New watch');
+    if (F.tool === 'receiver') return F.freq ? `${F.freq.replace(',', '.')} MHz` : 'New task';
+    if (F.tool === 'observatory') return F.settings.ranges ? `${nice(fromRanges(F.settings.ranges))}${/[a-z]/i.test(fromRanges(F.settings.ranges)) ? '' : ' MHz'}`.slice(0, 64) : 'New task';
+    return F.pass?.name || (F.tool ? toolName(F.tool) : 'New task');
   }
   function settingHTML(f) {
     const kind = radioOf(draftRadio())?.driver, def = defaultOf(f, kind), v = F.settings[f.key] ?? '', hide = fieldWhen(f) ? '' : ' hidden';
@@ -565,17 +564,21 @@ const Schedule = (() => {
     }
     if (t === 'observatory') return `<label class="f"><span>Band, in MHz</span><input id="bf-band" autocomplete="off" spellcheck="false" value="${esc(fromRanges(F.settings.ranges))}" placeholder="88 – 108, or several: 118-137, 144-146"></label>
       <div class="picks" role="group" aria-label="Common bands">${BANDS.map(([n, r]) => `<button type="button" data-band="${r}" aria-pressed="${fromRanges(F.settings.ranges) === r}">${n}</button>`).join('')}</div>`;
-    if (t === 'satellites') return F.id ? `<p class="hint">A pass comes at its own time. To take another one, delete this watch and make one for that.</p>` : '<div id="bf-passes"></div>';
+    if (t === 'satellites') return F.id ? `<p class="hint">A pass comes at its own time. To take another one, delete this task and make one for that.</p>` : '<div id="bf-passes"></div>';
     return first ? settingHTML(first) : '';
   }
   function renderForm() {
     if (!F) return;
     const side = $('side'); side.dataset.html = '';
     const usable = TOOLS.filter(t => !t.radioless && t.status !== 'planned').sort((a, b) => (ORDER.indexOf(a.id) + 99) % 99 - (ORDER.indexOf(b.id) + 99) % 99);
-    const top = `<div class="top"><h2>${F.id ? 'Change the watch' : 'New watch'}</h2><button type="button" class="x" id="bf-x" aria-label="Close">${X}</button></div>`;
+    const top = `<div class="top"><h2>${F.id ? 'Change the task' : 'New task'}</h2><button type="button" class="x" id="bf-x" aria-label="Close">${X}</button></div>`;
     if (!F.tool) {
-      side.innerHTML = `<section><form class="bkf" id="bkf" autocomplete="off">${top}<p class="lead" style="margin-bottom:12px">${F.lane ? `${esc(radioName(F.lane))}, ${esc(range(F.start, F.start + F.minutes * MIN))}. ` : ''}${F.lane ? 'What should it do?' : 'What should it do, and when?'}</p>
-        ${F.lane ? '' : `<button type="button" class="all-time" id="bf-all">${BELL}<b>Alert me, all the time</b><small>to anything the tools hear; it takes no radio</small></button><p class="lbl" style="margin:12px 0 6px">Or take a radio at set times</p>`}<div class="tools">${usable.map(t => `<button type="button" data-tool="${esc(t.id)}"${t.status === 'available' ? '' : ' disabled'}>${Diphy.iconSVG(t.icon, 18)}<b>${esc(JOB[t.id]?.[0] || t.name)}</b><small>${t.status === 'available' ? esc(JOB[t.id]?.[1] || '') : 'not running'}</small></button>`).join('')}</div></form></section>`;
+      const fits = F.about ? ways(F.about) : new Map(), fit = [...fits.keys()].map(id => usable.find(t => t.id === id)).filter(Boolean);
+      const tile = (t, say) => `<button type="button" data-tool="${esc(t.id)}"${t.status === 'available' ? '' : ' disabled'}>${Diphy.iconSVG(t.icon, 18)}<b>${esc(JOB[t.id]?.[0] || t.name)}</b><small>${t.status === 'available' ? esc(say || '') : 'not running'}</small></button>`;
+      side.innerHTML = `<section><form class="bkf" id="bkf" autocomplete="off">${top}${F.about ? aboutHTML() : `<p class="lead" style="margin-bottom:12px">${F.lane ? `${esc(radioName(F.lane))}, ${esc(range(F.start, F.start + F.minutes * MIN))}. ` : ''}${F.lane ? 'What should it do?' : 'What should it do, and when?'}</p>`}
+        ${F.lane ? '' : `<button type="button" class="all-time" id="bf-all">${BELL}<b>Alert me, all the time</b><small>${F.about ? 'when it comes on the air, changes or goes quiet' : 'to anything the tools hear'}; it takes no radio</small></button>`}${
+        fit.length ? `<p class="lbl gap">Or take a radio for it at set times</p><div class="tools one">${fit.map(t => tile(t, fits.get(t.id).say)).join('')}</div>` : ''}${
+        F.lane ? '' : `<p class="lbl gap">${fit.length ? 'Something else at set times' : 'Or take a radio at set times'}</p>`}<div class="tools">${usable.filter(t => !fits.has(t.id)).map(t => tile(t, JOB[t.id]?.[1])).join('')}</div></form></section>`;
       renderLanes(); return;
     }
     const rest = fieldsOf(F.tool).filter(f => f.key !== FIRST[F.tool] && !TAKEN.includes(f.key)), sat = F.tool === 'satellites';
@@ -676,9 +679,9 @@ const Schedule = (() => {
   }
   function renderPasses() {
     const box = $('bf-passes'); if (!box) return;
-    const p = F.passes, groups = [['', 'Weather'], ['weather-l', 'Weather, L band'], ['amateur', 'Amateur and ISS']];
+    const p = F.passes, groups = [...(F.about && F.sat ? [[F.sat, F.about.name || 'This one']] : []), ['', 'Weather'], ['weather-l', 'Weather, L band'], ['amateur', 'Amateur and ISS']];
     const scroll = box.querySelector('.passes-l')?.scrollTop || 0;
-    box.innerHTML = (sims() ? '' : `<div class="picks" role="group" aria-label="Satellites" style="margin-bottom:8px">${groups.map(([v, l]) => `<button type="button" data-group="${v}" aria-pressed="${F.group === v}">${l}</button>`).join('')}</div>`)
+    box.innerHTML = (sims() && !F.sat ? '' : `<div class="picks" role="group" aria-label="Satellites" style="margin-bottom:8px">${groups.map(([v, l]) => `<button type="button" data-group="${v}" aria-pressed="${F.group === v}">${l}</button>`).join('')}</div>`)
       + (!p ? '<p class="hint">Working out the passes…</p>' : p.error ? '<p class="hint">The passes could not be read. Is Satellites running?</p>'
       : p.need_location ? `<label class="f"><span>Where your antenna is</span><input id="bf-loc" placeholder="52.31, 4.77" autocomplete="off"></label><p class="hint">Latitude and longitude, to predict the passes. Enter shows them.</p>`
       : p.passes.length ? `<ul class="passes-l">${p.passes.map((x, i) => `<li><button type="button" data-pass="${i}" aria-pressed="${F.pass?.norad === x.norad && F.pass?.aos === x.aos}"><b>${esc(x.name)}</b><span class="el">${Math.round(x.max_el)}° up</span><small>${esc(range(at(x.aos), at(x.los)))}</small><small>${x.max_el >= 40 ? 'high' : x.max_el >= 20 ? 'fair' : 'low'}</small></button></li>`).join('')}</ul>`
@@ -737,7 +740,7 @@ const Schedule = (() => {
     let wheel = null, drawn = 0; // drawn: once a frame, however many events a trackpad sends
     body.addEventListener('wheel', e => { if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || DRAG) return; e.preventDefault(); FROM = from() + e.deltaX / Math.max(200, body.clientWidth - 196) * SPAN * HOUR; drawn ||= requestAnimationFrame(() => { drawn = 0; renderBar(); renderLanes(); }); clearTimeout(wheel); wheel = setTimeout(load, 250); }, { passive: false });
     addEventListener('resize', () => { renderLanes(); });
-    addEventListener('keydown', e => { if (e.key !== 'Escape' || e.target.closest?.('#pane')) return; if (DRAG) return cancel(); if (e.defaultPrevented || document.querySelector('dialog[open], .radios-sheet:not([hidden])')) return; if (MODE === 'edit') { leaveEdit(); return; } if (F) { if (leaveForm()) closeForm(); } else if (SEL) { SEL = null; render(); } });
+    addEventListener('keydown', e => { if (e.key !== 'Escape' || MODE === 'edit' && e.target.closest?.('#pane')) return; if (DRAG) return cancel(); if (e.defaultPrevented || document.querySelector('dialog[open], .radios-sheet:not([hidden])')) return; if (MODE === 'edit') { leaveEdit(); return; } if (F) { if (leaveForm()) closeForm(); } else if (SEL) { SEL = null; render(); } });
     addEventListener('beforeunload', e => { if (F && dirty()) e.preventDefault(); });
 
     side.addEventListener('click', e => {
@@ -750,9 +753,9 @@ const Schedule = (() => {
       if (b.dataset.fill) { const r = restOf(radioOf(b.dataset.fill), slotsOn(b.dataset.fill)).find(x => !x[2]), a = Math.max(nextQuarter(), r[0]); return openForm({ radio: b.dataset.fill, start: a, minutes: Math.min(60, Math.max(5, (r[1] - a) / MIN)) }); }
       if (b.dataset.give) { const s = body.querySelector(`[data-else="${CSS.escape(b.dataset.give)}"]`); s.focus(); try { s.showPicker(); } catch { /* it has the focus */ } return; }
       if (!F) return;
-      if (b.id === 'bf-all') { F = null; PLAN = null; render(); return window.openForm(null); }
-      if (b.dataset.tool) { F.tool = b.dataset.tool; F.settings = {}; if (F.tool === 'receiver') F.minutes = Math.min(F.minutes, 240); renderForm(); changed(); if (F.tool === 'satellites') loadPasses(); side.querySelector('.blk-sec input, .blk-sec select')?.focus({ preventScroll: true }); return; }
-      if (b.id === 'bf-tool') { F.tool = ''; F.settings = {}; F.pass = null; PLAN = null; renderForm(); side.querySelector('.tools button:not(:disabled)').focus(); return; }
+      if (b.id === 'bf-all') { const a = F.about; F = null; PLAN = null; render(); return window.openForm(null, a || {}); }
+      if (b.dataset.tool) { F.tool = b.dataset.tool; F.settings = {}; Object.assign(F, F.about && ways(F.about).get(F.tool)?.form); if (F.tool === 'receiver') F.minutes = Math.min(F.minutes, 240); renderForm(); changed(); if (F.tool === 'satellites') loadPasses(); side.querySelector('.blk-sec input, .blk-sec select')?.focus({ preventScroll: true }); return; }
+      if (b.id === 'bf-tool') { F.tool = ''; F.settings = {}; F.pass = null; F.group = F.sat = ''; F.passes = null; PLAN = null; renderForm(); side.querySelector('.tools button:not(:disabled)')?.focus(); return; }
       if (b.id === 'bf-cancel') return closeForm();
       if (b.id === 'bf-x') { if (leaveForm()) closeForm(); return; }
       if (b.dataset.len) { F.minutes = +b.dataset.len; whenChanged(); return; }
@@ -781,21 +784,57 @@ const Schedule = (() => {
     side.addEventListener('submit', e => { e.preventDefault(); submit(); });
   }
 
-  // Makes a watch at set times of the filters of one that looks all the time: on the tool and
-  // the frequencies they say. alert: whether it tells what it hears, when no other watch does.
-  function schedule(query, name, alert) {
-    const p = new URLSearchParams(query), o = { name, alert }, ids = list(p.get('entity')), e = ENTITIES.get(ids[0]), a = e ? Heard.attrsOf(e) : {};
+  // What a task can be made about, from the Logbook or another page: { query, name, … }, the filters
+  // of one entry, several, or a range. ways gives the tools that suit it, the best first, each with
+  // what the form starts from (form) and that in words (say).
+  function ways(about) {
+    const p = new URLSearchParams(about.query), out = new Map(), es = entitiesOf(p).map(id => ENTITIES.get(String(id))).filter(Boolean);
     const one = k => { const v = list(p.get(k)); return v.length === 1 && !v[0].startsWith('!') ? v[0] : ''; };
-    const receive = (hz, how) => { const [mode, dec] = (how || '').split('+'); Object.assign(o, tuned(hz, mode, dec)); };
-    const band = (lo, hi) => Object.assign(o, banded(lo, hi));
-    const lo = +p.get('lo'), hi = +p.get('hi');
-    if (e?.kind === 'band') band(+a.lo_hz || +a.lo, +a.hi_hz || +a.hi);
-    else if (e && ['receiver', 'observatory'].includes(e.source) && e.freq_hz) receive(e.freq_hz, Heard.mode(e.name, a, e.freq_hz));
-    else if (e) o.tool = e.source;
-    else if (lo > 0 && hi > lo) { if (hi - lo <= 30e3) receive((lo + hi) / 2, ''); else band(lo, hi); }
-    else o.tool = one('source') || TOOLS.find(t => t.hears?.includes(one('kind')))?.id || '';
-    if (!toolOf(o.tool) || toolOf(o.tool).radioless) o.tool = '';
-    openForm(o);
+    const receive = (hz, how) => { const [mode, dec] = (how || '').split('+'), form = about.tuned || tuned(hz, mode, dec); out.set('receiver', { form, say: [mhz(hz), AS[form.as]?.[0]].filter(Boolean).join(', ') }); };
+    // A signal alone is watched with a little room around it, and ranges that meet are one.
+    const watch = rs => {
+      const wide = rs.map(([lo, hi]) => { const m = (lo + hi) / 2, h = Math.max((hi - lo) / 2, 1e5); return [Math.max(0, m - h), m + h]; }).sort((x, y) => x[0] - y[0]), met = [];
+      for (const [lo, hi] of wide) { const l = met.at(-1); if (l && lo <= l[1]) l[1] = Math.max(l[1], hi); else met.push([lo, hi]); }
+      if (!met.length || met.length > 12) return;
+      const form = banded(met);
+      out.set('observatory', { form, say: met.length > 2 ? `${met.length} bands` : what(form) });
+    };
+    const radioed = [], others = [];
+    for (const e of es) {
+      const a = Heard.attrsOf(e), lo = +a.lo_hz, hi = +a.hi_hz, f = e.freq_hz, w = +a.bandwidth_hz || 0;
+      if (e.kind === 'band' && hi > lo) radioed.push([lo, hi]);
+      else if (['receiver', 'observatory'].includes(e.source) && f) { if (es.length === 1) receive(f, Heard.mode(e.name, a, f)); radioed.push([f - w / 2, f + w / 2]); }
+      else others.push(e);
+    }
+    for (const e of others) {
+      const norad = Heard.attrsOf(e).norad, sat = es.length === 1 && e.source === 'satellites' && norad ? String(norad) : '';
+      if (takesRadio(e.source)) out.set(e.source, { form: sat ? { group: sat, sat } : {}, say: sat ? 'its next passes' : JOB[e.source]?.[1] });
+    }
+    const lo = +p.get('lo'), hi = +p.get('hi'), id = one('source') || TOOLS.find(t => t.hears?.includes(one('kind')))?.id;
+    if (!es.length && lo > 0 && hi > lo) {
+      const fm = lo > 87e6 && hi < 108.5e6;
+      if (hi - lo <= (fm ? 25e4 : 3e4)) receive((lo + hi) / 2, fm ? 'wfm' : '');
+      radioed.push([lo, hi]);
+    } else if (!es.length && takesRadio(id)) out.set(id, { form: {}, say: JOB[id]?.[1] });
+    watch(radioed);
+    return out;
+  }
+  // What the form is about, with the tasks that are on it already.
+  function aboutHTML() {
+    const { name, query } = F.about, ids = entitiesOf(query), e = ids.length === 1 && ENTITIES.get(ids[0]);
+    const hz = e && e.kind !== 'band' && ['receiver', 'observatory'].includes(e.source) ? e.freq_hz : 0;
+    const row = (k, id, n, sub) => `<button type="button" class="row" data-${k}="${id}"><span class="sdot" aria-hidden="true"></span><span class="nm">${esc(n)}</span><span class="n"></span><span class="sub">${esc(sub)}</span></button>`;
+    const on = ids.length !== 1 ? [] : [...always().filter(w => entitiesOf(w.query).includes(ids[0])).map(w => row('watch', w.id, w.name, w.paused ? 'Paused' : 'All the time')),
+      ...BOOKINGS.filter(b => hz && b.next && b.tool === 'receiver' && Math.abs(b.freq_hz - hz) <= 5e3).map(b => row('booking', b.id, b.name, `${range(at(b.next.start), at(b.next.end))}${b.repeat ? ', ' + REPEAT[b.repeat] : ''}`))];
+    return `<div class="about"><b>${esc(name || cap(describe(query)))}</b>${e ? `<small>${esc(cap(entFacts(e)))}</small>` : ''}</div>
+      ${on.length ? `<div class="agenda on-it"><p class="lbl">On it already</p>${on.join('')}</div>` : ''}<p class="lead" style="margin-bottom:10px">What should ${on.length ? 'the new task' : 'it'} do?</p>`;
+  }
+  // Asks what to do about something: everything a task can do, with what is known filled in.
+  function planFor(about) { const name = (about.name || '').slice(0, 64); openForm({ about: { ...about, name }, name, alert: !!about.alert }); }
+  // Goes straight to the way that suits a task that looks all the time, when nothing hears it.
+  function schedule(query, name) {
+    const about = { query, name }, [tool, way] = [...ways(about)][0] || ['', {}];
+    openForm({ about, name, ...way.form, tool });
   }
 
   // ---------------------------------------------------------------- in and out
@@ -808,14 +847,15 @@ const Schedule = (() => {
     const tool = p.get('book');
     if (tool === null) return;
     history.replaceState(null, '', location.pathname);
-    const o = { tool: toolOf(tool) && !toolOf(tool).radioless ? tool : '' }, hz = +p.get('f');
+    const o = { tool: takesRadio(tool) ? tool : '' }, hz = +p.get('f');
     if (tool === 'receiver' && hz > 0) {
+      o.about = { query: `lo=${Math.round(hz) - 5000}&hi=${Math.round(hz) + 5000}`, name: '' }; // for Something else
       const word = k => (p.get(k) || '').toLowerCase(), hzOf = k => Math.round(+p.get(k)) || 0;
-      Object.assign(o, tuned(hz, word('mode'), word('dec'), hzOf('low'), hzOf('high'), hzOf('pick')));
+      Object.assign(o, o.about.tuned = tuned(hz, word('mode'), word('dec'), hzOf('low'), hzOf('high'), hzOf('pick')));
     }
-    if (tool === 'observatory' && +p.get('hi') > +p.get('lo')) Object.assign(o, banded(+p.get('lo'), +p.get('hi')));
+    if (tool === 'observatory' && +p.get('hi') > +p.get('lo')) Object.assign(o, banded([[+p.get('lo'), +p.get('hi')]]));
     if (p.get('name')) o.name = p.get('name').slice(0, 64);
     openForm(o);
   }
-  return { open, select: pick, schedule, bookings: () => BOOKINGS, refresh() { if (LOADED && !DRAG) { renderLanes(); renderSide(); } } };
+  return { open, select: pick, openAt: select, plan: planFor, about: () => !!F?.about, stateOf, made, range, hm, radioName, icon, logbook: id => { const b = bookingOf(id); return b ? whereTo(b, ' class="act"') : ''; }, bookings: () => BOOKINGS, refresh() { if (LOADED && !DRAG) { renderLanes(); renderSide(); } } };
 })();

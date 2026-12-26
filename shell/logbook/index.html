@@ -239,7 +239,7 @@
   .tg:focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
   td.f { color: var(--strong); white-space: nowrap; }
   td.t, td.a { color: var(--text-soft); white-space: nowrap; }
-  /* A row's actions: icon buttons (open it in the Receiver, the map, its tool; watch it), named on hover. */
+  /* A row's actions: icon buttons (open it in the Receiver, the map, its tool; a task on it), named on hover. */
   td.acts { white-space: nowrap; text-align: right; }
   .ibtn { display: inline-grid; place-items: center; width: 28px; height: 26px; margin-left: 4px; vertical-align: middle; border-radius: 6px;
     background: var(--panel2); border: 1px solid var(--line); color: var(--text-soft); text-decoration: none; }
@@ -450,7 +450,7 @@
     table { table-layout: fixed; }
     thead th:nth-child(2) { width: 30px; }
     thead th:nth-child(4) { width: 96px; }
-    thead th:nth-child(11) { width: 72px; } /* "Map" and the watch icon */
+    thead th:nth-child(11) { width: 72px; } /* "Map" and the task icon */
     .show-s { display: inline; }
     tbody td, thead th { padding-left: 5px; padding-right: 5px; overflow: hidden; }
     thead th button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -472,7 +472,7 @@
 <div class="shell" id="shell">
   <nav class="rail" id="rail" aria-label="Views and filters">
     <section class="views" aria-labelledby="views-h">
-      <h2 id="views-h">Views<span class="sp"></span><button type="button" class="link" id="save-view" hidden title="Save the filters now applied as a view for the whole team">Save as view</button><a class="link" id="watch-view" hidden style="margin-left:10px" title="Get an alert when an entry these filters let through comes on the air, changes or goes quiet">Watch</a><button type="button" class="small" id="rail-done">Done</button></h2>
+      <h2 id="views-h">Views<span class="sp"></span><button type="button" class="link" id="save-view" hidden title="Save the filters now applied as a view for the whole team">Save as view</button><a class="link" id="watch-view" hidden style="margin-left:10px" title="Plan a task on what these filters show: an alert, or a radio at set times">Plan a task</a><button type="button" class="small" id="rail-done">Done</button></h2>
       <div id="views"></div>
       <form id="save-view-form" hidden><input id="save-view-name" maxlength="64" placeholder="Name this view" aria-label="Name of the new view" autocomplete="off" /><button class="primary small">Save</button></form>
     </section>
@@ -506,7 +506,7 @@
       <span><b class="n" id="bulk-n">0</b> selected</span>
       <button type="button" id="bulk-fav"></button>
       <button type="button" id="bulk-tag" aria-haspopup="listbox">Tags…</button>
-      <button type="button" id="bulk-watch" title="One watch for the selected entries: an alert when one comes on the air or is identified">Watch these</button>
+      <button type="button" id="bulk-watch" title="One task for the selected entries: an alert, or a radio at set times">Plan a task</button>
       <button type="button" id="bulk-remove" title="Remove the selected entries from the Logbook">Remove…</button>
       <button type="button" class="link" id="bulk-none">Select none</button>
     </div>
@@ -579,7 +579,7 @@ const ICON = {
   orbit: '<circle cx="12" cy="12" r="2.5"/><ellipse cx="12" cy="12" rx="9.5" ry="4.5" transform="rotate(-30 12 12)"/>',
   pulse: '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
   gauge: '<path d="M4 17a8 8 0 1 1 16 0M12 17l4-5M8.5 9.5l.01.01M12 8v.01M15.5 9.5v.01"/>',
-  glasses: '<circle cx="6.5" cy="15" r="3.5"/><circle cx="17.5" cy="15" r="3.5"/><path d="M10 15c1.3-1.2 2.7-1.2 4 0M3 15l2-8h2.5M21 15l-2-8h-2.5"/>',
+  plan: Diphy.ICONS.plan, planned: Diphy.ICONS.planned,
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   paw: '<path d="M8 17.5c0-2.5 1.8-4.5 4-4.5s4 2 4 4.5c0 1.6-1.3 2.5-2.6 2.5-.6 0-.9-.3-1.4-.3s-.8.3-1.4.3C9.3 20 8 19.1 8 17.5z"/><circle cx="6.5" cy="11" r="1.6"/><circle cx="9.5" cy="7" r="1.6"/><circle cx="14.5" cy="7" r="1.6"/><circle cx="17.5" cy="11" r="1.6"/>',
 };
@@ -723,7 +723,7 @@ const VIEWS = [
   { id: 'fresh', name: 'New in the last 24 h', ic: svg('<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>', 13), f: { first: '24h' } },
   { id: 'unknown', name: 'Nobody knows what it is', ic: svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6M12 17h.01"/>', 13), f: { app: ['none'], ident: 'no' } },
   { id: 'notes', name: 'With notes', ic: svg(NOTE_ICON, 13), f: { note: 'yes' } },
-  { id: 'watched', name: 'Watched', ic: svg(ICON.glasses, 13), f: { watched: 'yes' } },
+  { id: 'watched', name: 'With a task', ic: svg(ICON.planned, 13), f: { watched: 'yes' } },
   { id: 'fav', name: 'Favorites', ic: `<span style="color:var(--star)">${star(true, 13)}</span>`, f: { tag: ['favorite'] } },
 ].map(v => ({ ...v, q: query({ ...blank(), ...v.f }) }));
 let SAVED = []; // [{id, name, query}]
@@ -740,7 +740,7 @@ function renderViews() {
   }).join('');
   $('save-view').hidden = !!cur || !query(F);
   $('watch-view').hidden = !query(F);
-  $('watch-view').href = '/watch/?' + new URLSearchParams({ new: apiParams().toString(), name: cur?.saved ? cur.name : '' });
+  $('watch-view').href = '/planner/?' + new URLSearchParams({ new: apiParams().toString(), name: cur?.saved ? cur.name : '' });
   for (const b of $('rail').querySelectorAll('.vw[aria-current="true"] .go')) b.setAttribute('aria-current', 'page');
 }
 $('views').addEventListener('click', async e => {
@@ -812,7 +812,7 @@ function renderFacets() {
   for (const [k, title, name, lead] of LIST_FACETS) out.push(sec(k, title, activeIn(k), listBody(k, name, lead)));
   out.push(sec('note', 'Notes', F.note ? 1 : 0, yesNo('note', 'Has a note', 'No note')));
   out.push(sec('ident', 'Identified', F.ident ? 1 : 0, yesNo('ident', 'Identified by someone', 'Not identified yet')));
-  out.push(sec('watched', 'Watched', F.watched ? 1 : 0, yesNo('watched', 'A watch on it', 'No watch on it')));
+  out.push(sec('watched', 'Task', F.watched ? 1 : 0, yesNo('watched', 'A task on it', 'No task on it')));
   out.push(sec('since', 'Heard', F.since ? 1 : 0, segBody('since', SINCE, 'Last heard within')));
   out.push(sec('first', 'First heard', F.first ? 1 : 0, segBody('first', SINCE, 'First heard within')));
   out.push(sec('minh', 'Times heard', F.minh ? 1 : 0, segBody('minh', MINH, 'At least')));
@@ -1012,7 +1012,7 @@ function chips() {
   if (F.bw) out.push({ k: 'bw', title: 'Bandwidth', text: fmtRange(F.bw), drop: () => { F.bw = null; } });
   if (F.ident) out.push({ k: 'ident', title: 'Identified', text: F.ident === 'yes' ? 'yes' : 'not yet', drop: () => { F.ident = ''; } });
   if (F.note) out.push({ k: 'note', title: 'Note', text: F.note === 'yes' ? 'has one' : 'none', drop: () => { F.note = ''; } });
-  if (F.watched) out.push({ k: 'watched', title: 'Watched', text: F.watched === 'yes' ? 'yes' : 'no', drop: () => { F.watched = ''; } });
+  if (F.watched) out.push({ k: 'watched', title: 'Task', text: F.watched === 'yes' ? 'yes' : 'no', drop: () => { F.watched = ''; } });
   const span = v => SINCE.find(x => x[0] === v)?.[1].replace('d', 'days').replace('h', 'h') || v;
   if (F.since) out.push({ k: 'since', title: 'Heard in', text: `the last ${span(F.since)}`, drop: () => { F.since = ''; } });
   if (F.first) out.push({ k: 'first', title: 'First heard in', text: `the last ${span(F.first)}`, drop: () => { F.first = ''; } });
@@ -1227,24 +1227,25 @@ function describe(e, a) {
   return bits.filter(Boolean).join(' · ');
 }
 const shownName = e => e.notes?.label || e.name || e.key;
-// The Watchlist's form for a new watch on these entries, named after them. A band (saved
+// The Planner's new task on these entries, named after them: it asks what to do about them. A band (saved
 // from the Observatory) is heard while any signal in it is on the air, identified or not:
-// its watch alerts when the band wakes up and when it goes quiet.
+// its task alerts when the band wakes up and when it goes quiet.
 function watchHref(rows) {
   if (rows.some(e => e.kind === 'band')) {
     if (rows.length > 1) return '';
-    return '/watch/?' + new URLSearchParams({ new: 'entity=' + rows[0].id, name: shownName(rows[0]).slice(0, 64) });
+    return '/planner/?' + new URLSearchParams({ new: 'entity=' + rows[0].id, name: shownName(rows[0]).slice(0, 64) });
   }
   const names = rows.map(shownName);
   let name = names.length <= 2 ? names.join(' and ') : `${names[0]}, ${names[1]} and ${names.length - 2} more`;
   if (name.length > 64) name = name.slice(0, 63) + '…';
-  return '/watch/?' + new URLSearchParams({ new: 'entity=' + rows.map(e => e.id).join(','), name, identified: 1 });
+  return '/planner/?' + new URLSearchParams({ new: 'entity=' + rows.map(e => e.id).join(','), name, identified: 1 });
 }
-// The glasses on a row: lit when a watch names the entry, and then they open that watch.
+// The calendar on a row and on the open entry: everything a task can do about it, in the Planner,
+// which also lists the tasks on it. Lit, with a check, when a task names the entry.
 function watchLink(e, name) {
-  const w = e.watches?.[0];
-  if (w) return `<a class="ibtn on" href="/watch/?w=${w.id}" aria-label="Watched by ${esc(w.name)}: open the watch" title="Watched by “${esc(w.name)}”${e.watches.length > 1 ? ` and ${e.watches.length - 1} more` : ''}: open the watch">${svg(ICON.glasses, 16)}</a>`;
-  return `<a class="ibtn" href="${esc(watchHref([e]))}" aria-label="Watch ${esc(name)}" title="Watch: get an alert when it comes on the air, is identified or goes quiet">${svg(ICON.glasses, 16)}</a>`;
+  const w = e.watches?.[0], label = `Plan a task on ${name}${w ? `. It is on the task ${w.name}` : ''}`;
+  const title = w ? `On the task “${w.name}”${e.watches.length > 1 ? ` and ${e.watches.length - 1} more` : ''}: open it, or plan another` : 'Plan a task: alert you to it, or have a radio record, decode or watch it at set times';
+  return `<a class="ibtn${w ? ' on' : ''}" href="${esc(watchHref([e]))}" aria-label="${esc(label)}" title="${esc(title)}">${svg(w ? ICON.planned : ICON.plan, 16)}</a>`;
 }
 // The icon for what an action opens (Heard.action's label).
 const ACT_ICON = { Receiver: ICON.play, Map: ICON.map, Passes: ICON.orbit, Detections: ICON.pulse, Readings: ICON.gauge };
@@ -1329,7 +1330,7 @@ $('bulk-none').onclick = () => { SEL.clear(); render(); };
 $('bulk-fav').onclick = () => toggleTag([...SEL], FAVORITE);
 $('bulk-tag').onclick = () => TagPicker.open($('bulk-tag'), [...SEL]);
 $('bulk-remove').onclick = () => removeEntries(picked());
-$('bulk-watch').onclick = () => { const href = watchHref(picked()); if (href) location.href = href; else note('A band is watched on its own, with the glasses on its row.'); };
+$('bulk-watch').onclick = () => { const href = watchHref(picked()); if (href) location.href = href; else note('A band takes a task of its own: press the calendar on its row.'); };
 
 // toggleTag adds a tag to the entries, or takes it off when they all have it.
 function toggleTag(ids, tag) {
@@ -1503,8 +1504,7 @@ async function openEntry(id, { keepFocus = false } = {}) {
     <div class="e-top"><h2 id="e-name"></h2><div class="kind">${esc(kindOf(e.kind)[3])}${e.freq_hz ? ` · ${esc(fmtF(e.freq_hz))}` : ''}${a.bandwidth_hz > 0 ? `, ${esc(fmtF(a.bandwidth_hz))} wide` : ''}</div></div>
     <div class="e-act">${act ? (t => `<a class="ibtn" href="${esc(act.href)}" aria-label="${esc(t)}" title="${esc(t)}">${svg(ACT_ICON[act.label] || ICON.map, 16)}</a>`)(
         { Receiver: 'Open in the Receiver', Map: 'Open the map' }[act.label] || act.title) : ''}
-      ${e.watches.map(w => `<a class="ibtn on" href="/watch/?w=${w.id}" aria-label="Watched by ${esc(w.name)}: open the watch" title="Watched by “${esc(w.name)}”: open the watch">${svg(ICON.glasses, 16)}</a>`).join('') ||
-        (watchHref([e]) ? `<a class="ibtn" href="${esc(watchHref([e]))}" aria-label="Watch it" title="Watch it: get an alert when it comes on the air, is identified or goes quiet">${svg(ICON.glasses, 16)}</a>` : '')}
+      ${watchLink(e, shownName(e))}
       <div class="e-tags" id="e-tags" role="group" aria-label="Tags"></div>
       <button type="button" class="ibtn rm" id="e-remove" aria-label="Remove from the Logbook" title="Remove it from the Logbook">${svg(ICON.trash, 16)}</button></div>
     <div class="ideas" id="tag-ideas"></div>
@@ -1788,8 +1788,8 @@ function showReport(rep) {
       const sub = [by, g.bw_hz && fmtF(g.bw_hz) + ' wide', g.snr_db != null && `SNR ${(+g.snr_db).toFixed(0)} dB`].filter(Boolean).join(' · ');
       let iq = '';
       if (rec) {
-        const m = (mode || '').split('+')[0], wav = rec.d.url.replace(/\.sigmf$/, '.wav') + '?mode=' + m;
-        iq = `<span class="bh-rec">${mode ? `<button type="button" class="play" data-play="${esc(wav)}" aria-pressed="${BH.playing === wav}"
+        const m = (mode || '').split('+')[0], wav = Heard.iqAudio(rec.d.url, mode);
+        iq = `<span class="bh-rec">${wav ? `<button type="button" class="play" data-play="${esc(wav)}" aria-pressed="${BH.playing === wav}"
             aria-label="Listen to its IQ recording of ${esc(fullTime(rec.time))}, as ${esc(m.toUpperCase())}" title="Listen: its IQ recording of ${esc(when(rec.time))}${rec.d.seconds ? `, ${rec.d.seconds} s` : ''}, as ${esc(m.toUpperCase())}">${BH.playing === wav ? '❚❚' : '▶'}</button>` : ''}
           <a href="${esc(rec.d.url)}" download="${esc(rec.d.file || 'recording.sigmf')}" title="Download the IQ recording of ${esc(when(rec.time))}, as SigMF">SigMF</a></span>`;
       } else if (canAct && g.id) {
@@ -2119,7 +2119,7 @@ async function spread(what) {
   loadSuggest(OPEN.id);
 }
 // The timeline: what people did to the entry (its history: identified, noted, tagged) and
-// what the tools and watches recorded on it (its events), newest first, with a quiet filter.
+// what the tools and tasks recorded on it (its events), newest first, with a quiet filter.
 // A run of the same report (a busy band's "Active" every minute) is one line.
 const TL_KINDS = [['all', 'All'], ['edit', 'Edits'], ['alert', 'Alerts'], ['rec', 'Recordings'], ['activity', 'Activity']];
 const TL_MARK = { edit: '✎', alert: '!', rec: '◆' };

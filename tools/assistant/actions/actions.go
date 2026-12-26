@@ -250,7 +250,7 @@ var toolWords = map[string]string{
 	"planes": "aircraft", "plane": "aircraft", "flights": "aircraft", "adsb": "aircraft", "ads-b": "aircraft",
 	"ships": "vessels", "ship": "vessels", "boats": "vessels", "ais": "vessels",
 	"spectrum": "observatory", "waterfall": "receiver", "radio": "receiver", "sdr": "receiver",
-	"alerts": "watch", "watchlist": "watch", "watches": "watch", "log": "logbook", "home": "labs", "start": "labs",
+	"alerts": "watch", "watchlist": "watch", "watches": "watch", "planner": "watch", "tasks": "watch", "log": "logbook", "home": "labs", "start": "labs",
 	"weather": "satellites", "meteors": "science", "hydrogen": "science", "animals": "wildlife", "tags": "wildlife",
 	"handbook": "handbook", "help": "handbook", "guide": "handbook", "assistant": "assistant", "drones": "drones",
 }

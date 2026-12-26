@@ -82,10 +82,10 @@ type LogbookView struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Watch is a set of Logbook filters someone wants to hear about: when an entry
+// Watch, a task in the Planner, is a set of Logbook filters someone wants to hear about: when an entry
 // they let through comes on the air (Appears), changes what it is (Changes) or
 // has not been heard for QuietMin minutes (Quiet). Its alerts are events of the
-// Watchlist (source "watch").
+// Planner (source "watch").
 type Watch struct {
 	ID      uint   `gorm:"primaryKey" json:"id"`
 	Name    string `json:"name"`
@@ -161,7 +161,7 @@ type Event struct {
 // Heard is the kind of a mention that only says its entity is still on the air: the
 // writer moves the entity's last_seen (and takes its name and attrs) but records no
 // event. Tools send one every HeardEvery while something stays in range, so the
-// Logbook and the Watchlist's "goes quiet" see it as heard.
+// Logbook and the Planner's "goes quiet" see it as heard.
 const (
 	Heard      = "heard"
 	HeardEvery = 30 * time.Second

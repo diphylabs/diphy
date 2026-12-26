@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Watchlist · Diphy Labs</title>
+<title>Planner · Diphy Labs</title>
 <link rel="stylesheet" href="/ui/diphy.css" />
-<link rel="stylesheet" href="/watch/schedule.css" />
+<link rel="stylesheet" href="/planner/schedule.css" />
+<link rel="stylesheet" href="/planner/activity.css" />
 <script src="/ui/diphy.js"></script>
 <script src="/ui/heard.js"></script>
 <script src="/ui/howto.js"></script>
@@ -64,7 +65,7 @@
   .sdot.paused { background: transparent; border: 1.5px solid var(--dot-off); }
   .row .sub.warn { color: var(--warn); }
 
-  /* ---------------------------------------------------------------- under the timeline: alerts, or the form of a watch that looks all the time */
+  /* ---------------------------------------------------------------- under the timeline: the activity, or the form of a task that looks all the time */
   .pane { padding: 16px 18px 18px; }
   .pane-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
   .pane-head .t { flex: 1; min-width: 0; }
@@ -155,7 +156,7 @@
 </head>
 <body>
 <header>
-  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Watchlist</h1>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Planner</h1>
   <span class="stat" id="stat"></span>
   <span style="flex:1"></span>
   <div class="hbtns"><span id="howto-mount"></span><span id="view-mount"></span></div>
@@ -164,14 +165,21 @@
 <main id="watches">
   <div class="col">
     <section class="panel tl" id="tl" aria-label="What the radios do"></section>
-    <section class="panel pane" id="pane" aria-live="polite"></section>
+    <section class="panel pane" id="pane" aria-label="Activity"></section>
   </div>
-  <aside class="panel side" id="side" aria-label="Watches"></aside>
+  <div class="rail">
+    <aside class="panel side" id="side" aria-label="Tasks"></aside>
+    <section class="panel alerts-p" id="alerts-pane" aria-label="Alerts" aria-live="polite"></section>
+  </div>
 </main>
+<dialog id="pic-dlg" aria-labelledby="pic-name"><img id="pic-img" alt="">
+  <div class="pic-bar"><b id="pic-name"></b><span id="pic-n"></span><button type="button" id="pic-prev" aria-label="The picture before">‹</button><button type="button" id="pic-next" aria-label="The next picture">›</button>
+    <a class="act" id="pic-save">Download</a><button type="button" data-close>Close</button></div></dialog>
 <div id="bk-tip" hidden></div>
 <div id="bk-toast" class="toast" role="status" hidden></div>
 
-<script src="/watch/schedule.js"></script>
+<script src="/planner/schedule.js"></script>
+<script src="/planner/activity.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -197,7 +205,7 @@ const orList = xs => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', '
 const X = '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const BELL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>';
 
-// The Logbook's words for its filters, to say what a watch lets through.
+// The Logbook's words for its filters, to say what a task lets through.
 const KIND = { 'rf.signal': 'Signals', aircraft: 'Aircraft', station: 'Stations', vessel: 'Vessels', pager: 'Pagers', sensor: 'Sensors',
   channel: 'Channels', measurement: 'Measurements', drone: 'Drones', satellite: 'Satellites', wildlife: 'Animal tags', band: 'Bands' };
 const KIND_LC = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [k, v.toLowerCase()]));
@@ -215,7 +223,8 @@ function oneOf(values, names, prefix = '') {
   const nm = v => prefix + (names[v] || v);
   return [orList(inn.map(nm)), out.length ? 'not ' + orList(out.map(nm)) : ''].filter(Boolean).join(', ');
 }
-let ENTITIES = new Map(); // entries watched by id: their names
+let ENTITIES = new Map(); // entries looked for by id: their names
+const entitiesOf = q => list(new URLSearchParams(q).get('entity')); // the entries some filters name
 const entName = id => { const e = ENTITIES.get(String(id)); return e ? (e.label || e.name || e.key) : `entry ${id}`; };
 // What a set of filters lets through, one part per filter. keys: the parameters it comes from, to take it out.
 function parts(query) {
@@ -236,7 +245,7 @@ function parts(query) {
   if (tags.length) add(['tag', 'hide'], 'tagged ' + oneOf(tags, { favorite: 'Favorite' }, '#').replace('not #', 'not tagged #'));
   if (p.get('ident') === 'yes') add(['ident'], 'identified'); else if (p.get('ident') === 'no') add(['ident'], 'not identified yet');
   if (p.get('note') === 'yes') add(['note'], 'with a note'); else if (p.get('note') === 'no') add(['note'], 'without a note');
-  if (p.get('watched') === 'yes') add(['watched'], 'with a watch on it'); else if (p.get('watched') === 'no') add(['watched'], 'with no watch on it');
+  if (p.get('watched') === 'yes') add(['watched'], 'with a task on it'); else if (p.get('watched') === 'no') add(['watched'], 'with no task on it');
   if (+p.get('min_heard') > 1) add(['min_heard'], `heard at least ${p.get('min_heard')} times`);
   if (p.get('since')) add(['since'], `heard in ${span(p.get('since'))}`);
   if (p.get('first_since')) add(['first_since'], `first heard in ${span(p.get('first_since'))}`);
@@ -244,15 +253,15 @@ function parts(query) {
 }
 const describe = query => parts(query).map(x => x.t).join(', ') || 'everything any tool hears';
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-// When a watch alerts, in words: "comes on the air or goes quiet for 15 min".
+// When a task alerts, in words: "comes on the air or goes quiet for 15 min".
 function whens(w) {
   return [w.appears && 'comes on the air', w.identified && 'is identified', w.changes && 'changes',
     w.remind_sec && `stays on the air (a reminder every ${seconds(w.remind_sec)})`, w.quiet && `goes quiet for ${minutes(w.quiet_min)}`].filter(Boolean);
 }
-// "Watches aircraft, matching “PH-”. Alerts when one comes on the air or goes quiet for 15 min."
+// "Looks for aircraft, matching “PH-”. Alerts when one comes on the air or goes quiet for 15 min."
 function sentence(w) {
   const ws = whens(w);
-  return `Watches <b>${esc(describe(w.query))}</b>. ` + (ws.length ? `Alerts when one ${esc(orList(ws))}.` : 'It raises no alerts.') +
+  return `Looks for <b>${esc(describe(w.query))}</b>. ` + (ws.length ? `Alerts when one ${esc(orList(ws))}.` : 'It raises no alerts.') +
     (w.record ? ` Records the IQ of each one, at most ${w.record_per_hour} an hour.` : '');
 }
 // The same filters as a Logbook address (it writes ranges as from-to).
@@ -271,13 +280,13 @@ function logbookHref(query) {
 }
 
 // ---------------------------------------------------------------- state
-// PICK: the watch whose alerts are shown ('all' for every watch's). MODE: 'view' or 'edit'. What
+// PICK: the task whose alerts are shown ('all' for every task's). MODE: 'view' or 'edit'. What
 // is selected, the list and the timeline are the Schedule's (schedule.js): it calls onSelect.
 let WATCHES = [], PICK = 'all', PICKED = null, MODE = 'view', EDIT = null, KINDF = '';
 function remember() {
-  // A new watch from another page (?new=… or ?key=…) keeps its address, so a reload opens the same form.
+  // A new task from another page (?new=… or ?key=…) keeps its address, so a reload opens the same form.
   const was = new URLSearchParams(location.search);
-  if (MODE === 'edit' && !EDIT && (was.get('new') || was.has('key'))) return;
+  if ((MODE === 'edit' && !EDIT || Schedule.about()) && (was.get('new') || was.has('key'))) return;
   const p = new URLSearchParams();
   if (MODE === 'edit') p.set(EDIT ? 'edit' : 'new', EDIT ? EDIT.id : '');
   else if (PICKED?.watch) p.set('w', PICKED.watch);
@@ -289,14 +298,15 @@ const picked = () => WATCHES.find(w => w.id === PICK);
 function onSelect(sel, watch) {
   if (sel?.booking === PICKED?.booking && sel?.watch === PICKED?.watch && (watch || 'all') === PICK) return;
   PICKED = sel && { booking: sel.booking, watch: sel.watch }; PICK = watch || 'all'; KINDF = ''; NOTE = '';
+  renderAlertsPane(); loadAlerts();
   if (MODE !== 'view') return;
-  remember(); renderView(); loadAlerts();
+  remember(); renderView();
 }
 
 async function loadWatches() {
   try { const j = await getJSON('/api/labs/watches?hearing=1'); WATCHES = j.watches || []; }
-  catch (err) { alertNote(`Could not load the watches: ${err.message}`); return; }
-  const ids = [...new Set(WATCHES.flatMap(w => list(new URLSearchParams(w.query).get('entity'))))].filter(id => !ENTITIES.has(id));
+  catch (err) { alertNote(`Could not load the tasks: ${err.message}`); return; }
+  const ids = [...new Set(WATCHES.flatMap(w => entitiesOf(w.query)))].filter(id => !ENTITIES.has(id));
   if (ids.length) await loadEntities(ids);
   renderStat(); Schedule.refresh();
 }
@@ -309,18 +319,25 @@ async function loadEntities(ids) {
 
 function renderStat() { // with those at set times, whether they alert or not
   const n = WATCHES.filter(w => !w.booking).length + Schedule.bookings().filter(b => b.next).length, today = WATCHES.reduce((a, w) => a + w.alerts_24h, 0);
-  $('stat').innerHTML = n ? `<b>${n}</b> ${n === 1 ? 'watch' : 'watches'}, <b>${today.toLocaleString()}</b> ${today === 1 ? 'alert' : 'alerts'} today` : '';
+  $('stat').innerHTML = n ? `<b>${n}</b> ${n === 1 ? 'task' : 'tasks'}, <b>${today.toLocaleString()}</b> ${today === 1 ? 'alert' : 'alerts'} today` : '';
 }
 
-// ---------------------------------------------------------------- under the timeline: the alerts
+// ---------------------------------------------------------------- under the timeline: the activity (activity.js)
 function renderView() {
+  const name = PICKED && (PICKED.booking ? Schedule.bookings().find(b => b.id === PICKED.booking) : WATCHES.find(w => w.id === PICKED.watch))?.name;
+  $('pane').innerHTML = `<div class="a-head"><h2 class="title" id="ac-h">${name ? `Activity of “${esc(name)}”` : 'Activity'}</h2>${name ? '<button type="button" class="act" data-all>Show all</button>' : ''}</div>
+    <ol class="activity" id="activity" aria-labelledby="ac-h"></ol><button type="button" class="act" id="ac-earlier" hidden>Show earlier</button>`;
+  Activity.of(PICKED);
+}
+// Beside it, under the tasks: the alerts.
+function renderAlertsPane() {
   const w = picked();
-  $('pane').innerHTML = `<div class="a-head"><h2 class="title" id="a-h">${w ? `Alerts from “${esc(w.name)}”` : 'Alerts'}</h2>${w ? '<button type="button" class="act" data-all>Show all</button>' : ''}<span class="note" id="a-note"></span></div>
+  $('alerts-pane').innerHTML = `<div class="a-head"><h2 class="title" id="a-h">${w ? `Alerts from “${esc(w.name)}”` : 'Alerts'}</h2>${w ? '<button type="button" class="act" data-all>Show all</button>' : ''}<span class="note" id="a-note"></span></div>
     <div class="chips" id="a-chips" role="group" aria-label="Show alerts of one kind" style="margin-bottom:6px"></div>
     <ol class="alerts" id="alerts" aria-labelledby="a-h"></ol>`;
 }
-$('pane').addEventListener('click', e => {
-  if (MODE !== 'view') return;
+$('pane').addEventListener('click', e => { if (e.target.closest('[data-all]')) Schedule.select(null); });
+$('alerts-pane').addEventListener('click', e => {
   const chip = e.target.closest('[data-kf]');
   if (chip) { KINDF = chip.dataset.kf; renderAlerts(); }
   if (e.target.closest('[data-all]')) Schedule.select(null);
@@ -332,18 +349,17 @@ let TOOLS = [], SEEN_TOP = 0, NOTE = '', EVS = [], BEFORE = 0;
 const running = id => TOOLS.find(t => t.id === id)?.status === 'available';
 function alertNote(m) { NOTE = m; const n = $('a-note'); if (n) n.textContent = m; }
 async function loadAlerts() {
-  if (MODE !== 'view') return;
   const pick = PICK;
   let evs;
   try { evs = (await getJSON(`/api/labs/events?source=watch&limit=200${pick !== 'all' ? '&watch=' + pick : ''}`)).events || []; }
   catch (err) { if ($('alerts')) $('alerts').innerHTML = `<li class="empty">Could not load the alerts: ${esc(err.message)}</li>`; return; }
-  if (pick !== PICK || MODE !== 'view') return;
+  if (pick !== PICK) return;
   const top = evs[0]?.id || 0;
   BEFORE = SEEN_TOP;
   if (pick === 'all') SEEN_TOP = Math.max(SEEN_TOP, top);
   EVS = evs;
   renderAlerts();
-  document.title = (document.hidden && SEEN_TOP > LOOKED ? '• ' : '') + 'Watchlist · Diphy Labs';
+  document.title = (document.hidden && SEEN_TOP > LOOKED ? '• ' : '') + 'Planner · Diphy Labs';
 }
 function renderAlerts() {
   if (!$('alerts')) return;
@@ -358,7 +374,7 @@ function renderAlerts() {
   const shown = KINDF ? EVS.filter(v => v.kind === KINDF) : EVS;
   $('alerts').innerHTML = shown.map(v => {
     const kind = v.kind.split('.').pop(), e = v.entity, act = e && Heard.action(e, running);
-    // The summary starts with the watch's name: shown quieter with all watches, left out under one.
+    // The summary starts with the task's name: shown quieter with all tasks, left out under one.
     const m = /^“([^”]*)”: (.*)$/.exec(v.summary || '');
     const s = m ? (one ? esc(m[2]) : `<span class="w">${esc(m[1])}:</span> ${esc(m[2])}`) : esc(v.summary);
     return `<li class="${BEFORE && v.id > BEFORE ? 'fresh' : ''}"><i class="k k-${esc(kind)}" role="img" aria-label="${esc(WORD[v.kind] || v.kind)}"></i>
@@ -366,20 +382,20 @@ function renderAlerts() {
       <time datetime="${esc(v.time)}" title="${esc(new Date(v.time).toLocaleString())}">${ago(v.time)}</time>
       <span class="f">${v.freq_hz ? `<span>${fmtF(v.freq_hz)}</span>` : ''}${e ? `<a class="act" href="/logbook/?id=${e.id}">In the Logbook</a>` : ''}
         ${act ? `<a class="act" href="${esc(act.href)}" title="${esc(act.title)}">${esc(act.label)}</a>` : ''}</span></li>`;
-  }).join('') || `<li class="empty">${!WATCHES.length ? 'Alerts from your watches appear here, and behind the bell in the header of every page.' :
-    one && picked()?.paused ? 'No alerts. The watch is paused.' : 'No alerts yet. They appear here as soon as a watch sees something.'}</li>`;
+  }).join('') || `<li class="empty">${!WATCHES.length ? 'Alerts from your tasks appear here, and behind the bell in the header of every page.' :
+    one && picked()?.paused ? 'No alerts. The task is paused.' : 'No alerts yet. They appear here as soon as a task sees something.'}</li>`;
 }
 let LOOKED = 0; // the newest alert seen while the page was in view (for the dot in the tab's title)
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { LOOKED = SEEN_TOP; document.title = 'Watchlist · Diphy Labs'; loadWatches(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { LOOKED = SEEN_TOP; document.title = 'Planner · Diphy Labs'; loadWatches(); } });
 
 // ---------------------------------------------------------------- the editor
-// What to watch: the Logbook's simplest filters as fields (kind, words, frequencies, tag); the
-// others a watch came with (from the Logbook) are kept, each as a token that can be taken out.
+// What to look for: the Logbook's simplest filters as fields (kind, words, frequencies, tag); the
+// others a task came with (from the Logbook) are kept, each as a token that can be taken out.
 const QUICK = ['kind', 'q', 'lo', 'hi', 'tag'];
 let BASE = new URLSearchParams(), FACETS = null, START = '', PREVIEW_SEQ = 0, SIMPLE = { kind: true, tag: true };
 const formEl = () => $('form');
 function openForm(w, preset = {}) {
-  MODE = 'edit'; EDIT = w || null; document.body.classList.add('editing');
+  MODE = 'edit'; EDIT = w || null; PENDING = preset.pending || null; document.body.classList.add('editing');
   BASE = new URLSearchParams(w ? w.query : preset.query || '');
   const kinds = list(BASE.get('kind')), tags = list(BASE.get('tag'));
   SIMPLE = { kind: kinds.length <= 1 && !kinds.some(k => k.startsWith('!')), tag: tags.length <= 1 && !BASE.get('hide') };
@@ -389,12 +405,12 @@ function openForm(w, preset = {}) {
   const v = (k, def) => (w ? w[k] : def);
   const chk = b => (b ? 'checked' : '');
   $('pane').innerHTML = `<form class="edit" id="form" novalidate>
-    <div class="pane-head" style="margin-bottom:12px"><div class="t"><h2 class="title">${w ? `Change “${esc(w.name)}”` : 'New watch'}</h2>
-      <div class="state">${w ? 'Changing what it watches starts it afresh.' : 'It looks all the time, at what any tool hears. It takes no radio.'}</div></div>
+    <div class="pane-head" style="margin-bottom:12px"><div class="t"><h2 class="title">${w ? `Change “${esc(w.name)}”` : 'New task'}</h2>
+      <div class="state">${w ? 'Changing what it looks for starts it afresh.' : 'It looks all the time, at what any tool hears. It takes no radio.'}</div></div>
       ${w ? '' : '<button type="button" class="act" id="f-timed">At set times instead</button>'}</div>
 
     <fieldset aria-describedby="what-l">
-      <legend class="h">What to watch</legend>
+      <legend class="h">What to look for</legend>
       ${one ? `<p class="lede" id="what-l">These entries from the Logbook:</p><div class="toks" id="ents"></div>` : `
       <div><div class="f muted" style="font-size:12px;margin-bottom:4px" id="kind-l">Kind</div>
         ${SIMPLE.kind ? `<div class="chips kinds" id="kinds" role="radiogroup" aria-labelledby="kind-l"></div>` : '<p class="hint">Several kinds, from the Logbook. They are listed below.</p>'}</div>
@@ -408,7 +424,7 @@ function openForm(w, preset = {}) {
           <label class="f">To<input id="f-hi" inputmode="decimal" autocomplete="off" placeholder="Highest" value="${esc(mhz(BASE.get('hi')))}" /></label></div></div>`}
       <div id="rest"></div>
       <div class="preview loading" id="preview" aria-live="polite"><div class="big">Looking in the Logbook…</div></div>
-      ${one ? '' : '<p class="hint">Every other filter is in the <a href="/logbook/">Logbook</a>. Filter it there, then press <b>Watch</b> under Views.</p>'}
+      ${one ? '' : '<p class="hint">Every other filter is in the <a href="/logbook/">Logbook</a>. Filter it there, then press <b>Plan a task</b> under Views.</p>'}
     </fieldset>
 
     <fieldset>
@@ -425,7 +441,7 @@ function openForm(w, preset = {}) {
           <div class="more" data-for="f-still">Remind me every
             <input class="num" id="f-every" type="number" min="1" step="1" value="${every / unit}" inputmode="numeric" aria-label="How often to remind" />
             <select id="f-every-u" aria-label="Unit"><option value="1">seconds</option><option value="60">minutes</option><option value="3600">hours</option></select></div></div>
-        <div class="when"><label><input type="checkbox" id="f-quiet" ${chk(v('quiet', !!preset.quiet))} /><span><span class="lb">It goes quiet</span>
+        <div class="when"><label><input type="checkbox" id="f-quiet" ${chk(v('quiet', entitiesOf(BASE).length === 1))} /><span><span class="lb">It goes quiet</span>
           <small>Not heard for as long as the time below.</small></span></label></div>
       </div>
       <div class="inline">An entry counts as off the air after
@@ -446,7 +462,7 @@ function openForm(w, preset = {}) {
     </fieldset>
 
     <div class="foot"><div class="sum" id="sum"></div>
-      <div class="btns"><button type="button" class="act" id="f-cancel">Cancel</button><button type="submit" class="primary" id="f-save">${w ? 'Save changes' : 'Start watching'}</button></div>
+      <div class="btns"><button type="button" class="act" id="f-cancel">Cancel</button><button type="submit" class="primary" id="f-save">${w ? 'Save changes' : 'Start the task'}</button></div>
       <div class="err" id="f-err" role="alert"></div></div>
   </form>`;
   $('f-every-u').value = String(unit);
@@ -463,12 +479,12 @@ function closeForm() {
   const back = EDIT?.id;
   MODE = 'view'; EDIT = null; document.body.classList.remove('editing');
   if (back) Schedule.select({ watch: back });
-  remember(); renderView(); loadAlerts();
+  remember(); renderView();
 }
 // Whether the form can be left for something else; it is closed then.
 function leaveEdit() {
   if (MODE !== 'edit') return true;
-  if (formDirty() && !confirm('Leave without saving the watch?')) return false;
+  if (formDirty() && !confirm('Leave without saving the task?')) return false;
   closeForm(); return true;
 }
 // Kinds as chips, the ones the Logbook has first, with how many it holds.
@@ -494,8 +510,8 @@ function renderRest() {
 // What is known about an entry, in a line: "Signal, 98.400 MHz, 200 kHz wide, FM, heard by the Observatory 2 min ago".
 function entFacts(e) {
   if (!e) return '';
-  const a = Heard.attrsOf(e), lo = +a.lo || 0, hi = +a.hi || 0;
-  const f = lo && hi ? `${fmtF(lo)} to ${fmtF(hi)}` : e.freq_hz ? fmtF(e.freq_hz) : '';
+  const a = Heard.attrsOf(e);
+  const f = e.kind === 'band' && a.hi_hz > a.lo_hz ? `${fmtF(+a.lo_hz)} to ${fmtF(+a.hi_hz)}` : e.freq_hz ? fmtF(e.freq_hz) : '';
   const heard = [e.source && `heard by the ${TOOL_NAME[e.source] || e.source}`, e.last_seen && ago(e.last_seen)].filter(Boolean).join(' ');
   return [KIND[e.kind] ? KIND[e.kind].replace(/s$/, '') : '', f, a.bandwidth_hz > 0 && `${fmtF(a.bandwidth_hz)} wide`,
     a.modulation, a.band, APP[a.service] || '', heard].filter(Boolean).join(', ');
@@ -504,7 +520,7 @@ function renderEnts() {
   const ids = list(BASE.get('entity'));
   const facts = ids.length === 1 ? entFacts(ENTITIES.get(String(ids[0]))) : '';
   $('ents').innerHTML = ids.map(id => `<span class="tok"><span>${esc(entName(id))}</span>${ids.length > 1 ?
-    `<button type="button" data-ent="${esc(id)}" aria-label="Stop watching ${esc(entName(id))}" title="Take it out">${X}</button>` : ''}</span>`).join('') +
+    `<button type="button" data-ent="${esc(id)}" aria-label="Take out ${esc(entName(id))}" title="Take it out">${X}</button>` : ''}</span>`).join('') +
     (facts ? `<p class="ent-facts">${esc(cap(facts))}</p>` : '');
 }
 async function loadFacets() {
@@ -541,7 +557,7 @@ function formBody() {
 }
 // Recording IQ is for the Observatory's signals and bands: offered when the filters can let them through.
 function canRecord(q) {
-  const ids = list(new URLSearchParams(q).get('entity'));
+  const ids = entitiesOf(q);
   if (ids.length) return ids.some(id => ENTITIES.get(String(id))?.source === 'observatory');
   const p = new URLSearchParams(q), k = list(p.get('kind')).filter(x => !x.startsWith('!')), src = list(p.get('source')).filter(x => !x.startsWith('!'));
   return (!k.length || k.includes('rf.signal') || k.includes('band')) && (!src.length || src.includes('observatory'));
@@ -565,7 +581,7 @@ function syncForm() {
   $('f-name').placeholder = sug;
   $('name-h').textContent = $('f-name').value.trim() ? 'Everyone using Labs sees this name.' : `Leave it empty to call it “${sug}”.`;
   const b = formBody(), ws = whens(b);
-  $('sum').innerHTML = ws.length || b.record ? sentence({ ...b, query: qq }) : `Watches <b>${esc(describe(qq))}</b>. Tick at least one choice under <b>When to alert</b>.`;
+  $('sum').innerHTML = ws.length || b.record ? sentence({ ...b, query: qq }) : `Looks for <b>${esc(describe(qq))}</b>. Tick at least one choice under <b>When to alert</b>.`;
   if (q != null) preview(q);
 }
 let previewTimer = 0;
@@ -576,7 +592,7 @@ function preview(q) {
     const mine = ++PREVIEW_SEQ, box = $('preview'); if (!box) return;
     box.classList.add('loading');
     const p = new URLSearchParams(q);
-    if (p.get('entity') === 'pending') { box.classList.remove('loading'); box.innerHTML = `<div class="big">It is not in the Logbook yet. <b>Start watching</b> logs it there first.</div><div class="hint">Cancel, and nothing is logged.</div>`; return; }
+    if (p.get('entity') === 'pending') { box.classList.remove('loading'); box.innerHTML = `<div class="big">It is not in the Logbook yet. <b>Start the task</b> logs it there first.</div><div class="hint">Cancel, and nothing is logged.</div>`; return; }
     let all, hour;
     try {
       [all, hour] = await Promise.all([getJSON(`/api/labs/entities?${p}&limit=5&sort=last`),
@@ -587,11 +603,6 @@ function preview(q) {
     const none = !p.toString(), lb = logbookHref(q);
     const names = (all.entities || []).map(e => all.notes?.[e.id]?.label || e.name || e.key).filter(Boolean);
     const ents = list(p.get('entity')).length;
-    if (p.get('entity') === 'pending') {
-      box.classList.remove('loading');
-      box.innerHTML = `<div class="big">It is not in the Logbook yet. <b>Start watching</b> logs it there first.</div><div class="hint">Cancel, and nothing is logged.</div>`;
-      return;
-    }
     if (ents) {
       box.innerHTML = `<div class="big">${ents === 1 ? (hour.total ? 'It was heard in the last hour.' : 'It was not heard in the last hour.') :
         `<b>${hour.total.toLocaleString()}</b> of these ${ents.toLocaleString()} entries were heard in the last hour.`}</div>`;
@@ -600,9 +611,9 @@ function preview(q) {
     box.innerHTML = all.total
       ? `<div class="big">The Logbook holds <b>${plural(all.total, 'entry', 'entries')}</b> like this, <b>${hour.total.toLocaleString()}</b> of them heard in the last hour.</div>
         ${names.length ? `<div class="names">${names.map(n => `<span title="${esc(n)}">${esc(n)}</span>`).join('')}${all.total > names.length ? `<span class="muted" style="background:none">and ${(all.total - names.length).toLocaleString()} more</span>` : ''}</div>` : ''}
-        ${none ? '<div class="warn">With no filters it watches everything every tool hears, which can mean a great many alerts.</div>' : ''}
+        ${none ? '<div class="warn">With no filters it looks for everything every tool hears, which can mean a great many alerts.</div>' : ''}
         ${lb ? `<div><a class="act" href="${esc(lb)}" target="_blank" rel="noopener">See them in the Logbook →</a></div>` : ''}`
-      : `<div class="big">Nothing in the Logbook is like this yet.</div><div class="hint">That's fine: the watch alerts as soon as something like it is heard. Check the spelling if you expected a match.</div>`;
+      : `<div class="big">Nothing in the Logbook is like this yet.</div><div class="hint">That's fine: the task alerts as soon as something like it is heard. Check the spelling if you expected a match.</div>`;
   }, 250);
 }
 $('pane').addEventListener('input', e => { if (MODE === 'edit' && e.target.closest('#form')) { $('f-err').textContent = ''; syncForm(); } });
@@ -615,13 +626,13 @@ $('pane').addEventListener('click', e => {
   if (d) { for (const key of d.dataset.drop.split(',')) BASE.delete(key); renderRest(); syncForm(); ($('rest').querySelector('[data-drop]') || $('f-q') || $('f-appears')).focus(); return; }
   const en = e.target.closest('[data-ent]');
   if (en) { BASE.set('entity', list(BASE.get('entity')).filter(id => id !== en.dataset.ent).join(',')); renderEnts(); syncForm(); ($('ents').querySelector('[data-ent]') || $('f-appears')).focus(); return; }
-  if (e.target.closest('#f-timed')) { let q = BASE.toString(); try { q = whatQuery(); } catch { /* as it was */ } const name = $('f-name').value.trim(); PENDING = null; closeForm(); Schedule.schedule(q, name, true); return; }
-  if (e.target.closest('#f-cancel')) { if (!formDirty() || confirm('Leave without saving the watch?')) closeForm(); }
+  if (e.target.closest('#f-timed')) { let q = BASE.toString(); try { q = whatQuery(); } catch { /* as it was */ } const name = $('f-name').value.trim(), pending = PENDING; closeForm(); Schedule.plan({ query: q, name, pending, alert: true }); return; }
+  if (e.target.closest('#f-cancel')) { if (!formDirty() || confirm('Leave without saving the task?')) closeForm(); }
 });
 // Arrow keys move along the kinds, as in a radio group.
 $('pane').addEventListener('keydown', e => {
   if (MODE !== 'edit') return;
-  if (e.key === 'Escape') { e.stopPropagation(); if (!formDirty() || confirm('Leave without saving the watch?')) closeForm(); return; }
+  if (e.key === 'Escape') { e.stopPropagation(); if (!formDirty() || confirm('Leave without saving the task?')) closeForm(); return; }
   const k = e.target.closest('[data-kind]');
   if (k && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
     e.preventDefault();
@@ -634,7 +645,7 @@ $('pane').addEventListener('submit', async e => {
   const err = m => { $('f-err').textContent = m; };
   let query;
   try { query = whatQuery(); } catch (x) { err(x.message); return; }
-  if (list(new URLSearchParams(query).get('entity')).length === 0 && new URLSearchParams(query).has('entity')) { err('Keep at least one entry to watch.'); return; }
+  if (list(new URLSearchParams(query).get('entity')).length === 0 && new URLSearchParams(query).has('entity')) { err('Keep at least one entry.'); return; }
   const body = { ...formBody(), query, name: $('f-name').value.trim() || suggestName(query) };
   if (!whens(body).length && !body.record) { err('Tick at least one choice under When to alert.'); $('f-appears').focus(); return; }
   $('f-save').disabled = true;
@@ -644,21 +655,21 @@ $('pane').addEventListener('submit', async e => {
       const [method, url, data] = PENDING.log;
       try { await send(method, url, data); } catch (x) { throw new Error(`Could not log it in the Observatory: ${x.message}`); }
       const e = await entryOf(PENDING.key, PENDING.kind, 30);
-      if (!e) throw new Error('It was logged, but has not reached the Logbook within half a minute. Press Start watching again.');
+      if (!e) throw new Error('It was logged, but has not reached the Logbook within half a minute. Press “Start the task” again.');
       body.query = 'entity=' + e.id;
-      $('f-save').textContent = 'Start watching';
+      $('f-save').textContent = 'Start the task';
     }
     const w = EDIT ? await send('PATCH', `/api/labs/watches/${EDIT.id}`, body) : await send('POST', '/api/labs/watches', body);
     EDIT = w; await loadWatches(); closeForm();
-  } catch (x) { err(x.message); $('f-save').disabled = false; $('f-save').textContent = EDIT ? 'Save changes' : 'Start watching'; }
+  } catch (x) { err(x.message); $('f-save').disabled = false; $('f-save').textContent = EDIT ? 'Save changes' : 'Start the task'; }
 });
 addEventListener('beforeunload', e => { if (formDirty()) e.preventDefault(); });
 
-// A watch on what the Observatory shows (its Watch, on a band or a signal), which may not be
-// in the Logbook yet. Nothing is logged until the watch is made: Start watching logs it first
+// A task on what the Observatory shows (its Plan a task, on a band or a signal), which may not be
+// in the Logbook yet. One at set times needs no entry; for one that looks all the time, Start the task logs it first
 // (PENDING), with the Observatory's own request, which is built here from the band's range or
 // the signal's id alone, so an address cannot make this page send anything else.
-let PENDING = null; // { key, kind, name, log: [method, url, body] }
+let PENDING = null; // { key, kind, log: [method, url, body] }
 function logRequest(p) {
   const lo = Math.round(+p.get('lo')), hi = Math.round(+p.get('hi')), sig = p.get('signal') || '';
   if (p.get('kind') === 'band' && lo > 0 && hi > lo)
@@ -682,28 +693,25 @@ async function watchKey(p) {
   const req = logRequest(p), kind = p.get('kind') || '', name = p.get('name') || '', identified = p.get('identified') === '1';
   const key = req?.key || p.get('key') || '';
   const e = await entryOf(key, kind);
-  if (e) { // logged already: the watch on it, or the form on it
-    const w = WATCHES.find(x => !x.booking && list(new URLSearchParams(x.query).get('entity')).includes(String(e.id)));
-    if (w) { Schedule.select({ watch: w.id }); return; }
+  if (e) { // logged already
     ENTITIES.set(String(e.id), e);
-    openForm(null, { query: 'entity=' + e.id, name, quiet: true, identified });
+    Schedule.plan({ query: 'entity=' + e.id, name, identified });
     return;
   }
   if (!req) {
     $('pane').innerHTML = `<div class="pane-head"><div class="t"><h2 class="title">It is not in the Logbook</h2>
-      <p class="sentence" style="margin-top:6px">“${esc(name || key)}” is not in the Logbook, so there is nothing to watch yet.</p></div></div>`;
+      <p class="sentence" style="margin-top:6px">“${esc(name || key)}” is not in the Logbook, so there is nothing to alert on yet.</p></div></div>`;
     return;
   }
-  PENDING = { key, kind, name, log: req.log };
   // Not logged yet, so what is known comes from the Observatory: the band's range, or the signal itself.
   const pend = { name: name || key, source: 'observatory', kind, attrs: {} };
-  if (kind === 'band') pend.attrs = { lo: +p.get('lo'), hi: +p.get('hi') };
+  if (kind === 'band') pend.attrs = { lo_hz: +p.get('lo'), hi_hz: +p.get('hi') };
   else try {
     const s = await getJSON(`/tools/observatory/api/signals/${encodeURIComponent(p.get('signal'))}`);
     Object.assign(pend, { freq_hz: s.center_hz, last_seen: s.last_seen, attrs: { bandwidth_hz: s.bandwidth_hz, modulation: s.modulation, band: s.band, service: s.service } });
   } catch { /* named only */ }
   ENTITIES.set('pending', pend);
-  openForm(null, { query: 'entity=pending', name, quiet: true, identified });
+  Schedule.plan({ query: 'entity=pending', name, identified, pending: { key, kind, log: req.log } });
 }
 
 // ---------------------------------------------------------------- start
@@ -711,19 +719,20 @@ Diphy.view({ mount: $('view-mount') });
 Howto.button('watch', $('howto-mount'));
 getJSON('/api/labs/tools').then(j => { TOOLS = j.tools; }).catch(() => {});
 const ASKED = new URLSearchParams(location.search);
-renderView();
+Activity.wire(); renderAlertsPane(); renderView();
 Promise.all([loadWatches(), Schedule.open(ASKED)]).then(() => {
   renderStat();
-  // From the Logbook: /watch/?new=<filters>&name=<a name>[&identified=1]
+  // From the Logbook: /planner/?new=<filters>&name=<a name>[&identified=1], to plan any kind of task on them.
   // From the Observatory: ?key=<Logbook key>&kind=<kind>&name=…, for what it is logging now.
-  // From a link or a reload: ?w=<id> shows one watch, ?edit=<id> changes it.
-  // From the Receiver: ?book=<tool>&…, for a watch at set times on what is tuned there.
+  // From a link or a reload: ?w=<id> shows one task, ?edit=<id> changes it.
+  // From the Receiver: ?book=<tool>&…, for a task at set times on what is tuned there.
   // ?b=<id> shows one with set times.
   loadAlerts().then(() => { LOOKED = SEEN_TOP; });
   if (ASKED.has('key')) { watchKey(ASKED); return; }
   if (ASKED.has('new')) {
-    const q = ASKED.get('new'), one = list(new URLSearchParams(q).get('entity')).length === 1;
-    openForm(null, { query: q, name: ASKED.get('name') || '', quiet: one, identified: ASKED.get('identified') === '1' });
+    const query = ASKED.get('new'), ids = entitiesOf(query), about = { query, name: ASKED.get('name') || '', identified: ASKED.get('identified') === '1' };
+    const missing = ids.filter(id => !ENTITIES.has(id));
+    (missing.length ? loadEntities(missing) : Promise.resolve()).then(() => (query ? Schedule.plan(about) : openForm(null, about)));
     return;
   }
   const w = WATCHES.find(x => x.id === +(ASKED.get('edit') || ASKED.get('w')));
@@ -732,7 +741,7 @@ Promise.all([loadWatches(), Schedule.open(ASKED)]).then(() => {
   else if (w) Schedule.select({ watch: w.id });
   else if (ASKED.has('b')) Schedule.select({ booking: +ASKED.get('b') });
 });
-setInterval(() => { if (!document.hidden) loadWatches(); loadAlerts(); }, 10000); // the alerts also show in a hidden tab's title
+setInterval(() => { if (!document.hidden) { loadWatches(); Activity.load(); } loadAlerts(); }, 10000); // the alerts also show in a hidden tab's title
 </script>
 </body>
 </html>

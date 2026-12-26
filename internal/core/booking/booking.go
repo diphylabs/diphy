@@ -189,11 +189,11 @@ func (b *Booking) Check(now time.Time) error {
 	case b.Minutes < 1 || b.Minutes > longest:
 		return fmt.Errorf("this lasts from 1 minute to %d hours", longest/60)
 	case b.Repeat != Once && b.Repeat != Daily && b.Repeat != Weekly:
-		return errors.New("a watch repeats daily, weekly or not at all")
+		return errors.New("a task repeats daily, weekly or not at all")
 	case zoneErr != nil || b.Zone == "Local":
 		return fmt.Errorf("unknown time zone %q", b.Zone)
 	case b.Start.After(now.AddDate(1, 0, 0)):
-		return errors.New("a watch starts within a year")
+		return errors.New("a task starts within a year")
 	}
 	if _, ok := b.Next(now); !ok {
 		return errors.New("that time has passed")
@@ -213,7 +213,7 @@ func (b *Booking) checkTuning() error {
 	case math.Abs(float64(b.PickHz)) > 24e3:
 		return errors.New("the decoder's signal is outside the passband")
 	case b.Trigger != AtTime && b.Trigger != OnSignal:
-		return errors.New("a watch records the whole time, or while there is a signal")
+		return errors.New("a task records the whole time, or while there is a signal")
 	}
 	if b.Name == "" {
 		b.Name = fmt.Sprintf("%.4f MHz %s", b.FreqHz/1e6, strings.ToUpper(cmp.Or(b.Decoder, b.Mode)))

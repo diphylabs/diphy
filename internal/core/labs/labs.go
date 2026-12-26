@@ -124,7 +124,7 @@ const (
 )
 
 // Groups lists the launcher groups in order. System holds Labs itself (Logbook,
-// Watchlist, the radios); the home page shows it above the tools. Connectors link
+// Planner, the radios); the home page shows it above the tools. Connectors link
 // the station to something outside it (the community networks, messaging,
 // the Assistant's model server) and use no radio; the
 // home page shows them below the tools.
@@ -166,8 +166,8 @@ var Catalog = []Tool{
 	{ID: "logbook", Name: "Logbook", Group: "System", Status: Offline, Path: "/logbook/", Icon: "book", Builtin: true, Radioless: true,
 		Summary: "Everything heard, by every tool: search it, see when it was on the air.", Range: "90 days",
 		Uses: []string{"every tool"}},
-	{ID: "watch", Name: "Watchlist", Group: "System", Status: Offline, Path: "/watch/", Icon: "bell", Builtin: true, Radioless: true,
-		Summary: "What each radio does and when, and alerts when a watched signal appears, changes or goes quiet.", Uses: []string{"Logbook filters"}},
+	{ID: "watch", Name: "Planner", Group: "System", Status: Offline, Path: "/planner/", Icon: "calendar", Builtin: true, Radioless: true,
+		Summary: "What each radio does and when, and alerts when something you chose appears, changes or goes quiet.", Uses: []string{"Logbook filters"}},
 	{ID: "aircraft-feeds", Name: "Aircraft trackers", Group: "Connectors", Status: Offline, Path: "/tools/aircraft-feeds/", Icon: "plane",
 		Summary: "Aircraft heard here sent to Flightradar24. FlightAware, ADSBexchange, OpenSky and airplanes.live come next.",
 		Uses:    []string{"Aircraft", "fr24feed"}, Radioless: true},
@@ -184,7 +184,7 @@ var Catalog = []Tool{
 	{ID: "science-feeds", Name: "Science networks", Group: "Connectors", Status: Planned, Icon: "dish",
 		Summary: "Satellite passes to SatNOGS, tag detections to Motus, meteor counts to RMOB, ionosphere readings to HamSCI."},
 	{ID: "messaging", Name: "Messaging", Group: "Connectors", Status: Planned, Icon: "bell",
-		Summary: "Watchlist alerts sent to Slack, Telegram, ntfy or email, and events to MQTT for Home Assistant and Node-RED."},
+		Summary: "Planner alerts sent to Slack, Telegram, ntfy or email, and events to MQTT for Home Assistant and Node-RED."},
 }
 
 // toolTTL: a tool that has not checked in for this long is offline.
@@ -217,11 +217,12 @@ type Server struct {
 
 	mu    sync.Mutex
 	tools map[string]*registration
-	// watchMu: one look at the record at a time (the Watchlist's loop, or a watch just made).
+	// watchMu: one look at the record at a time (the Planner's loop, or a watch just made).
 	watchMu sync.Mutex
 	bookMu  sync.Mutex // one change to the bookings at a time
 	// runsSwept: when the old runs were last forgotten. Under bookMu.
 	runsSwept time.Time
+	heard     heard     // what the runs that are over heard
 	scan      chan uint // radio hosts to discover now
 }
 
@@ -277,11 +278,17 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/labs/bookings/{id}", s.deleteBooking)
 	mux.HandleFunc("POST /api/labs/bookings/{id}/skip", s.skipBooking)
 	mux.HandleFunc("POST /api/labs/runs/{id}", s.reportRun)
+	mux.HandleFunc("GET /api/labs/activity", s.activity)
 	mux.HandleFunc("/tools/{id}/", s.proxy)
-	// Listen was renamed the Receiver: old links and bookmarks still arrive.
-	mux.HandleFunc("GET /tools/listen/", func(w http.ResponseWriter, r *http.Request) {
+	renamed(mux, "/tools/listen/", "/tools/receiver/") // Listen is the Receiver now,
+	renamed(mux, "/watch/", "/planner/")               // and the Watchlist the Planner
+}
+
+// renamed sends the old address of a page to its new one: old links and bookmarks still arrive.
+func renamed(mux *http.ServeMux, from, to string) {
+	mux.HandleFunc("GET "+from, func(w http.ResponseWriter, r *http.Request) {
 		u := *r.URL
-		u.Path = "/tools/receiver/" + strings.TrimPrefix(r.URL.Path, "/tools/listen/")
+		u.Path = to + strings.TrimPrefix(r.URL.Path, from)
 		http.Redirect(w, r, u.RequestURI(), http.StatusMovedPermanently)
 	})
 }

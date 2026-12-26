@@ -28,7 +28,8 @@
 |---|---|---|---|
 | **Radios** | Lend each radio to one tool at a time, move it between tools without restarting, or free it for SDR++, GQRX or rtl_433 | [SoapyRemote](https://github.com/pothosware/SoapyRemote) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Observatory** | Sweeps the spectrum as far as your radios reach, up to 6 GHz on a HackRF, then detects, identifies and stores signals | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-FFDD00?style=flat-square"> |
-| **Logbook** | Everything every tool heard, searchable, with tags, notes and alerts | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Logbook** | Everything every tool heard, searchable, with tags and notes | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **Planner** | Plans tasks on a timeline of your radios: record or decode at set times, or get an alert when something in the Logbook appears, changes or goes quiet | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Receiver** | A web receiver with decoders | [OpenWebRX+](https://github.com/luarvique/openwebrx) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Aircraft** | ADS-B and Mode S on a live map, with flight history | [dump1090&#8209;fa](https://github.com/flightaware/dump1090) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Vessels** | AIS ships on a live map, with every passage kept | [AIS-catcher](https://github.com/jvde-github/AIS-catcher) | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
@@ -67,9 +68,15 @@ Try it with three simulated radios, carrying aircraft, ships, FM stations, senso
 
 ## How it works
 
-![Architecture: radio hosts stream IQ over SoapyRemote to the tool containers; Labs hands out radios, collects events and serves every tool to the browser; everything is stored in TimescaleDB](docs/architecture.svg)
+![Architecture: radio hosts stream IQ over SoapyRemote to the Tools; Labs holds the System pages (Logbook, Planner, Radios), hands out radios, collects events and serves every tool and connector to the browser; Connectors link to outside services; everything is stored in TimescaleDB](docs/architecture.svg)
 
-Each tool runs in its own container. Labs lends the radios, collects what the tools hear and serves every tool as one app. More in [Architecture](docs/architecture.md).
+Labs has three parts, the same as on its home page:
+
+- **System:** the Logbook, the Planner and the Radios, which are part of Labs itself.
+- **Tools:** receive, decode and measure. Each runs in its own container.
+- **Connectors:** link the station to services outside it, and use no radio. Each runs in its own container too.
+
+Labs lends the radios, collects what the tools hear and serves everything as one app. More in [Architecture](docs/architecture.md).
 
 ## Checked in the open
 

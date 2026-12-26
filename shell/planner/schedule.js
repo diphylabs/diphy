@@ -575,7 +575,7 @@ const Schedule = (() => {
   const nextQuarter = () => Math.ceil((Date.now() + 2 * MIN) / (15 * MIN)) * 15 * MIN;
   function openForm(o = {}) {
     if (!leaveEdit()) return;
-    F = { id: 0, tool: '', settings: {}, freq: '', as: '', from: null, trigger: 'time', start: nextQuarter(), minutes: 60, repeat: '', radio: '', then: '', alert: false, name: '', lo: 0, hi: 0, pass: null, group: '', passes: null, more: false, about: null, ...o };
+    F = { id: 0, tool: '', settings: {}, freq: '', as: '', from: null, trigger: 'time', start: nextQuarter(), minutes: 60, repeat: '', radio: '', then: '', alert: false, name: '', lo: 0, hi: 0, pass: null, group: '', passes: null, more: false, own: false, about: null, ...o };
     F.lane = F.radio; F.first = JSON.stringify(plain()); PLAN = null; SEL = null;
     show(F.start); renderBar(); renderForm(); whenChanged();
     $('side').scrollTop = 0; $('side').querySelector(F.tool ? 'input, select' : F.about ? '#bf-all' : '.tools button:not(:disabled)')?.focus({ preventScroll: innerWidth > 1080 });
@@ -585,7 +585,7 @@ const Schedule = (() => {
     return { ...tuned(b.freq_hz, b.mode, b.decoder, b.low_hz, b.high_hz, b.pick_hz), tool: b.tool, settings: { ...b.settings }, trigger: b.trigger, start: at(b.start),
       minutes: b.minutes, repeat: b.repeat, radio: b.radio, then: b.then, alert: !!b.watch, name: b.name, lo: b.lo_hz, hi: b.hi_hz, zone: b.zone };
   }
-  const plain = () => ({ ...F, about: 0, first: 0, passes: 0, lane: 0, more: 0, zone: 0 });
+  const plain = () => ({ ...F, about: 0, first: 0, passes: 0, lane: 0, more: 0, own: 0, zone: 0 });
   const dirty = () => F && JSON.stringify(plain()) !== F.first && (F.tool || F.name);
   const leaveForm = () => !dirty() || confirm(F.id ? 'Leave without saving the changes?' : 'Leave without scheduling it?');
   function closeForm() { F = null; PLAN = null; render(); remember(); $('bk-new').focus({ preventScroll: true }); }
@@ -637,8 +637,8 @@ const Schedule = (() => {
       <div class="blk-sec"><div class="picked" >${icon(F.tool, 18)}<span>${esc(JOB[F.tool]?.[0] || toolName(F.tool))}</span>${F.id ? '' : '<button type="button" class="act" id="bf-tool">Something else</button>'}</div>${whatHTML()}
         ${rest.length ? `<details id="bf-more"${F.more ? ' open' : ''}><summary>Radio settings for this</summary><div class="in-d">${rest.map(settingHTML).join('')}</div></details>` : ''}</div>
       <div class="blk-sec"${sat ? ' hidden' : ''}><div class="two"><label class="f"><span id="bf-from">From</span><input type="datetime-local" id="bf-start"></label><label class="f"><span id="bf-until">Until</span><input type="datetime-local" id="bf-end"></label></div>
-        <div class="every"><label for="bf-min">Lasts</label><input id="bf-min" inputmode="numeric" autocomplete="off"><span>minutes</span></div>
-        <div class="picks" role="group" aria-label="Common lengths" id="bf-len"></div>
+        <div class="picks" role="group" aria-label="Length" id="bf-len"></div>
+        <div class="every" id="bf-own" hidden><label for="bf-min">Lasts</label><input id="bf-min" inputmode="numeric" autocomplete="off"><span>minutes</span></div>
         <div class="seg full" role="group" aria-label="Repeat" id="bf-rep">${[['', 'Once'], ['daily', 'Daily'], ['weekly', 'Weekly'], ['every', 'Every…']].map(([v, l]) => `<button type="button" data-rep="${v}"${v === 'every' ? ' title="Every so many minutes or hours"' : ''}>${l}</button>`).join('')}</div>
         <div class="every" id="bf-every" title="From one start to the next" hidden><label for="bf-n">Every</label><input id="bf-n" inputmode="decimal" autocomplete="off"><select id="bf-u" aria-label="Minutes or hours"><option value="m">minutes</option><option value="h">hours</option></select></div></div>
       <div class="blk-sec"><div class="lbl" id="bf-rl">On this radio</div><div class="radios-l" id="bf-radios" role="radiogroup" aria-labelledby="bf-rl"></div>
@@ -661,7 +661,9 @@ const Schedule = (() => {
     if (a !== $('bf-end')) $('bf-end').value = stamp(F.start + F.minutes * MIN);
     if (a !== $('bf-min')) $('bf-min').value = F.minutes > 0 ? F.minutes : '';
     $('bf-from').textContent = F.repeat ? 'First from' : 'From'; $('bf-until').textContent = F.repeat ? 'First until' : 'Until';
-    const lens = (F.tool === 'receiver' ? [15, 30, 60, 90, 120] : [30, 60, 120, 240, 480]).map(m => `<button type="button" data-len="${m}" aria-pressed="${F.minutes === m}">${length(m)}</button>`).join('');
+    const presets = F.tool === 'receiver' ? [15, 30, 60, 90, 120] : [30, 60, 120, 240, 480], own = F.own || !presets.includes(F.minutes);
+    const lens = presets.map(m => `<button type="button" data-len="${m}" aria-pressed="${!own && F.minutes === m}">${length(m)}</button>`).join('') + `<button type="button" data-len="own" aria-pressed="${own}">Custom</button>`;
+    $('bf-own').hidden = !own;
     if ($('bf-len').dataset.html !== lens) { $('bf-len').innerHTML = lens; $('bf-len').dataset.html = lens; } // drawn anew, they would miss the click that left a field
     const often = ['', 'daily', 'weekly'].includes(F.repeat) ? F.repeat : 'every', n = everyMins(F.repeat);
     for (const b of $('bf-rep').children) b.setAttribute('aria-pressed', String(b.dataset.rep === often));
@@ -817,7 +819,8 @@ const Schedule = (() => {
       if (b.id === 'bf-tool') { F.tool = ''; F.settings = {}; F.pass = null; F.group = F.sat = ''; F.passes = null; PLAN = null; renderForm(); side.querySelector('.tools button:not(:disabled)')?.focus(); return; }
       if (b.id === 'bf-cancel') return closeForm();
       if (b.id === 'bf-x') { if (leaveForm()) closeForm(); return; }
-      if (b.dataset.len) { F.minutes = +b.dataset.len; whenChanged(); return; }
+      if (b.dataset.len === 'own') { F.own = true; renderWhen(); $('bf-min').select(); return; }
+      if (b.dataset.len) { F.own = false; F.minutes = +b.dataset.len; whenChanged(); return; }
       if (b.dataset.rep === 'every') { // starts from the first of these that leaves room for its length
         if (!everyMins(F.repeat)) F.repeat = [1, 2, 3, 4, 6, 12, 24, 48].find(h => h * 60 > F.minutes) + 'h';
         whenChanged(); $('bf-n').select(); return;
@@ -839,7 +842,7 @@ const Schedule = (() => {
       if (t.dataset.set) { F.settings[t.dataset.set] = t.type === 'checkbox' ? String(t.checked) : t.value.trim(); if (t.dataset.set === 'location' && F.tool === 'satellites' && e.type === 'change') loadPasses(); return changed(); }
       if (t.name === 'bf-radio') { F.radio = t.value; return changed(); }
       const every = () => { const v = parseFloat($('bf-n').value.replace(',', '.')), m = Math.round(v * ($('bf-u').value === 'h' ? 60 : 1)); F.repeat = m > 0 ? `${m}m` : 'every'; }; // 'every': not said yet
-      const set = { 'bf-min': () => { F.minutes = Math.round(parseFloat(t.value.replace(',', '.'))) || 0; renderWhen(); }, 'bf-n': every, 'bf-u': every, 'bf-freq': () => { F.freq = t.value.trim(); renderDial(); }, 'bf-as': () => { F.as = t.value; renderDial(); }, 'bf-trig': () => { F.trigger = t.checked ? 'signal' : 'time'; },
+      const set = { 'bf-min': () => { F.own = true; F.minutes = Math.round(parseFloat(t.value.replace(',', '.'))) || 0; renderWhen(); }, 'bf-n': every, 'bf-u': every, 'bf-freq': () => { F.freq = t.value.trim(); renderDial(); }, 'bf-as': () => { F.as = t.value; renderDial(); }, 'bf-trig': () => { F.trigger = t.checked ? 'signal' : 'time'; },
         'bf-band': () => { F.settings.ranges = toRanges(t.value); bandPicks(); }, 'bf-then': () => { F.then = t.value; }, 'bf-alert': () => { F.alert = t.checked; }, 'bf-name': () => { F.name = t.value; },
         // Moving the start keeps the length; the end sets it.
         'bf-start': () => { const v = unstamp(t.value); if (v) { F.start = v; renderWhen(); if (e.type === 'change') show(v); } }, 'bf-end': () => { const v = unstamp(t.value); if (v) { F.minutes = Math.round((v - F.start) / MIN); renderWhen(); } } }[t.id];

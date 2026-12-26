@@ -32,18 +32,26 @@ type Option struct {
 	Label string      `json:"label"`
 	Fit   antenna.Fit `json:"fit"`             // its antenna, for the frequency
 	Why   string      `json:"why,omitempty"`   // why it cannot be booked ("" when it can)
+	Busy  string      `json:"busy,omitempty"`  // what else has it at that time: one of the two goes first
 	Notes []string    `json:"notes,omitempty"` // what to know before booking it
 
 	rank int
 }
 
-// Overlap is another booking on at the same time, on another radio.
+// Overlap is another booking on at the same time, on another radio or on the same one.
 type Overlap struct {
 	ID    uint   `json:"id"`
 	Name  string `json:"name"`
 	Tool  string `json:"tool"`
 	Radio string `json:"radio"`
 	Slot         // when it is on, the first time they meet
+
+	// On the same radio (Shared): whether the one planned goes first, the time in which both are
+	// on then, and whether this one, giving way, would never have the radio.
+	Shared bool `json:"shared,omitempty"`
+	First  bool `json:"first,omitempty"`
+	Both   Slot `json:"both,omitzero"`
+	Never  bool `json:"never,omitempty"`
 }
 
 // Plan is what booking would do: which radio, and what else is on then.
@@ -55,6 +63,7 @@ type Plan struct {
 	Times    int       `json:"times,omitempty"`   // and how many there are
 	Options  []Option  `json:"options"`           // every radio, the best first
 	Overlaps []Overlap `json:"overlaps"`          // to agree to before it is booked
+	Never    bool      `json:"never,omitempty"`   // it gives way all the time: it would never have the radio
 }
 
 // reachAll says why a radio cannot receive these bands, from end to end.
@@ -140,29 +149,34 @@ func mhz(hz float64) string {
 	return fmt.Sprintf("%.6g MHz", hz/1e6)
 }
 
-// Make plans b on the radio it asks for (b.Radio), or on the best one for it. A
-// radio has one booking at a time: one booked then is not offered. Bookings on
-// other radios at the same time are listed, for someone to agree to.
+// Make plans b on the radio it asks for (b.Radio), or on the best one for it: a free one
+// when one suits it, else one that it shares with others booked then. The bookings on at the
+// same time are listed, for someone to agree to; of those on its radio, with which goes first.
 func Make(b Booking, radios []Radio, others []Booking, now time.Time) Plan {
 	p := Plan{Options: []Option{}, Overlaps: []Overlap{}}
 	p.Slot, _ = b.Next(now)
 	if last, n, ok := b.Last(); ok && b.Repeat != Once {
 		p.Last, p.Times = &last, n
 	}
-	taken := map[string]string{}
+	busy := map[string]string{}
+	type meeting struct {
+		o        Booking
+		mine, at Slot
+	}
+	var met []meeting
 	for _, o := range others {
 		if o.ID == b.ID && b.ID != 0 {
 			continue
 		}
-		if _, at, ok := Meet(b, o, now); ok {
-			if taken[o.Radio] == "" {
-				taken[o.Radio] = fmt.Sprintf("busy with “%s” then", o.Name)
+		if mine, at, ok := Meet(b, o, now); ok {
+			if busy[o.Radio] == "" {
+				busy[o.Radio] = fmt.Sprintf("“%s” is on it then", o.Name)
 			}
-			p.Overlaps = append(p.Overlaps, Overlap{ID: o.ID, Name: o.Name, Tool: o.Tool, Radio: o.Radio, Slot: at})
+			met = append(met, meeting{o, mine, at})
 		}
 	}
 	for _, r := range radios {
-		p.Options = append(p.Options, option(b, r, taken[r.Name]))
+		p.Options = append(p.Options, option(b, r, busy[r.Name]))
 	}
 	sort.SliceStable(p.Options, func(i, j int) bool {
 		x, y := p.Options[i], p.Options[j]
@@ -171,6 +185,22 @@ func Make(b Booking, radios []Radio, others []Booking, now time.Time) Plan {
 		}
 		return x.rank < y.rank
 	})
+	p.pick(b)
+	b.Radio = p.Radio
+	var above []Booking
+	for _, m := range met {
+		x := overlapOf(b, m.o, m.mine, m.at, others, now)
+		p.Overlaps = append(p.Overlaps, x)
+		if x.Shared && !x.First {
+			above = append(above, m.o)
+		}
+	}
+	p.Never = starved(b, above, now)
+	return p
+}
+
+// pick sets the plan's radio, or the problem, from its options.
+func (p *Plan) pick(b Booking) {
 	if b.Radio != "" {
 		p.Problem = "that radio is not here any more"
 		for _, o := range p.Options {
@@ -182,30 +212,34 @@ func Make(b Booking, radios []Radio, others []Booking, now time.Time) Plan {
 				}
 			}
 		}
-		return p
+		return
 	}
 	switch {
 	case len(p.Options) == 0:
 		p.Problem = "there is no radio here: add a radio host in the radios menu (R)"
 	case p.Options[0].Why != "":
-		p.Problem = "no radio is free for this: " + p.Options[0].Label + ": " + p.Options[0].Why
+		p.Problem = "no radio can do this: " + p.Options[0].Label + ": " + p.Options[0].Why
 	case p.Options[0].rank >= notAlone:
 		p.Problem = "no radio suits this by itself: pick one to use it anyway"
 	default:
 		p.Radio = p.Options[0].Radio
 	}
-	return p
 }
 
+// inTurns: a radio that others have at that time ranks after every free one that suits.
 // notAlone: a radio ranked from here on is booked only when someone picks it.
-const notAlone = 1000
+const (
+	inTurns  = 500
+	notAlone = 1000
+)
 
-func option(b Booking, r Radio, taken string) Option {
-	o := Option{Radio: r.Name, Label: r.called(), Fit: fitOf(r, b.Bands)}
-	why, note := reachAll(r, o.Fit, b.Bands)
-	if o.Why = why; why == "" {
-		o.Why = taken
+func option(b Booking, r Radio, busy string) Option {
+	o := Option{Radio: r.Name, Label: r.called(), Fit: fitOf(r, b.Bands), Busy: busy}
+	if busy != "" {
+		o.rank = inTurns
 	}
+	why, note := reachAll(r, o.Fit, b.Bands)
+	o.Why = why
 	if note != "" {
 		o.Notes = append(o.Notes, note)
 	}

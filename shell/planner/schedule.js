@@ -102,6 +102,7 @@ const Schedule = (() => {
     if (r.state === 'waiting') return at(r.end) > now ? ['on', 'wait', wait] : ['on', 'wait', 'Finishing…'];
     if (r.state === 'done') return ['done', '', r.note === 'stopped by hand' ? 'Stopped by hand' : 'Done'];
     if (r.state === 'skipped') return ['skip', '', 'Skipped'];
+    if (r.state === 'yielded') return ['skip', '', cap(r.note || 'gave way')];
     return ['bad', '', `${r.state === 'missed' ? 'Missed' : 'Failed'}${r.note ? ': ' + r.note : ''}`];
   }
   function made(s) { // what came of it, in words
@@ -111,6 +112,12 @@ const Schedule = (() => {
       : s.tool === 'satellites' ? [n(r.pictures, 'pass with pictures', 'passes with pictures')] : [r.decodes ? `heard ${r.decodes.toLocaleString()}` : ''];
     return parts.filter(Boolean).join(', ');
   }
+  // Two tasks on one radio at the same time: one goes first, and the other gives way to it (gives, from Labs).
+  const names = xs => { const n = [...new Set(xs.map(x => `“${x.name}”`))]; return n.length > 3 ? `${n.slice(0, 2).join(', ')} and ${n.length - 2} more` : n.join(', ').replace(/, (?=“[^“]*$)/, ' and '); };
+  const meets = (x, g) => at(x.start) < at(g.end) && at(x.end) > at(g.start);
+  const gaveHTML = gs => gs.slice(0, 4).map(g => `to “${esc(g.name)}”<small>${esc(range(at(g.start), at(g.end)))}</small>`).join('') + (gs.length > 4 ? `<small>and ${gs.length - 4} more times</small>` : '');
+  // What to say of a task that is on again, over what its radio was given to meanwhile.
+  const turns = j => { const [f, g] = [true, false].map(v => (j.overlaps || []).filter(o => !!o.first === v)); return (f.length ? `. It goes first over ${names(f)}` : '') + (g.length ? `. It gives way to ${names(g)}` : ''); };
 
   // ---------------------------------------------------------------- reading
   const ask = async (method, path, body) => {
@@ -179,14 +186,14 @@ const Schedule = (() => {
   // What a radio does between its bookings, from now on: its own tool's, until a booking hands it to another.
   function restOf(d, slots) {
     const out = [];
-    let t = Date.now(), tool = d.assigned_to;
+    let t = Date.now(), tool = d.assigned_to, set = 0; // set: the end of the one that said where it goes
     for (const s of slots) {
       const st = stateOf(s)[0];
       if (st === 'skip' || at(s.end) <= t && st !== 'on') continue;
       if (at(s.start) > t) out.push([t, at(s.start), tool]);
       t = Math.max(t, at(s.end));
       const then = bookingOf(s.booking)?.then;
-      if (then) tool = then === 'free' ? '' : then;
+      if (then && at(s.end) >= set) { tool = then === 'free' ? '' : then; set = at(s.end); }
     }
     out.push([t, Infinity, tool]);
     return out;
@@ -202,7 +209,7 @@ const Schedule = (() => {
     for (const s of slots) {
       const cls = stateOf(s)[0], was = out.at(-1), seen = at(s.end) > a && at(s.start) < b;
       if (was && seen && was.seen && was.booking === s.booking && was.cls === cls && ['next', 'done'].includes(cls) && px(at(s.start)) - px(at(was.last.start)) < CLOSE) {
-        (was.many ||= [was.last]).push(s); was.last = s; was.end = s.end;
+        (was.many ||= [was.last]).push(s); was.last = s; was.end = s.end; was.over = Math.max(was.over || 0, s.over || 0);
       } else out.push({ ...s, cls, seen, last: s });
     }
     return out;
@@ -230,7 +237,7 @@ const Schedule = (() => {
     const grid = hs.map(([t, , day]) => `<span class="grid${day ? ' day' : ''}" style="left:${pct(t)}%"></span>`).join('');
     const shown = new Set(); SERIES.clear();
     const lanes = RADIOS.map(d => {
-      const slots = pack(slotsOn(d.name), px), draft = F && draftRadio() === d.name ? draftSlots() : [];
+      const slots = pack(stacked(slotsOn(d.name)), px), draft = F && draftRadio() === d.name ? draftSlots() : [];
       const vis = slots.filter(s => at(s.end) > a && at(s.start) < b && !(F?.id && s.booking === F.id && !s.run));
       // Where the room beside a block ends: at the next one, or at the form's.
       const roomTo = i => Math.min(i + 1 < vis.length ? at(vis[i + 1].start) : b, ...draft.map(x => x[0]).filter(t => t >= at(vis[i].start)));
@@ -259,9 +266,28 @@ const Schedule = (() => {
       + (other ? '<span class="key"><i></i>Other tools</span>' : '') + (RADIOS.some(d => restOf(d, slotsOn(d.name)).some(r => !r[2])) ? '<span class="key"><i class="idle"></i>Doing nothing</span>' : '')
       + (PLANNED.length ? '<span class="key"><i class="pass"></i>Passes it records by itself</span>' : '') + '<span class="how">Drag across a row to schedule a task. Drag one to move it, or its edge to change its length.</span>';
   }
+  // Those that others give way to, in view, are drawn over them: over is how many deep.
+  function stacked(slots) {
+    const a = from(), b = to(), of = new Map(), under = new Map(), deep = new Map();
+    for (const s of slots) if (at(s.end) > a && at(s.start) < b) { if (!of.has(s.booking)) of.set(s.booking, []); of.get(s.booking).push(s); }
+    for (const xs of of.values()) for (const s of xs) for (const g of s.gives || []) for (const x of of.get(g.booking) || []) if (meets(x, g)) { if (!under.has(x)) under.set(x, new Set()); under.get(x).add(s); }
+    const depth = (x, n = 0) => { if (!under.has(x) || n > 8) return 0; if (!deep.has(x)) deep.set(x, 1 + Math.max(...[...under.get(x)].map(y => depth(y, n + 1)))); return deep.get(x); };
+    return under.size ? slots.map(s => (under.has(s) ? { ...s, over: depth(s) } : s)) : slots;
+  }
+  const zOf = s => (s.over ? `;z-index:${1 + Math.min(s.over, 5)}` : '');
+  const overClass = s => (s.over ? s.over > 1 ? ' over top' : ' over' : '');
+  // The parts of a block, from a on, that it gives up.
+  const cuts = (gives, a, px) => gives.map(g => { const l = px(at(g.start)) - px(a); return `<span class="cut" style="left:${l}px;width:${px(at(g.end)) - px(a) - l}px"></span>`; }).join('');
+  // The widest part of a block that it keeps, from its left edge: where its name is.
+  function kept(s, px) {
+    const a = px(at(s.start)), z = px(at(s.end)), out = [0, 0];
+    let x = a;
+    for (const g of [...s.gives, { start: s.end, end: s.end }].sort((p, q) => at(p.start) - at(q.start))) { const l = px(at(g.start)); if (l - x > out[1] - out[0]) { out[0] = x - a; out[1] = l - a; } x = Math.max(x, px(at(g.end))); }
+    return [out[0], out[1], z - a];
+  }
   // Whether a block too short for its name has it beside it: when there is room before the next one.
   function outside(s, px, until) {
-    if (s.many) return false;
+    if (s.many || s.over || s.gives) return false;
     if (at(s.end) <= Date.now()) until = Math.min(until, Date.now()); // what is over stays before the now line
     const z = px(at(s.end)), wide = z - px(at(s.start));
     return wide < 46 && px(until) - z > bookingOf(s.booking).name.length * 7 + 14;
@@ -281,15 +307,16 @@ const Schedule = (() => {
     } catch (err) { toast(`Could not change it: ${err.message}`, null, true); }
     await load(); loadPlanned();
   }
+  const givesWord = s => (at(s.end) > Date.now() ? 'gives way to' : 'gave way to');
   function block(s, px, until, hears) {
     const b = bookingOf(s.booking), [cls, dot, words] = stateOf(s), a = at(s.start), z = at(s.end), wide = px(z) - px(a);
-    const size = sizeOf(wide);
+    const keeps = s.gives && kept(s, px), size = sizeOf(keeps ? keeps[1] - keeps[0] : wide);
     const out = outside(s, px, until);
     const sel = SEL && SEL.booking === s.booking && SEL.start === a;
     const k = keyOf(s), sub = cls === 'bad' ? words : cls === 'on' && a <= Date.now() ? words : size === ' slim' ? hm(a) : `${hm(a)} – ${hm(z)}`;
-    return `<button type="button" class="blk ${cls}${size}${hears ? ' hears' : ''}" data-t="${esc(s.tool)}" data-k="${k}" data-slot="${k}" aria-pressed="${!!sel}" style="${place(a, z)}"
-      aria-label="${esc(`${b.name}, ${toolName(s.tool)}, ${range(a, z)}, on ${radioName(s.radio)}${words ? ', ' + words : ''}`)}">
-      <span class="in">${icon(s.tool, 16)}<span class="nm">${dot ? `<i class="live ${dot}"></i>` : cls === 'done' ? '✓ ' : ''}${esc(b.name)}</span><span class="tm">${esc(sub)}</span></span>${out ? `<span class="out">${esc(b.name)}</span>` : ''}
+    return `<button type="button" class="blk ${cls}${size}${overClass(s)}${hears ? ' hears' : ''}" data-t="${esc(s.tool)}" data-k="${k}" data-slot="${k}" aria-pressed="${!!sel}" style="${place(a, z)}${zOf(s)}"
+      aria-label="${esc(`${b.name}, ${toolName(s.tool)}, ${range(a, z)}, on ${radioName(s.radio)}${words ? ', ' + words : ''}${s.gives ? `, ${givesWord(s)} ${names(s.gives)}` : ''}`)}">
+      ${s.gives ? cuts(s.gives, a, px) : ''}<span class="in"${keeps ? ` style="left:${keeps[0]}px;right:${keeps[2] - keeps[1]}px"` : ''}>${icon(s.tool, 16)}<span class="nm">${dot ? `<i class="live ${dot}"></i>` : cls === 'done' ? '✓ ' : ''}${esc(b.name)}</span><span class="tm">${esc(sub)}</span></span>${out ? `<span class="out">${esc(b.name)}</span>` : ''}
       <span class="ends l" data-end="l"></span><span class="ends r" data-end="r"></span></button>`;
   }
   // A block for many times: its name, how often, and below them a mark for each, when there is room for marks.
@@ -302,9 +329,9 @@ const Schedule = (() => {
     const b = bookingOf(s.booking), a = at(s.start), z = at(s.end), k = keyOf(s), often = b.repeat ? repeats(b.repeat) : '', n = s.many.length;
     const sel = SEL && SEL.booking === s.booking && s.many.find(x => at(x.start) === SEL.start);
     SERIES.set(k, s.many);
-    return `<button type="button" class="blk many ${s.cls}${sizeOf(px(z) - px(a))}${hears ? ' hears' : ''}" data-t="${esc(s.tool)}" data-k="${k}" data-series="${k}" aria-pressed="${!!sel}" style="${seriesBox(a, z, px)}"
+    return `<button type="button" class="blk many ${s.cls}${sizeOf(px(z) - px(a))}${overClass(s)}${hears ? ' hears' : ''}" data-t="${esc(s.tool)}" data-k="${k}" data-series="${k}" aria-pressed="${!!sel}" style="${seriesBox(a, z, px)}${zOf(s)}"
       aria-label="${esc(`${b.name}, ${toolName(s.tool)}, ${n} times, ${[often, range(a, z)].filter(Boolean).join(', ')}, on ${radioName(s.radio)}${s.cls === 'done' ? ', done' : ''}`)}">
-      <span class="in">${icon(s.tool, 14)}<span class="nm">${s.cls === 'done' ? '✓ ' : ''}${esc(b.name)}</span><span class="tm">${esc(often)}</span></span>${marks(s.many.map(x => [at(x.start), at(x.end)]), px)}${
+      <span class="in">${icon(s.tool, 14)}<span class="nm">${s.cls === 'done' ? '✓ ' : ''}${esc(b.name)}</span><span class="tm">${esc(often)}</span></span>${marks(s.many.map(x => [at(x.start), at(x.end)]), px)}${cuts(s.many.flatMap(x => x.gives || []), a, px)}${
       sel ? `<span class="pick" style="left:${px(at(sel.start)) - px(a)}px;width:${Math.max(3, px(at(sel.end)) - px(at(sel.start)))}px"></span>` : ''}</button>`;
   }
   // The form's booking, drawn where it would be.
@@ -315,13 +342,14 @@ const Schedule = (() => {
     for (let t = F.start + gone * step; t < to() && !(step && F.until > 0 && t >= F.until); t += step || Infinity) if (t + F.minutes * MIN > from()) out.push([t, t + F.minutes * MIN]);
     return out;
   }
+  const sharedNow = () => (PLAN?.overlaps || []).filter(o => o.shared);
   function draftSeries(times, px) {
     const a = times[0][0], z = times.at(-1)[1];
-    return `<div class="blk many draft${sizeOf(px(z) - px(a))}${PLAN?.problem && F.radio ? ' clash' : ''}" data-t="${esc(F.tool)}" style="${seriesBox(a, z, px)}"><span class="in">${icon(F.tool, 14)}<span class="nm">${esc(F.name || autoName())}</span><span class="tm">${esc(repeats(F.repeat))}</span></span>${marks(times, px)}</div>`;
+    return `<div class="blk many draft${sizeOf(px(z) - px(a))}${sharedNow().length ? ' over' : ''}${PLAN?.problem && F.radio ? ' clash' : ''}" data-t="${esc(F.tool)}" style="${seriesBox(a, z, px)}"><span class="in">${icon(F.tool, 14)}<span class="nm">${esc(F.name || autoName())}</span><span class="tm">${esc(repeats(F.repeat))}</span></span>${marks(times, px)}</div>`;
   }
   function draftBlock(a, z, px) {
     const wide = px(z) - px(a), clash = PLAN?.problem && F.radio;
-    return `<div class="blk draft${sizeOf(wide)}${clash ? ' clash' : ''}" data-t="${esc(F.tool)}" ${a === F.start ? 'data-draft' : ''} style="left:${pct(a)}%;width:${(z - a) / (SPAN * HOUR) * 100}%">
+    return `<div class="blk draft${sizeOf(wide)}${sharedNow().length ? ' over' : ''}${clash ? ' clash' : ''}" data-t="${esc(F.tool)}" ${a === F.start ? 'data-draft' : ''} style="left:${pct(a)}%;width:${(z - a) / (SPAN * HOUR) * 100}%">
       <span class="in">${icon(F.tool, 16)}<span class="nm">${esc(F.name || autoName())}</span><span class="tm">${hm(a)} – ${hm(z)}</span></span><span class="ends l" data-end="l"></span><span class="ends r" data-end="r"></span></div>`;
   }
 
@@ -346,7 +374,8 @@ const Schedule = (() => {
     e.preventDefault(); el?.focus?.({ preventScroll: true });
     addEventListener('pointermove', move); addEventListener('pointerup', up, { once: true }); addEventListener('pointercancel', cancel, { once: true });
   }
-  function clash(radio, a, z, not) { return slotsOn(radio).some(s => s.booking !== not && ['next', 'on'].includes(stateOf(s)[0]) && at(s.start) < z && at(s.end) > a); }
+  // The tasks on a radio at a time, but for one.
+  const onThen = (radio, a, z, not) => slotsOn(radio).filter(s => s.booking !== not && ['next', 'on'].includes(stateOf(s)[0]) && at(s.start) < z && at(s.end) > a).map(s => bookingOf(s.booking));
   function move(e) {
     const D = DRAG; if (!D) return;
     if (!D.moved && Math.hypot(e.clientX - D.x, e.clientY - D.y) < 5) return;
@@ -364,10 +393,11 @@ const Schedule = (() => {
       if (lane && lane.dataset.radio !== D.radio) { D.radio = lane.dataset.radio; lane.append(D.el); }
     }
     D.el.classList.add('lift');
-    D.el.classList.toggle('clash', clash(D.radio, D.a, D.z, D.s?.booking ?? F?.id));
+    const others = onThen(D.radio, D.a, D.z, D.s?.booking ?? F?.id);
+    D.el.classList.toggle('over', others.length > 0);
     D.el.style.left = pct(D.a) + '%'; D.el.style.width = (D.z - D.a) / (SPAN * HOUR) * 100 + '%';
     const tm = D.el.querySelector('.tm'); if (tm) tm.textContent = `${hm(D.a)} – ${hm(D.z)}`;
-    showTip(e.clientX, e.clientY, `<b>${esc(range(D.a, D.z))}</b>${esc(radioName(D.radio))}, ${length(Math.round((D.z - D.a) / MIN))}`);
+    showTip(e.clientX, e.clientY, `<b>${esc(range(D.a, D.z))}</b>${esc(radioName(D.radio))}, ${length(Math.round((D.z - D.a) / MIN))}${others.length ? `<br>at the same time as ${esc(names(others))}` : ''}`);
   }
   function undrag() { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); document.body.classList.remove('dragging', 'sizing'); tip(null); const D = DRAG; DRAG = null; return D; }
   function cancel() { undrag(); render(); }
@@ -395,10 +425,11 @@ const Schedule = (() => {
   }
   async function put(b, next, say, undo) {
     const [ok, j] = await ask('PUT', '/' + b.id, next);
-    if (!ok && j.plan?.radio && j.plan.overlaps?.length) { // on another radio at that time: the person says
+    if (!ok && j.plan?.radio && j.plan.overlaps?.length) { // something else is on at that time: the person says
       render();
-      const names = j.plan.overlaps.map(o => `“${o.name}”`).join(' and ');
-      toast(`That is at the same time as ${names}, on another radio.`, ['Do it alongside', () => put(b, { ...next, accept: j.plan.overlaps.map(o => o.id) }, say, undo)]);
+      const over = j.plan.overlaps, shared = over.filter(o => o.shared), yes = more => put(b, { ...next, ...more, accept: over.map(o => o.id) }, say, undo);
+      if (shared.length) toast(`That overlaps ${names(shared)} on the same radio. Which goes first?`, [[`“${b.name}”`, () => yes({ first: true })], [shared.length > 1 ? 'The others' : `“${shared[0].name}”`, () => yes({ first: false })]]);
+      else toast(`That is at the same time as ${names(over)}, on another radio.`, ['Do it alongside', () => yes()]);
       return;
     }
     if (ok && SEL?.booking === b.id && j.next) SEL.start = at(j.next.start);
@@ -414,7 +445,7 @@ const Schedule = (() => {
   function tip(s, x, y) {
     if (!s) { $('bk-tip').hidden = true; return; }
     const b = bookingOf(s.booking), [, , words] = stateOf(s), m = made(s);
-    showTip(x, y, `<b>${esc(b.name)}</b>${esc([toolName(s.tool), what(b)].filter(Boolean).join(' · '))}<br>${esc(range(at(s.start), at(s.end)))}${everyMins(b.repeat) ? `, ${repeats(b.repeat)}` : ''}${words ? `<br>${esc(words)}` : ''}${m ? `<br>${esc(m)}` : ''}`);
+    showTip(x, y, `<b>${esc(b.name)}</b>${esc([toolName(s.tool), what(b)].filter(Boolean).join(' · '))}<br>${esc(range(at(s.start), at(s.end)))}${everyMins(b.repeat) ? `, ${repeats(b.repeat)}` : ''}${words ? `<br>${esc(words)}` : ''}${m ? `<br>${esc(m)}` : ''}${s.gives ? `<br>${givesWord(s)} ${esc(names(s.gives))}` : ''}`);
   }
 
   // ---------------------------------------------------------------- beside it
@@ -510,10 +541,12 @@ const Schedule = (() => {
     const s = shownSlot(), b = bookingOf(SEL.booking);
     if (!s) { SEL = null; return ''; }
     const [cls, dot, words] = stateOf(s), a = at(s.start), z = at(s.end), m = made(s), d = radioOf(s.radio), going = cls === 'on', next = cls === 'next', paused = cls === 'pause';
+    const under = SLOTS.filter(x => x.radio === s.radio && x.gives?.some(g => g.booking === b.id && meets(s, g))).map(x => bookingOf(x.booking));
     const other = z0 => (ZONE === 'UTC' ? `${new Date(z0).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} my time` : `${new Date(z0).toLocaleTimeString([], { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' })} UTC`);
     const rows = [['When', `${esc(range(a, z))}<small>${length(Math.round((z - a) / MIN))}, from ${other(a)}</small>`],
       b.repeat && ['Repeats', `${cap(repeats(b.repeat))}<small>until ${b.until ? esc(moment(at(b.until))) : 'someone stops it'}</small>`],
       ['Radio', `${esc(radioName(s.radio))}${antennaOf(d) ? `<small>${esc(antennaOf(d))}</small>` : ''}`],
+      s.gives && [z > Date.now() ? 'Gives way' : 'Gave way', gaveHTML(s.gives)], under.length && [z > Date.now() ? 'Goes first' : 'Went first', `over ${esc(names(under))}`],
       what(b) && [s.tool === 'receiver' ? 'Frequency' : 'Listens on', esc(what(b)) + (b.trigger === 'signal' ? '<small>only while there is a signal</small>' : '')],
       ['Afterwards', esc(b.then === 'free' ? 'the radio is left free' : b.then ? `the radio stays with ${toolName(b.then)}` : d?.assigned_to ? `back to ${toolName(d.assigned_to)}` : 'the radio is free')],
       ['Alerts', b.watch ? 'On, to what it hears' : 'Off'], s.run && !next && cls !== 'skip' && ['Made', `${esc(m || (going ? 'nothing yet' : 'nothing'))}<small>${whereTo(b)}</small>`]].filter(Boolean);
@@ -532,6 +565,7 @@ const Schedule = (() => {
     const a = at(x.start), z = at(x.end), b = bookingOf(x.booking), d = radioOf(x.radio), long = Math.round((z - a) / MIN);
     return [['When', `${esc(range(a, z))}<small>${[long >= 1 ? length(long) : '', b?.repeat ? repeats(b.repeat) : ''].filter(Boolean).join(', ')}</small>`],
       x.radio && ['Radio', `${esc(radioName(x.radio))}${antennaOf(d) ? `<small>${esc(antennaOf(d))}</small>` : ''}`],
+      x.run?.gave?.length && ['Gave way', gaveHTML(x.run.gave)],
       b && what(b) && [b.tool === 'receiver' ? 'Frequency' : 'Listened on', esc(what(b)) + (b.trigger === 'signal' ? '<small>only while there is a signal</small>' : '')]].filter(Boolean);
   }
   // Whether what is being filled in, here or in the page's form, can be left; it is closed then.
@@ -553,8 +587,8 @@ const Schedule = (() => {
     if (SEL.watch) return actWatch(id);
     const s = shownSlot(), b = bookingOf(SEL.booking);
     if (!s || !b) return;
-    const skip = async (undo, say, back) => { const [ok, j] = await ask('POST', `/${b.id}/skip`, { start: s.start, undo }); await load(); if (!ok) toast(j.error, null, true); else toast(say, back); };
-    const pause = async (paused, say, back) => { const [ok, j] = await ask('PATCH', '/' + b.id, { paused }); await Promise.all([load(), loadWatches()]); if (!ok) toast(j.error, null, true); else toast(say, back); };
+    const skip = async (undo, say, back) => { const [ok, j] = await ask('POST', `/${b.id}/skip`, { start: s.start, undo }); await load(); if (!ok) toast(j.error, null, true); else toast(say + turns(j), back); };
+    const pause = async (paused, say, back) => { const [ok, j] = await ask('PATCH', '/' + b.id, { paused }); await Promise.all([load(), loadWatches()]); if (!ok) toast(j.error, null, true); else toast(say + turns(j), back); };
     if (id === 'pause') return pause(true, `“${b.name}” is paused. Its radio is free meanwhile.`, ['Undo', () => pause(false, `“${b.name}” is on again`)]);
     if (id === 'resume') return pause(false, `“${b.name}” is on again`);
     if (id === 'edit') return openForm({ ...fromBooking(b), id: b.id, on: stateOf(s)[0] === 'on' });
@@ -573,7 +607,7 @@ const Schedule = (() => {
     if (id === 'skip') return skip(false, `“${b.name}” is skipped ${dayName(s.start).toLowerCase()}${everyMins(b.repeat) ? ` at ${hm(s.start)}` : ''}`, ['Undo', () => ask('POST', `/${b.id}/skip`, { start: s.start, undo: true }).then(load)]);
     if (id === 'unskip') return skip(true, `“${b.name}” is on again`);
     if (id === 'del') {
-      const was = asRequest(b), canUndo = !!b.next;
+      const was = { ...asRequest(b), first: SLOTS.some(x => x.gives?.some(g => g.booking === b.id)) || undefined }, canUndo = !!b.next;
       const [ok, j] = await ask('DELETE', '/' + b.id);
       SEL = null; await load();
       if (!ok) return toast(j.error, null, true);
@@ -586,7 +620,7 @@ const Schedule = (() => {
   function openForm(o = {}) {
     if (!leaveEdit()) return;
     Activity.close();
-    F = { id: 0, tool: '', settings: {}, freq: '', as: '', from: null, trigger: 'time', start: nextQuarter(), minutes: 60, repeat: '', until: 0, radio: '', then: '', alert: false, name: '', lo: 0, hi: 0, pass: null, group: '', passes: null, more: false, own: false, about: null, ...o };
+    F = { id: 0, tool: '', settings: {}, freq: '', as: '', from: null, trigger: 'time', start: nextQuarter(), minutes: 60, repeat: '', until: 0, radio: '', then: '', alert: false, name: '', lo: 0, hi: 0, pass: null, group: '', passes: null, more: false, own: false, about: null, ahead: null, ...o }; // ahead: whether it goes first over those it overlaps (null: not said)
     F.lane = F.radio; F.first = JSON.stringify(plain()); PLAN = null; SEL = null;
     show(F.start); renderBar(); renderForm(); whenChanged();
     $('side').scrollTop = 0; $('side').querySelector(F.tool ? 'input, select' : F.about ? '#bf-all' : '.tools button:not(:disabled)')?.focus({ preventScroll: innerWidth > 1080 });
@@ -655,6 +689,7 @@ const Schedule = (() => {
         <div class="every" id="bf-stops" hidden><label for="bf-stop">Repeat until</label><select id="bf-stop"><option value="">I stop it</option><option value="at">a set time</option></select></div>
         <input type="datetime-local" id="bf-last" aria-label="Repeat until" title="None starts from then on" hidden></div>
       <div class="blk-sec"><div class="lbl" id="bf-rl">On this radio</div><div class="radios-l" id="bf-radios" role="radiogroup" aria-labelledby="bf-rl"></div>
+        <div class="turns" id="bf-turns" hidden></div>
         <label class="f"><span>And then the radio</span><select id="bf-then"></select></label></div>
       <div class="blk-sec"><label class="chk"><input type="checkbox" id="bf-alert"${F.alert ? ' checked' : ''}><span>Alert me ${sat ? 'when its pictures are ready' : 'to what it hears'}<small>${sat ? 'or when nothing came of it' : F.tool === 'observatory' ? 'each signal that comes on the air in the band' : 'only while this is on'}</small></span></label>
         <label class="f"><span>Name</span><input id="bf-name" maxlength="64" value="${esc(F.name)}"></label></div>
@@ -687,7 +722,7 @@ const Schedule = (() => {
   }
   // While a task is on, only how long it lasts, until when it repeats and what comes after can change.
   function holdOn() {
-    if (F.on) for (const x of $('bkf').querySelectorAll('.blk-sec :is(input, select, button)')) if (!x.closest('#bf-len, #bf-own, #bf-stops') && !['bf-end', 'bf-last', 'bf-then', 'bf-alert', 'bf-name'].includes(x.id)) x.disabled = true;
+    if (F.on) for (const x of $('bkf').querySelectorAll('.blk-sec :is(input, select, button)')) if (!x.closest('#bf-len, #bf-own, #bf-stops, #bf-turns') && !['bf-end', 'bf-last', 'bf-then', 'bf-alert', 'bf-name'].includes(x.id)) x.disabled = true;
   }
   // Labs says which radio it would be and what else is on, each time something changes.
   let planTimer = null, planSeq = 0;
@@ -696,7 +731,7 @@ const Schedule = (() => {
   function request() { // the form as Labs takes it, or null while something is missing
     if (!F?.tool || !F.start || !(F.minutes >= 1) || F.repeat && (!stepOf(F.repeat) || F.until < 0)) return null;
     const b = { name: F.name.trim(), tool: F.tool, settings: Object.fromEntries(Object.entries(F.settings).filter(([, v]) => v)), then: F.then, start: new Date(F.start).toISOString(), minutes: F.minutes, repeat: F.repeat,
-      until: F.repeat && F.until ? new Date(F.until).toISOString() : undefined, zone: F.zone || myZone(), radio: F.radio, trigger: F.trigger, alert: F.alert };
+      until: F.repeat && F.until ? new Date(F.until).toISOString() : undefined, zone: F.zone || myZone(), radio: F.radio, trigger: F.trigger, alert: F.alert, first: F.ahead ?? undefined };
     if (F.tool === 'receiver') {
       const f = Math.round(parseFloat(F.freq.replace(',', '.')) * 1e6);
       if (!(f > 0) || !F.as) return null;
@@ -717,14 +752,32 @@ const Schedule = (() => {
     PLAN = ok ? j : { problem: j.error, options: PLAN?.options || [], overlaps: [], bad: true };
     renderPlan(); if (!DRAG) renderLanes();
   }
+  // Which of the two goes first, when others have the radio at that time.
+  function renderTurns() {
+    const box = $('bf-turns'), over = sharedNow();
+    if (PLAN && !over.length || !PLAN) { box.hidden = true; box.innerHTML = box.dataset.html = ''; return; }
+    const first = F.ahead ?? (over.every(o => o.first) ? true : over.some(o => o.first) ? null : false), one = over[0], again = F.repeat || bookingOf(one.id)?.repeat;
+    const parts = (receiver, whose) => (receiver ? `, so ${whose} recording comes in parts` : '');
+    const say = PLAN.never || over.every(o => o.never) ? '' : first === null ? `It goes first over ${names(over.filter(o => o.first))} and gives way to ${names(over.filter(o => !o.first))}.`
+      : first ? `${names(over)} ${over.length > 1 ? 'are' : 'is'} without the radio meanwhile${parts(over.some(o => o.tool === 'receiver'), over.length > 1 ? 'a' : 'its')}.` : `This one is without the radio meanwhile${parts(F.tool === 'receiver', 'its')}.`;
+    const never = PLAN.never ? `It would never have the radio: ${names(over.filter(o => !o.first))} would have it all that time.` : over.some(o => o.never) ? `${names(over.filter(o => o.never))} would never have the radio.` : '';
+    const html = `<div class="lbl">Overlaps ${esc(names(over))}, ${again || over.length > 1 ? 'first ' : ''}${esc(range(at(one.both.start), at(one.both.end)).replace(/^(Today|Tomorrow)/, x => x.toLowerCase()))}</div>
+      <div class="seg full" role="group" aria-label="Which goes first"><button type="button" data-turn="1" aria-pressed="${first === true}">Goes first</button><button type="button" data-turn="" aria-pressed="${first === false}">Gives way</button></div>
+      <p class="hint">${esc(say)}${never && !PLAN.stale ? ` <b class="warn">${esc(never)}</b>` : ''}</p>`;
+    box.hidden = false;
+    if (box.dataset.html === html) return;
+    const focus = box.contains(document.activeElement) ? document.activeElement.dataset.turn : null;
+    box.innerHTML = box.dataset.html = html;
+    if (focus !== null) box.querySelector(`[data-turn="${focus}"]`)?.focus({ preventScroll: true });
+  }
   function renderPlan() {
     if (!F || !$('bf-sum')) return;
     const p = PLAN, b = request(), opts = p?.options?.length ? p.options : RADIOS.map(d => ({ radio: d.name, label: radioName(d.name), notes: [] })), got = F.radio || p?.radio || '';
     const focus = document.activeElement?.name === 'bf-radio';
     $('bf-radios').innerHTML = opts.map(o => {
       const no = (o.why || F.on) && o.radio !== F.radio, d = radioOf(o.radio);
-      return `<label class="${no ? 'no' : ''}"><input type="radio" name="bf-radio" value="${esc(o.radio)}"${o.radio === got ? ' checked' : ''}${no ? ' disabled' : ''}><b>${esc(o.label)}</b><span class="best">${p && !p.bad && o === opts[0] && !o.why && o.fit !== 'poor' && opts.length > 1 ? 'suits it best' : ''}</span>
-        <small>${esc(o.why || (o.radio === got && o.notes?.length ? o.notes.join('; ') : antennaOf(d) || (d?.assigned_to ? `with ${toolName(d.assigned_to)}` : 'free')))}</small></label>`;
+      return `<label class="${no ? 'no' : ''}"><input type="radio" name="bf-radio" value="${esc(o.radio)}"${o.radio === got ? ' checked' : ''}${no ? ' disabled' : ''}><b>${esc(o.label)}</b><span class="best">${p && !p.bad && o === opts[0] && !o.why && !o.busy && o.fit !== 'poor' && opts.length > 1 ? 'suits it best' : ''}</span>
+        <small>${esc(o.why || o.busy || (o.radio === got && o.notes?.length ? o.notes.join('; ') : antennaOf(d) || (d?.assigned_to ? `with ${toolName(d.assigned_to)}` : 'free')))}</small></label>`;
     }).join('');
     if (focus) $('bf-radios').querySelector('input:checked')?.focus({ preventScroll: true });
     const home = radioOf(got)?.assigned_to, then = $('bf-then');
@@ -734,7 +787,8 @@ const Schedule = (() => {
     if (then.dataset.html !== html) { then.innerHTML = html; then.dataset.html = html; } then.value = F.then;
     $('bf-name').placeholder = autoName();
     // What is about to be booked, in one sentence.
-    const go = $('bf-go'), over = p?.overlaps || [];
+    renderTurns();
+    const go = $('bf-go'), over = (p?.overlaps || []).filter(o => !o.shared);
     go.textContent = F.id ? 'Save' : over.length && p.radio ? 'Schedule it alongside' : 'Schedule it';
     go.disabled = !b || !p || p.stale || !p.radio;
     let say = '';
@@ -790,17 +844,18 @@ const Schedule = (() => {
   }
 
   // ---------------------------------------------------------------- toast
-  let toastTimer = null, toastDo = null;
-  function toast(text, action, bad) {
-    const t = $('bk-toast'); clearTimeout(toastTimer); toastDo = action?.[1] || null;
-    t.className = 'toast' + (bad ? ' bad' : ''); t.innerHTML = `<span>${esc(cap(text))}</span>${action ? `<button type="button" class="small">${esc(action[0])}</button>` : ''}`; t.hidden = false;
+  let toastTimer = null, toastDo = [];
+  function toast(text, action, bad) { // action: [label, what it does], or several of them
+    const acts = !action ? [] : Array.isArray(action[0]) ? action : [action];
+    const t = $('bk-toast'); clearTimeout(toastTimer); toastDo = acts.map(x => x[1]);
+    t.className = 'toast' + (bad ? ' bad' : ''); t.innerHTML = `<span>${esc(cap(text))}</span>${acts.map(([l], i) => `<button type="button" class="small" data-i="${i}">${esc(l)}</button>`).join('')}`; t.hidden = false;
     toastTimer = setTimeout(() => { t.hidden = true; }, action ? 9000 : 5000);
   }
 
   // ---------------------------------------------------------------- events
   function wire() {
     const side = $('side'), body = $('tl-body');
-    $('bk-toast').addEventListener('click', e => { if (e.target.closest('button')) { const f = toastDo; $('bk-toast').hidden = true; f?.(); } });
+    $('bk-toast').addEventListener('click', e => { const x = e.target.closest('button'); if (x) { $('bk-toast').hidden = true; toastDo[x.dataset.i]?.(); } });
     $('bk-new').onclick = () => { if (leave()) openForm(); };
     $('tl').querySelector('.tl-bar').addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
@@ -845,6 +900,7 @@ const Schedule = (() => {
         if (!everyMins(F.repeat)) F.repeat = [1, 2, 3, 4, 6, 12, 24, 48].find(h => h * 60 > F.minutes) + 'h';
         whenChanged(); $('bf-n').select(); return;
       }
+      if (b.dataset.turn !== undefined) { F.ahead = !!b.dataset.turn; replan(); return; }
       if (b.dataset.rep !== undefined) { F.repeat = b.dataset.rep; whenChanged(); return; }
       if (b.dataset.band) { F.settings.ranges = toRanges(b.dataset.band); $('bf-band').value = b.dataset.band; bandPicks(); replan(); return; }
       if (b.dataset.pass) return takePass(F.passes.passes[+b.dataset.pass]);

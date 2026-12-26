@@ -188,10 +188,11 @@ func TestBookingChain(t *testing.T) {
 	if got := s.assigned("receiver"); len(got) != 1 || got[0].Booking.Name != "Concert" {
 		t.Fatalf("during the concert: %+v", got)
 	}
-	// It runs over: half an hour more is not free, but it can be shorter, and that reaches the run.
+	// It runs over: half an hour more is the vessels' time too, which someone has to agree to. It can
+	// be shorter, and that reaches the run.
 	concert["minutes"] = 90
 	if code := call("PUT", fmt.Sprintf("/api/labs/bookings/%d", a.ID), concert, nil); code != 409 {
-		t.Errorf("longer than there is room for: %d", code)
+		t.Errorf("into the next one's time, unasked: %d", code)
 	}
 	concert["minutes"], concert["then"] = 50, ""
 	if code := call("PUT", fmt.Sprintf("/api/labs/bookings/%d", a.ID), concert, nil); code != 200 {
@@ -251,19 +252,20 @@ func TestBookingChain(t *testing.T) {
 	if x := view().Slots; x[len(x)-1].Run == nil || x[len(x)-1].Run.State != booking.Skipped {
 		t.Errorf("skipped: %+v", x)
 	}
-	// Its radio is free then; once booked for something else, the day cannot come back.
+	// Its radio is free then; the day can come back over what was booked instead, and says so.
 	var instead BookingView
 	again := map[string]any{"tool": "observatory", "name": "Instead", "settings": map[string]string{"ranges": "169M-170M:5k:10s"}, "start": daily.Next.Start, "minutes": 30, "radio": daily.Radio}
 	if code := call("POST", "/api/labs/bookings", again, &instead); code != 200 {
 		t.Errorf("booking the radio of a skipped day: %d", code)
 	}
-	if code := call("POST", skip, map[string]any{"start": daily.Next.Start, "undo": true}, nil); code != 409 {
-		t.Errorf("a skipped day came back over another booking: %d", code)
+	var shares struct{ Overlaps []booking.Overlap }
+	if code := call("POST", skip, map[string]any{"start": daily.Next.Start, "undo": true}, &shares); code != 200 || len(shares.Overlaps) != 1 || !shares.Overlaps[0].First || shares.Overlaps[0].Name != "Instead" {
+		t.Errorf("a skipped day back over another booking: %d %+v", code, shares)
 	}
-	call("DELETE", fmt.Sprintf("/api/labs/bookings/%d", instead.ID), nil, nil)
-	call("POST", skip, map[string]any{"start": daily.Next.Start, "undo": true}, nil)
-	if x := view().Slots; x[len(x)-1].Run != nil {
-		t.Errorf("back: %+v", x)
+	for _, x := range view().Slots {
+		if x.Booking == daily.ID && (x.Run != nil || len(x.Gives) != 0) || x.Booking == instead.ID && (len(x.Gives) != 1 || x.Gives[0].Name != "Pagers") {
+			t.Errorf("back: %+v", x)
+		}
 	}
 }
 
@@ -386,18 +388,17 @@ func TestBookingAndWatchAreOne(t *testing.T) {
 	if bk, w, _ := state(); !bk.Paused || !w.Paused || w.Name != "Evening net" {
 		t.Fatalf("changed while paused: %+v %+v", bk, w)
 	}
-	// Its radio is free meanwhile; it cannot be resumed over what took it.
+	// Its radio is free meanwhile. Resumed over what took it, it says so and goes first, as before.
 	var other BookingView
 	if code := call("POST", "/api/labs/bookings", map[string]any{"name": "Other", "freq_hz": 99e6, "mode": "wfm", "start": start.Add(24 * time.Hour), "minutes": 10}, &other); code != 200 {
 		t.Fatalf("its radio while paused: %d", code)
 	}
-	for _, path := range []string{booked, watched} {
-		if code := call("PATCH", path, map[string]any{"paused": false}, nil); code != 409 {
-			t.Errorf("resumed over another: %d", code)
-		}
+	var shares struct{ Overlaps []booking.Overlap }
+	if code := call("PATCH", booked, map[string]any{"paused": false}, &shares); code != 200 || len(shares.Overlaps) != 1 || shares.Overlaps[0].Name != "Other" || !shares.Overlaps[0].First {
+		t.Errorf("resumed over another: %d %+v", code, shares)
 	}
-	if bk, w, _ := state(); !bk.Paused || !w.Paused {
-		t.Fatal("half resumed")
+	if code := call("PATCH", watched, map[string]any{"paused": true}, nil); code != 200 {
+		t.Fatalf("pause again: %d", code)
 	}
 	call("DELETE", fmt.Sprintf("/api/labs/bookings/%d", other.ID), nil, nil)
 	if code := call("PATCH", booked, map[string]any{"paused": false}, nil); code != 204 {
@@ -439,5 +440,138 @@ func TestBookingAndWatchAreOne(t *testing.T) {
 	}
 	if code := call("PATCH", booked, map[string]any{"paused": true}, nil); code != 404 {
 		t.Errorf("pause a deleted one: %d", code)
+	}
+}
+
+// Two tasks on one radio at the same time: the one that goes first has it, and the other goes
+// on when it is over.
+func TestBookingOrder(t *testing.T) {
+	bench := newBookingBench(t)
+	s := bench.s
+	s.tools = map[string]*registration{}
+	for _, x := range []Tool{{ID: "receiver", Name: "Receiver"}, {ID: "vessels", Name: "Vessels", Covers: "161.9M-162.1M"}, {ID: "satellites", Name: "Satellites", RadioSettings: []Field{{Key: "satellites"}}}} {
+		s.tools[x.ID] = &registration{tool: x, beat: time.Now().Add(time.Hour)}
+	}
+	s.Broker = broker.New(nil)
+	if err := s.Broker.Discovered(models.RadioHost{ID: 1, Name: "shack"}, []broker.Found{{Kind: "hackrf", Serial: "0a"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	s.Register(mux)
+	call := caller(t, mux)
+	start := time.Now().UTC().Truncate(time.Second)
+	in := func(m float64) time.Time { return start.Add(time.Duration(m * float64(time.Minute))) }
+
+	var long, pass, late BookingView
+	if code := call("POST", "/api/labs/bookings", map[string]any{"tool": "vessels", "name": "Vessels", "start": start, "minutes": 60}, &long); code != 200 || long.Place != 1 {
+		t.Fatalf("%d %+v", code, long)
+	}
+	body := map[string]any{"tool": "satellites", "name": "Pass", "lo_hz": 137.9e6, "hi_hz": 137.9e6, "settings": map[string]string{"satellites": "57166"}, "start": in(10), "minutes": 10}
+	var no struct{ Plan booking.Plan }
+	if code := call("POST", "/api/labs/bookings", body, &no); code != 409 || no.Plan.Radio != "hackrf-0a" || !no.Plan.Never || len(no.Plan.Overlaps) != 1 || !no.Plan.Overlaps[0].Shared {
+		t.Fatalf("unasked: %d %+v", code, no)
+	}
+	body["accept"], body["first"] = []uint{long.ID}, true
+	if code := call("POST", "/api/labs/bookings", body, &pass); code != 200 || pass.Place != 1 {
+		t.Fatalf("goes first: %d %+v", code, pass)
+	}
+	// One that gives way, over the end of the long one and all of the time another has.
+	if code := call("POST", "/api/labs/bookings", map[string]any{"name": "Net", "freq_hz": 145.5e6, "mode": "nfm", "start": in(12), "minutes": 5, "accept": []uint{long.ID, pass.ID}}, &late); code != 200 || late.Place != 3 {
+		t.Fatalf("gives way: %d %+v", code, late)
+	}
+
+	who := func(m float64) string {
+		t.Helper()
+		if err := s.bookingPass(in(m)); err != nil {
+			t.Fatal(err)
+		}
+		if l := s.Broker.Devices()[0].Loan; l != nil {
+			return l.Job.Name
+		}
+		return ""
+	}
+	run := func(b uint) (r booking.Run) {
+		t.Helper()
+		if err := s.DB.Where("booking_id = ?", b).First(&r).Error; err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	slots := func() map[uint]BookedSlot {
+		var out struct{ Slots []BookedSlot }
+		call("GET", "/api/labs/bookings?from="+start.Add(-time.Hour).Format(time.RFC3339)+"&to="+start.Add(3*time.Hour).Format(time.RFC3339), nil, &out)
+		by := map[uint]BookedSlot{}
+		for _, x := range out.Slots {
+			by[x.Booking] = x
+		}
+		return by
+	}
+	if x := slots(); len(x[long.ID].Gives) != 1 || x[long.ID].Gives[0].Name != "Pass" || !x[long.ID].Gives[0].End.Equal(in(20)) || len(x[pass.ID].Gives) != 0 || len(x[late.ID].Gives) != 2 {
+		t.Fatalf("planned: %+v", x)
+	}
+	if w := who(5); w != "Vessels" {
+		t.Fatalf("alone: %q", w)
+	}
+	s.Broker.Acquire("hackrf-0a", "vessels", "")
+	s.Broker.Report("vessels", []sdr.Status{{Name: "hackrf-0a", State: "decoding", LastRow: time.Now()}})
+	who(6)
+	if r := run(long.ID); r.State != booking.Listening || r.Began == nil {
+		t.Fatalf("at work: %+v", r)
+	}
+	if w := who(9.5); w != "Pass" {
+		t.Fatalf("a moment before the pass: %q", w)
+	}
+	who(12)
+	who(12.1)
+	if r := run(long.ID); r.State != booking.Waiting || r.Note != "gives way to “Pass”" || len(r.Gave) != 1 || !r.Gave[0].Start.Equal(in(10)) || !r.Gave[0].End.Equal(in(20)) {
+		t.Fatalf("giving way: %+v", r)
+	}
+	// Its time passed while others had the radio: that is no failure.
+	who(18)
+	if r := run(late.ID); r.State != booking.Yielded || r.Note != "gave way to “Pass”" || r.Began != nil {
+		t.Fatalf("never had it: %+v", r)
+	}
+	// The pass is over before its time: the radio goes back at once.
+	if err := s.DB.Model(&booking.Run{}).Where("booking_id = ?", pass.ID).Update("state", booking.Done).Error; err != nil {
+		t.Fatal(err)
+	}
+	if w := who(19); w != "Vessels" {
+		t.Fatalf("after the pass: %q", w)
+	}
+	if r := run(long.ID); r.Note == "gives way to “Pass”" || !r.Gave[0].End.Equal(in(19)) {
+		t.Fatalf("back: %+v", r)
+	}
+	if x := slots()[long.ID]; len(x.Run.Gave) != 1 {
+		t.Errorf("as it was: %+v", x)
+	}
+	// Turned around while it is on: another at its end goes first, and it is done, not failed.
+	var end BookingView
+	if code := call("POST", "/api/labs/bookings", map[string]any{"name": "End", "freq_hz": 145.5e6, "mode": "nfm", "start": in(50), "minutes": 20, "accept": []uint{long.ID}, "first": true}, &end); code != 200 {
+		t.Fatal(code)
+	}
+	// Changed without a word on it, it keeps its place; asked to give way, it goes after.
+	change := map[string]any{"name": "End", "freq_hz": 145.5e6, "mode": "nfm", "start": in(50), "minutes": 19, "radio": "hackrf-0a"}
+	path := fmt.Sprintf("/api/labs/bookings/%d", end.ID)
+	if code := call("PUT", path, change, &end); code != 200 || end.Place > 2 {
+		t.Errorf("kept: %d %+v", code, end)
+	}
+	change["first"] = false
+	if code := call("PUT", path, change, &end); code != 200 {
+		t.Errorf("turned around: %d", code)
+	}
+	var l booking.Booking
+	if s.DB.First(&l, long.ID); !l.Before(end.Booking) {
+		t.Errorf("order: %d and %d", l.Place, end.Place)
+	}
+	change["first"] = true
+	if code := call("PUT", path, change, &end); code != 200 || end.Place != 2 {
+		t.Errorf("and back: %d %+v", code, end)
+	}
+	if w := who(55); w != "End" {
+		t.Fatalf("at its end: %q", w)
+	}
+	who(60)
+	if r := run(long.ID); r.State != booking.Done || len(r.Gave) != 2 {
+		t.Errorf("done: %+v", r)
 	}
 }

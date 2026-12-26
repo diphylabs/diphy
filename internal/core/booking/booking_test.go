@@ -358,8 +358,11 @@ func TestPlanOverlaps(t *testing.T) {
 	if p.Radio != "b" || len(p.Overlaps) != 1 || p.Overlaps[0].ID != 1 || !p.Overlaps[0].Start.Equal(at("2026-12-28 14:00")) {
 		t.Fatalf("%+v", p)
 	}
-	net.Radio = "a" // one radio, one booking at a time
-	if p := Make(net, radios, []Booking{fax}, now); p.Radio != "" || !strings.Contains(p.Problem, "busy with “Fax” then") {
+	if p.Overlaps[0].Shared || p.Options[1].Busy != "“Fax” is on it then" {
+		t.Errorf("on another radio: %+v", p)
+	}
+	net.Radio = "a" // one radio, in turns
+	if p := Make(net, radios, []Booking{fax}, now); p.Radio != "a" || !p.Overlaps[0].Shared || p.Overlaps[0].First || p.Never || !p.Overlaps[0].Both.End.Equal(at("2026-12-28 14:20")) {
 		t.Errorf("%+v", p)
 	}
 	net.Radio, net.Start = "a", at("2026-12-28 14:20") // back to back is fine

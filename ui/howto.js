@@ -400,6 +400,7 @@
         ['Record a signal each time it comes on the air', 'Tick <b>Also record its IQ</b> on a task of Observatory signals, or of a band saved from the Observatory. The Observatory records a few seconds the moment each one comes on the air, up to the number an hour you set, and the recording goes on the entry as SigMF. <b>Export IQ</b> in the Logbook downloads them together.'],
         ['Use one radio for several things', 'Set <b>And then the radio</b> to the tool it goes on to: record a concert on FM, then stay with Vessels. Or press <b>Schedule what comes after</b> on a task.'],
         ['Move a task', 'Drag it along the timeline, or onto another radio’s row. Drag its edge to change its length.'],
+        ['Say which of two tasks goes first', 'When a task overlaps another on the same radio, its form asks: <b>Goes first</b> takes the radio for its whole time, <b>Gives way</b> has only what the other one leaves. The one that gives way goes on when the other is over; on the timeline it is hatched meanwhile. A recording that gives way comes in two files.'],
         ['Be told what a task at a set time hears', 'Tick <b>Alert me</b> in its form.'],
         ['Look through the pictures of a task', 'Press one to see it large. ' + k('←') + ' and ' + k('→') + ' go to the others.'],
         ['See only one task’s activity and alerts', 'Press it in the list. <b>Show all</b> goes back. The address keeps the task, so a reload or a shared link opens it again.'],
@@ -409,7 +410,7 @@
       keys: [[k('Esc'), 'Leave the task you are making or changing'], [k('R'), 'Radios'], [k(ASK), 'Ask the Assistant'], [k('?'), 'This guide']],
       wrong: [
         ['No alerts at all', 'A task only alerts on what happens after it starts. Check with <b>In the Logbook</b> that its filters let something through, and that it does not say <b>No radio listens here</b>.'],
-        ['A task cannot be resumed', 'Its radio was given to another task at that time. Change one of the two first.'],
+        ['A task says “Gave way to…”', 'Another task that goes first had the radio at that time. Press <b>Change</b> on either one and pick <b>Goes first</b> or <b>Gives way</b>, or put one of them on another radio.'],
         ['Too many “went quiet” alerts', 'The quiet time is shorter than the gaps between transmissions: <b>Change</b> it to a longer one.'],
         ['The bell says <b>Notifications blocked</b> or <b>need https</b>', 'The browser does not let this address notify. Labs needs https or localhost, and the site must be allowed to notify.'],
         ['An alert seems late', 'Labs looks at the record every 15 seconds, and tools send what they heard every few seconds.'],

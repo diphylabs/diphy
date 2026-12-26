@@ -11,6 +11,9 @@ Platform:
 - **booking_runs**: one row each time a booking is on: start and end, radio, state, a note when something went wrong, how many recordings, pictures and decodes it made, and the last file. Kept 90 days.
 - **entities**: things tools report about, keyed like `observatory/signal/42`.
 - **events**: what happened to them and when (hypertable when TimescaleDB is available).
+- **labs_oauth_grants**: one row per app let in over MCP: who let it in, the app's name and where it returns to, what it may read, when it was let in and last used. Deleted when it is disconnected, when the user gets a new password or is removed, and when it goes unused for 30 days.
+- **labs_oauth_tokens**: SHA-256 hashes of the apps' codes and tokens, never the tokens, with when each runs out and was used.
+- **labs_settings**: Labs' own settings by name: whether MCP is turned on.
 
 Observatory:
 

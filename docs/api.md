@@ -125,6 +125,8 @@ Labs:
 | `GET /login`, `POST /login` (form: `name`, `password`, `next`) | the sign-in page, and signing in: sets the `diphy_session` cookie and goes to `next` |
 | `POST /logout` | ends the session |
 | `GET /api/labs/session` | who is signed in: `{"name"}` |
+| `GET /api/labs/mcp`, `PUT /api/labs/mcp` `{"enabled": true}` | the MCP connector: whether it is on, its address, the apps let in and what one may be let read (`shares`); PUT turns it on or off |
+| `DELETE /api/labs/mcp/apps/{id}` | disconnect an app: its tokens stop working at once |
 | `GET /api/labs/tools` | the tool registry (available and planned) |
 | `GET /api/labs/devices` | every radio: online, connected, assigned tool, lease, the tool's status report |
 | `PATCH /api/labs/radios/{name}` `{"assigned_to","label","settings","antenna","antenna_ranges"}` | assign a radio to a tool (`""` = free for other apps), rename it, set the tool's settings for it, say which antenna it has (an id from `/api/labs/antennas`) and where that works if not its usual range (`144M-148M, 430M-440M`) |
@@ -159,3 +161,14 @@ Labs:
 | `GET /api/labs/events?since=24h&kinds=signal.new,signal.identified&source=&entity=&lo=&hi=&limit=` | the timeline, newest first (`!kind` in `kinds` leaves a kind out) |
 | `GET /api/labs/summary`, `/api/labs/health` | event counts for the last day, entities on record, first heard and heard in that day; database, TimescaleDB and uptime |
 
+For apps connected over [MCP](tools.md#mcp). These take no session and no station token, and answer 404 while MCP is off:
+
+| | |
+|---|---|
+| `POST /mcp` | the MCP endpoint (Streamable HTTP, stateless), with an app's access token as `Authorization: Bearer`. Without a valid one: 401 with `WWW-Authenticate` naming the metadata below |
+| `GET /.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` | the endpoint's metadata (RFC 9728) |
+| `GET /.well-known/oauth-authorization-server` | Labs as its authorization server (RFC 8414) |
+| `POST /oauth/register` | an app registers (RFC 7591): `{"client_name", "redirect_uris"}`, each https or http on localhost. Labs stores nothing: the `client_id` is the registration, signed |
+| `GET /oauth/authorize`, `POST /oauth/authorize` | the page where someone signed in lets the app in. Authorization code with PKCE (S256) only |
+| `POST /oauth/token` | trades a code (valid for a minute) or a refresh token for an access token (an hour) and a refresh token (30 days, used once) |
+| `POST /oauth/revoke` | the app gives up its access (RFC 7009) |

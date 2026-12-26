@@ -48,10 +48,14 @@ Go's standard library (BSD-3-Clause) and:
 
 | Module | License |
 |---|---|
+| github.com/google/jsonschema-go | MIT |
 | github.com/gorilla/websocket | BSD-2-Clause |
 | github.com/jackc/pgpassfile, pgservicefile, pgx/v5, puddle/v2 | MIT |
 | github.com/jinzhu/inflection, now | MIT |
-| golang.org/x/sync, golang.org/x/text | BSD-3-Clause |
+| github.com/modelcontextprotocol/go-sdk | Apache-2.0 and MIT |
+| github.com/segmentio/asm, encoding | MIT |
+| github.com/yosida95/uritemplate/v3 | BSD-3-Clause |
+| golang.org/x/oauth2, sync, sys, text, time | BSD-3-Clause |
 | gopkg.in/yaml.v3 | MIT and Apache-2.0 |
 | gorm.io/gorm, gorm.io/driver/postgres | MIT |
 

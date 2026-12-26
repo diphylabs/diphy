@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
@@ -177,6 +178,9 @@ var Catalog = []Tool{
 	{ID: "assistant", Name: "Assistant", Group: "Connectors", Status: Offline, Path: "/tools/assistant/", Icon: "chat",
 		Summary: "Ask how to use the station or what it is doing. It answers from the Handbook and Labs, and links the pages it used.",
 		Uses:    []string{"Handbook", "Logbook", "a model server"}, Radioless: true},
+	{ID: mcpID, Name: "MCP", Group: "Connectors", Status: Offline, Path: "/connectors/mcp/", Icon: "plug", Builtin: true, Radioless: true,
+		Summary: "Lets an AI app of your own, such as Claude, read the Logbook and the Planner and answer questions about them. It cannot change anything.",
+		Uses:    []string{"Logbook", "Planner", "OAuth"}},
 	{ID: "ham-feeds", Name: "Amateur networks", Group: "Connectors", Status: Planned, Icon: "antenna",
 		Summary: "FT8 and other digital modes to PSKReporter, WSPR to WSPRnet, APRS to APRS-IS."},
 	{ID: "weather-feeds", Name: "Weather networks", Group: "Connectors", Status: Planned, Icon: "sensor",
@@ -213,7 +217,11 @@ type Server struct {
 	// writes); the others are left out of the launcher. Nil: all of them.
 	Installed map[string]bool
 
-	tries tries // wrong passwords, by address
+	// Apps is the apps people connected over MCP (nil: no MCP).
+	Apps Apps
+
+	mcpOn atomic.Bool // MCP is turned on (its page under Connectors)
+	tries tries       // wrong passwords, by address
 
 	mu    sync.Mutex
 	tools map[string]*registration
@@ -279,6 +287,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/labs/bookings/{id}/skip", s.skipBooking)
 	mux.HandleFunc("POST /api/labs/runs/{id}", s.reportRun)
 	mux.HandleFunc("GET /api/labs/activity", s.activity)
+	s.registerMCP(mux)
 	mux.HandleFunc("/tools/{id}/", s.proxy)
 	renamed(mux, "/tools/listen/", "/tools/receiver/") // Listen is the Receiver now,
 	renamed(mux, "/watch/", "/planner/")               // and the Watchlist the Planner
@@ -366,6 +375,12 @@ func (s *Server) Tools() []Tool {
 		known[t.ID] = true
 		if t.Builtin {
 			t.Status = Available
+		}
+		if t.ID == mcpID {
+			t.Links = &LinkUse{}
+			if s.mcpOn.Load() {
+				t.Links = &LinkUse{Total: 1, Working: 1}
+			}
 		}
 		if r := s.tools[t.ID]; r != nil {
 			t.RadioSettings = r.tool.RadioSettings

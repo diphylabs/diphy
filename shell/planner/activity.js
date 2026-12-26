@@ -75,37 +75,45 @@ const Activity = (() => {
     const fs = files(a), sounds = fs.filter(f => f.kind !== 'picture'), pics = fs.filter(f => f.kind === 'picture'), w = a.watch && WATCHES.find(x => x.id === a.watch), lb = w && logbookHref(w.query);
     const [cls, dot, words] = a.run ? Schedule.stateOf(a) : ['done', '', ''], made = a.run ? Schedule.made(a) : plural(a.total, 'IQ recording', 'IQ recordings');
     const rows = [...Schedule.facts(a), w && ['Looks for', esc(cap(describe(w.query)))], ['Captured', esc(cap(made || (cls === 'on' ? 'nothing yet' : 'nothing')))]].filter(Boolean);
-    return `<section class="det"><div class="top"><div><h2 id="ab-h">${esc(a.name)}</h2><div class="st${cls === 'bad' ? ' bad' : ''}">${dot ? `<span class="sdot ${dot === 'wait' ? 'starting' : dot === 'rec' ? 'recording' : 'on'}"></span>` : Schedule.icon(a.tool, 15)}<span>${esc([TOOL_NAME[a.tool] || a.tool, words].filter(Boolean).join(' · '))}</span></div></div>
-        <button type="button" class="x" data-shut aria-label="Close the details">${X}</button></div>
-      <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
-      ${pics.length ? `<ul class="pics">${pics.map(pictureHTML).join('')}</ul>` : ''}${sounds.length ? `<ul class="snds">${sounds.map(soundHTML).join('')}</ul>` : ''}
-      ${gone(a) ? '<p class="hint">Its files are no longer kept: the oldest go first when there is no more room.</p>' : ''}${a.total > a.files.length ? `<p class="hint">The latest ${a.files.length} of ${a.total.toLocaleString()} files. The others are in the Logbook.</p>` : ''}
-      <div class="bk-acts"><button type="button" data-task title="Its settings, its other times and its alerts">Show the task</button>${a.booking ? Schedule.logbook(a.booking) : lb ? `<a class="act" href="${esc(lb)}">In the Logbook</a>` : ''}</div></section>`;
+    const i = LIST.findIndex(x => keyOf(x) === keyOf(a)), step = (d, l, key) => `<button type="button" data-step="${d}" aria-label="${l} (${key})" title="${l} (${key})"${LIST[i + d] && i >= 0 ? '' : ' disabled'}>${d < 0 ? '‹' : '›'}</button>`;
+    return `<div class="ab-nav">${step(-1, 'The one after it in time', 'K')}${step(1, 'The one before it in time', 'J')}<span>${i < 0 ? '' : `${i + 1} of ${LIST.length}${MORE ? '+' : ''}`}</span><button type="button" class="x" data-shut aria-label="Close the details" title="Close (Esc)">${X}</button></div>
+      <h2 id="ab-h">${esc(a.name)}</h2><div class="st${cls === 'bad' ? ' bad' : ''}">${dot ? `<span class="sdot ${dot === 'wait' ? 'starting' : dot === 'rec' ? 'recording' : 'on'}"></span>` : Schedule.icon(a.tool, 15)}<span>${esc([TOOL_NAME[a.tool] || a.tool, words].filter(Boolean).join(' · '))}</span></div>
+      <div class="bk-acts"><button type="button" data-task title="Its settings, its other times and its alerts">Show the task</button>${a.booking ? Schedule.logbook(a.booking) : lb ? `<a class="act" href="${esc(lb)}">In the Logbook</a>` : ''}</div>
+      <h3>Facts</h3><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+      ${pics.length ? `<h3>${pics.length > 1 ? 'Pictures' : 'Picture'}</h3><ul class="pics">${pics.map(pictureHTML).join('')}</ul>` : ''}${sounds.length ? `<h3>${sounds.length > 1 ? 'Recordings' : 'Recording'}</h3><ul class="snds">${sounds.map(soundHTML).join('')}</ul>` : ''}
+      ${gone(a) ? '<p class="hint">Its files are no longer kept: the oldest go first when there is no more room.</p>' : ''}${a.total > a.files.length ? `<p class="hint">The latest ${a.files.length} of ${a.total.toLocaleString()} files. The others are in the Logbook.</p>` : ''}`;
   }
   const plays = el => [...el.querySelectorAll('audio')].some(x => !x.error && (!x.paused || x === document.activeElement));
   function renderBar() {
     const bar = $('ac-bar'), box = $('ac-side'), k = SHOWS && keyOf(SHOWS);
     for (const li of document.querySelectorAll('#activity > .ac')) li.classList.toggle('sel', li.dataset.key === k);
-    if (bar.hidden === !!k) { bar.hidden = !k; document.body.classList.toggle('with-bar', !!k); setTimeout(Schedule.refresh); } // the timeline can have another width now
+    bar.hidden = !k;
     if (!k) { box.innerHTML = box.html = box.dataset.key = ''; return; } // what plays there stops with it
     SHOWS = LIST.find(a => keyOf(a) === k) || SHOWS;
     const html = barHTML(SHOWS);
     if (box.dataset.key === k && (box.html === html || plays(box))) return;
-    const focus = box.contains(document.activeElement) && box.dataset.key === k ? ['data-shut', 'data-task'].find(x => document.activeElement.hasAttribute(x)) : '';
+    const focus = box.contains(document.activeElement) && box.dataset.key === k ? ['[data-shut]', '[data-task]', '[data-step="-1"]', '[data-step="1"]'].find(x => document.activeElement.matches(x)) : '';
     if (box.dataset.key !== k) box.scrollTop = 0;
     box.dataset.key = k; box.innerHTML = box.html = html;
-    if (focus) box.querySelector(`[${focus}]`)?.focus({ preventScroll: true });
+    if (focus) (box.querySelector(focus + ':enabled') || box).focus({ preventScroll: true });
   }
-  function details(a) { SHOWS = a; renderBar(); $('ac-side').focus({ preventScroll: true }); }
+  function details(a) { SHOWS = a; fit(); renderBar(); $('ac-side').focus({ preventScroll: true }); }
+  const fit = () => $('ac-bar').style.setProperty('--top', document.querySelector('header').offsetHeight + 'px'); // from under the page's header
+  function move(d) { // to the next in the list, which comes into view
+    const i = SHOWS ? LIST.findIndex(a => keyOf(a) === keyOf(SHOWS)) : -1, a = i >= 0 && LIST[i + d]; if (!a) return;
+    const by = document.activeElement?.closest?.('#ac-side [data-step]')?.dataset.step;
+    details(a); if (by) $('ac-side').querySelector(`[data-step="${by}"]:enabled`)?.focus({ preventScroll: true });
+    document.querySelector('#activity > .sel')?.scrollIntoView({ block: 'nearest' });
+  }
   function close(back) {
     if (!SHOWS) return;
     const k = keyOf(SHOWS); SHOWS = null; renderBar();
     if (back) [...document.querySelectorAll('#activity > .ac')].find(li => li.dataset.key === k)?.querySelector('.nm').focus({ preventScroll: true });
   }
-  // As wide as the panels it lies over, or as someone made it: like the Observatory's sidebar.
-  const WIDE = 348, KEY = 'diphy.planner.barwidth';
+  // It lies over the tasks and the alerts, or is as wide as someone made it: like the Logbook's entry.
+  const WIDE = 380, KEY = 'diphy.planner.barwidth';
   function width(w, keep = true) {
-    w = Math.round(Math.min(Math.max(w, 300), Math.max(300, innerWidth * .6)));
+    w = Math.round(Math.min(Math.max(w, 320), Math.max(320, innerWidth * .8)));
     document.body.style.setProperty('--bar', w + 'px'); $('ac-size').setAttribute('aria-valuenow', String(w));
     if (keep) try { localStorage.setItem(KEY, w); } catch { /* not remembered */ }
   }
@@ -118,11 +126,16 @@ const Activity = (() => {
       e.preventDefault(); grip.setPointerCapture(e.pointerId); grip.classList.add('dragging');
       const right = $('ac-side').getBoundingClientRect().right, move = ev => width(right - ev.clientX, false);
       grip.addEventListener('pointermove', move);
-      const end = () => { grip.removeEventListener('pointermove', move); grip.classList.remove('dragging'); width(now()); Schedule.refresh(); };
+      const end = () => { grip.removeEventListener('pointermove', move); grip.classList.remove('dragging'); width(now()); };
       grip.addEventListener('lostpointercapture', end, { once: true });
     });
     grip.addEventListener('dblclick', () => width(WIDE));
     grip.addEventListener('keydown', e => { const w = { ArrowLeft: now() + 24, ArrowRight: now() - 24, Home: WIDE }[e.key]; if (w) { e.preventDefault(); width(w); } });
+    addEventListener('resize', () => { if (SHOWS) fit(); });
+    document.addEventListener('keydown', e => { // as in the Logbook
+      const d = { j: 1, k: -1 }[e.key]; if (!d || !SHOWS || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.target.closest?.('input, select, textarea, [contenteditable]') || document.querySelector('dialog[open], .radios-sheet:not([hidden])')) return;
+      e.preventDefault(); move(d);
+    });
     // Before the Schedule's own Escape, which closes what is selected.
     document.addEventListener('keydown', e => { if (e.key !== 'Escape' || !SHOWS || e.defaultPrevented || document.querySelector('dialog[open], .radios-sheet:not([hidden]), body.dragging')) return; e.preventDefault(); close(true); });
   }
@@ -182,6 +195,7 @@ const Activity = (() => {
     if (e.target.closest('#ac-earlier')) { LIMIT = Math.min(200, LIMIT + STEP); load(); return; }
     const a = entryOf(e.target); if (!a) return;
     if (e.target.closest('[data-shut]')) return close(true);
+    const by = e.target.closest('[data-step]'); if (by) return move(+by.dataset.step);
     if (e.target.closest('[data-task]')) { if (a.booking) Schedule.openAt({ booking: a.booking, start: a.start }); else Schedule.select({ watch: a.watch }); return; }
     if (e.target.closest('[data-every]')) { OPEN.add(keyOf(a)); const li = e.target.closest('li.ac'); render(); li.querySelector('.nm')?.focus({ preventScroll: true }); return; }
     const p = e.target.closest('[data-pic]');

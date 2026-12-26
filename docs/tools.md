@@ -276,11 +276,12 @@ The **Planner** (http://localhost:8080/planner/) holds every task, shared by eve
 **Tasks at set times:**
 
 - **Make one:** drag across a radio's row, or press **New task**, and pick what it does.
-- **When:** a start and an end in your time or in UTC, once, every day or every week. A repeat keeps its clock time in summer and winter. One on the Receiver lasts up to 4 hours, others up to 24.
+- **When:** a start and an end in your time or in UTC, once, every day, every week, or every so many minutes or hours (**Every…**, from 5 minutes to 7 days). Every day and every week keep their clock time in summer and winter; minutes and hours are counted from the first start, so every 6 hours moves by an hour on the clock when summer time begins or ends. A task must end before it starts again; in between, its radio is free or back with its tool. One on the Receiver lasts up to 4 hours, others up to 24.
 - **Radio:** Labs picks one that reaches the frequencies, whose antenna is made for them (see [Antennas](#antennas)) and that no other task has then. Or pick it yourself. A radio never has two tasks at once; one can start as the other ends. A task at the same time on another radio is named, and you agree to it before yours is made.
 - **And then the radio** goes back to the tool it had, stays with another tool, or is left free.
 - **Alert me** tells what it hears while it is on. For a satellite pass it says when the pictures are ready, or that nothing came of it.
-- **Change them** on the timeline: drag one to move it, onto another row for another radio, or by its edge to change its length. Click it for the rest: skip one day of a repeat, pause it, stop it, make it 30 minutes longer, schedule what comes after it, or delete it. Most of these can be undone.
+- **Many times close together** are drawn as one block with a mark for each: click a mark for that time, or show fewer hours to see and move them one by one.
+- **Change them** on the timeline: drag one to move it, onto another row for another radio, or by its edge to change its length. Click it for the rest: skip one time of a repeat, pause it, stop it, make it 30 minutes longer, schedule what comes after it, or delete it. Most of these can be undone.
 
 What comes of one is under **Activity**, and in the Logbook, as when its tool has the radio all day.
 

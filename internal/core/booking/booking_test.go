@@ -4,6 +4,7 @@ package booking
 
 import (
 	"math"
+	"math/rand/v2"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,114 @@ func TestNext(t *testing.T) {
 	net.Zone = "UTC"
 	if s, _ := net.Next(at("2027-03-25 00:00")); !s.Start.Equal(at("2027-03-31 19:00")) {
 		t.Errorf("a weekly broadcast in UTC: %v", s)
+	}
+}
+
+// Every so many minutes or hours, from the first start on.
+func TestEvery(t *testing.T) {
+	b := Booking{Start: at("2027-03-27 22:00"), Minutes: 10, Repeat: "90m", Zone: "Europe/Brussels"}
+	for from, want := range map[string]string{
+		"2027-03-27 12:00": "2027-03-27 22:00", // before the first
+		"2027-03-27 22:09": "2027-03-27 22:00", // during it
+		"2027-03-27 22:10": "2027-03-27 23:30", // as it ends
+		"2027-03-27 23:39": "2027-03-27 23:30",
+		"2027-03-28 03:00": "2027-03-28 04:00", // over the clock change
+	} {
+		if s, ok := b.Next(at(from)); !ok || !s.Start.Equal(at(want)) || s.End.Sub(s.Start) != 10*time.Minute {
+			t.Errorf("from %s: %v, want %s", from, s, want)
+		}
+	}
+	if s := b.Slots(at("2027-03-27 22:00"), at("2027-03-28 22:00"), 100); len(s) != 16 {
+		t.Errorf("%d in a day", len(s))
+	}
+
+	now := at("2026-12-25 12:00")
+	for repeat, want := range map[string]string{"5m": "5m", "90m": "90m", "120m": "2h", "6h": "6h", "168h": "168h",
+		"4m": "", "0m": "", "169h": "", "-5m": "", "1.5h": "", "6": "", "h": "", "6h ": "", "3d": "", "999999h": ""} {
+		b := Booking{Tool: "observatory", Start: at("2026-12-26 14:00"), Minutes: 4, Repeat: repeat}
+		if err := b.Check(now); (err == nil) != (want != "") || err == nil && b.Repeat != want {
+			t.Errorf("%q: %q, %v", repeat, b.Repeat, err)
+		}
+	}
+	for minutes, ok := range map[int]bool{59: true, 60: false, 61: false} { // it ends before it starts again
+		b := Booking{Tool: "observatory", Start: at("2026-12-26 14:00"), Minutes: minutes, Repeat: "1h"}
+		if err := b.Check(now); (err == nil) != ok {
+			t.Errorf("%d minutes every hour: %v", minutes, err)
+		}
+	}
+}
+
+func TestMeetEvery(t *testing.T) {
+	now := at("2026-12-25 12:00")
+	hourly := Booking{Start: at("2026-12-26 00:00"), Minutes: 10, Repeat: "1h"}
+	for _, c := range []struct {
+		name string
+		b    Booking
+		want string // when b's slot that meets it starts ("": none)
+	}{
+		{"half past, every hour", Booking{Start: at("2026-12-26 00:30"), Minutes: 30, Repeat: "1h"}, ""},
+		{"half past, for longer", Booking{Start: at("2026-12-26 00:30"), Minutes: 31, Repeat: "1h"}, "2026-12-26 00:30"},
+		{"every 50 minutes", Booking{Start: at("2026-12-26 00:10"), Minutes: 5, Repeat: "50m"}, "2026-12-26 01:00"},
+		{"every day in between", Booking{Start: at("2026-12-26 14:10"), Minutes: 50, Repeat: Daily, Zone: "UTC"}, ""},
+		{"every day at one of them", Booking{Start: at("2026-12-26 14:55"), Minutes: 10, Repeat: Daily, Zone: "UTC"}, "2026-12-26 14:55"},
+		{"once, in months", Booking{Start: at("2027-06-01 09:05"), Minutes: 1}, "2027-06-01 09:05"},
+	} {
+		_, s, ok := Meet(hourly, c.b, now)
+		if ok != (c.want != "") || ok && !s.Start.Equal(at(c.want)) {
+			t.Errorf("%s: %v %v", c.name, s, ok)
+		}
+		if _, _, back := Meet(c.b, hourly, now); back != ok {
+			t.Errorf("%s: not the same the other way round", c.name)
+		}
+	}
+}
+
+// Against looking at every minute: what Meet jumps over must not be a meeting.
+func TestMeetEveryMinute(t *testing.T) {
+	now := at("2026-12-26 00:00")
+	rnd := rand.New(rand.NewPCG(1, 2))
+	repeats := []string{"5m", "7m", "12m", "45m", "1h", "90m", "2h", "5h", Daily}
+	for range 400 {
+		var two [2]Booking
+		for i := range two {
+			b := Booking{Start: now.Add(time.Duration(rnd.IntN(300)) * time.Minute), Repeat: repeats[rnd.IntN(len(repeats))], Zone: "UTC"}
+			b.Minutes = 1 + rnd.IntN(max(4, b.every()/3))
+			for s, n := now, rnd.IntN(4); n > 0; n-- { // the first few are left out
+				x, _ := b.Next(s)
+				b.Off, s = append(b.Off, x.Start), x.End
+			}
+			two[i] = b
+		}
+		on := func(b Booking, t time.Time) bool {
+			s, ok := b.nextOn(t)
+			return ok && !s.Start.After(t)
+		}
+		var want time.Time
+		for m := now; m.Before(now.AddDate(0, 0, 8)); m = m.Add(time.Minute) {
+			if on(two[0], m) && on(two[1], m) {
+				want = m
+				break
+			}
+		}
+		sa, sb, ok := Meet(two[0], two[1], now)
+		if ok != !want.IsZero() || ok && !later(sa.Start, sb.Start).Equal(want) {
+			t.Fatalf("%+v\n%+v\n%v: %v %v, want %v", two[0], two[1], ok, sa, sb, want)
+		}
+	}
+}
+
+// The worst there is: two every few minutes that never meet, with a day of them over.
+func BenchmarkMeet(b *testing.B) {
+	now := at("2026-12-27 00:00")
+	x := Booking{Start: at("2026-12-26 00:00"), Minutes: 1, Repeat: "5m"}
+	y := Booking{Start: at("2026-12-26 00:02"), Minutes: 1, Repeat: "5m"}
+	d := Booking{Start: at("2026-12-26 00:03"), Minutes: 1, Repeat: Daily, Zone: "Europe/Brussels"}
+	for i := range 288 {
+		x.Off = append(x.Off, x.Start.Add(time.Duration(i)*5*time.Minute))
+	}
+	for b.Loop() {
+		Meet(x, y, now)
+		Meet(x, d, now)
 	}
 }
 

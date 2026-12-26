@@ -135,7 +135,7 @@
 .bkf .blk-sec { padding: 11px 0; border-top: 1px solid var(--line); display: grid; gap: 8px; min-width: 0; }
 .bkf .lbl { font-size: 12px; color: var(--muted); }
 .bkf input:not([type="checkbox"], [type="radio"]), .bkf select { width: 100%; min-width: 0; min-height: 32px; }
-.bkf .every { display: flex; align-items: center; gap: 8px; } .bkf .every[hidden] { display: none; } .bkf .every #bf-n { width: 62px; } .bkf .every select { width: 104px; }
+.bkf .every { display: flex; align-items: center; gap: 8px; } .bkf .every[hidden] { display: none; } .bkf .every input { width: 62px; } .bkf .every select { width: 104px; }
 .bkf .unit { position: relative; } .bkf .unit input { padding-right: 46px; } .bkf .unit span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 12px; }
 .bkf .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .bkf label.f { gap: 3px; }
 .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

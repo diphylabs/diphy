@@ -209,6 +209,35 @@ A number followed by m or cm is a band's name ("2 m"), not a frequency. In the C
 
 A question that names something the Logbook knows, such as "listen to Klara Radio", also gets that entry: what it is, its frequency and mode, and when it was last heard. Its actions are **Listen in the Receiver**, which opens the Receiver tuned to it with its mode and width, and **Open in the Logbook**. Labs builds both links from the entry. The model has no tools and cannot call anything or change anything; an analysis that starts repeating itself is cut off at the repeat. When nothing in the Handbook or the station answers a question, it says it doesn't know. Those questions are kept (`assistant_missed`, the last 500) and listed in the model pill, to show what the Handbook still lacks.
 
+## MCP
+
+**MCP** lets an AI app you already use, such as Claude, read what the station heard and answer questions about it: *what new signals did we hear this week*, *when is 433.92 MHz usually busy*, *which signals has nobody identified*. It uses the [Model Context Protocol](https://modelcontextprotocol.io). It sits under **Connectors** on the home page, is off until you turn it on, and is part of the `labs` service, with no container of its own.
+
+Labs runs no model for this and holds no key for one. The app brings its own model, and **what the app reads goes to whoever runs that model.** It can only read: every call runs in a read-only database transaction, and an app's token opens `/mcp` and nothing else in Labs.
+
+Setting it up:
+
+1. Open **MCP** under Connectors and tick **Let AI apps connect to this station**.
+2. Give the app the address shown. In Claude Code: `claude mcp add --transport http diphy http://localhost:8080/mcp`, then type `/mcp` and sign in.
+3. The app opens Labs in your browser. Sign in if asked, check that it is the app you just started this from, tick what it may read and press **Allow**.
+
+The page lists the apps let in, who let each in, what it may read and when it last did. **Disconnect** shuts one out at once. An app also has to ask again after 30 days unused, and when the person who let it in gets a new password (`diphy user set`) or is removed. To change what an app may read, disconnect it and connect it again.
+
+What an app may read:
+
+| | |
+|---|---|
+| Always | the Logbook's signals, bands, channels, satellites, measurements, wildlife tags, airline flights and commercial vessels, with their names, tags, frequencies and when they were heard; the band plan; which tools and radios are working |
+| Ticked at first | the Planner's tasks |
+| Off until you tick it | your notes; sensors and their readings; amateur and APRS stations; drones; private aircraft and boats (no airline, class B, yachts, state vessels, and a vessel whose type is not known yet) |
+| Never | positions and tracks, where the station is, pager and other received messages, recordings and pictures |
+
+What is not shared is left out of the totals and counts too, and the app is told that such entries may exist. The names and callsigns it reads were received over the air, so anyone nearby can put text in them: Labs tells the app to treat them as data, and strips control characters.
+
+The tools it gets: `station_overview`, `search_logbook`, `logbook_entry` (with the hours of the week it is heard), `logbook_breakdown` (counts), `timeline`, `band_plan` and `planner`.
+
+**Signing in.** Labs is its own OAuth 2.1 authorization server, so nothing outside the station is needed. An app must reach the station's address: one on the same computer or network can. An app that runs on the internet, such as Claude on the web, needs a public https address, and so does any network you do not trust: put a reverse proxy with TLS in front of Labs that sets `X-Forwarded-Proto: https` and keeps the `Host` header (or sets `X-Forwarded-Host`). Labs registers apps with Dynamic Client Registration and accepts https and localhost redirects. It does not fetch Client ID Metadata Documents, which would have the station fetch an address a stranger gives it.
+
 ## Receiver
 
 1. In Labs, set **Used by → Receiver** on a radio. Under **Settings for Receiver** you can set the start frequency and mode, sample rate (the width of the waterfall), gain, and antenna location.

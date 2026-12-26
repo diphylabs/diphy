@@ -82,7 +82,10 @@ func run(ctx context.Context) error {
 	if err := brk.Load(); err != nil {
 		return err
 	}
-	lab := &labs.Server{DB: gdb, Broker: brk, Events: evlog, Version: version, Started: time.Now(), Users: users, Installed: labs.InstalledTools(os.Getenv("DIPHY_TOOLS"))}
+	lab := &labs.Server{DB: gdb, Broker: brk, Events: evlog, Version: version, Started: time.Now(), Users: users, Apps: users, Installed: labs.InstalledTools(os.Getenv("DIPHY_TOOLS"))}
+	if err := lab.LoadMCP(); err != nil {
+		return err
+	}
 	mux := http.NewServeMux()
 	lab.Register(mux)
 	pages(mux, cfg.WebRoot)
@@ -96,7 +99,7 @@ func run(ctx context.Context) error {
 	go lab.RunDiscovery(ctx, interval)
 	go lab.RunWatch(ctx)
 	go lab.RunBookings(ctx)
-	go service.Every(ctx, time.Hour, users.Purge) // expired sessions
+	go service.Every(ctx, time.Hour, users.Purge) // expired sessions and app tokens
 
 	if err := service.Serve(ctx, cfg.HTTPAddr, labs.Gzip(lab.Guard(mux)), 10*time.Second); err != nil {
 		return err

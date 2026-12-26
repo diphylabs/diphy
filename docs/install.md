@@ -28,7 +28,7 @@ docker compose exec labs diphy user remove NAME
 docker compose exec labs diphy user list
 ```
 
-A new password signs that person out everywhere. Passwords are kept as PBKDF2-SHA256 hashes, and a session lasts 30 days from its last use. After five wrong passwords from one address, that address waits before it may try again, longer each time.
+A new password signs that person out everywhere, and disconnects the AI apps they let in over [MCP](tools.md#mcp). Passwords are kept as PBKDF2-SHA256 hashes, and a session lasts 30 days from its last use. After five wrong passwords from one address, that address waits before it may try again, longer each time.
 
 Labs and the tools prove themselves to each other with the station's token, `LABS_TOKEN` in `.env`, which `setup.sh` makes. A tool answers only requests that carry it, so its own port is closed to everyone else, and neither Labs nor a tool starts without it. By hand, make one with `openssl rand -hex 24` and put it in `.env` as `LABS_TOKEN=...`.
 

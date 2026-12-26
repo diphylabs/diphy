@@ -567,7 +567,11 @@ const LIVE_FETCH = {
     if (server.state === 'nomodel') return model ? `The model server has no ${model}` : 'No model chosen yet';
     return model ? `Loading ${model}` : 'Loading the model';
   },
-
+  mcp: async () => { // the AI apps let in
+    const { enabled, apps } = await getJSON('/api/labs/mcp');
+    if (!enabled) return 'Off';
+    return apps.length ? `<b>${apps.length}</b> app${apps.length === 1 ? '' : 's'} connected` : 'No app connected yet';
+  },
 };
 async function loadLive() {
   for (const t of TOOLS) {
@@ -655,7 +659,7 @@ const TOUR = [
     body: '<p>One card per tool, with what it sees right now. Click a card to open the tool.</p>' +
       '<p>Working tools come first. A grey card says what it is missing, and when that is a radio, <b>Assign a radio</b> on the card fixes it from here.</p>' },
   { at: 'section[data-sec="connectors"]', title: 'Connectors',
-    body: '<p>These link the station to things outside it and need no radio of their own. They send what your tools hear to aircraft and vessel tracking networks, show the status on displays in the shack, and answer questions with the <b>Assistant</b>.</p>' },
+    body: '<p>These link the station to things outside it and need no radio of their own. They send what your tools hear to aircraft and vessel tracking networks, show the status on displays in the shack, and answer questions with the <b>Assistant</b>. <b>MCP</b> lets an AI app you already use read the Logbook.</p>' },
   { at: '.howto-btn', title: 'The Handbook', link: ['Open the Handbook', '/handbook/', 'diphy-handbook'],
     body: '<p>The book opens the Handbook in a tab of its own, with a guide for every tool and a page for every band. Each tool has this button in the same place.</p>' +
       `<p>Press <kbd>?</kbd> for a quick look at a page's guide without leaving it, or <kbd>${Diphy.askKey}</kbd> to ask the Assistant.</p>` },

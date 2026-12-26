@@ -79,7 +79,7 @@ type cached struct {
 
 // Migrate makes the tables.
 func Migrate(db *gorm.DB) error {
-	if err := db.AutoMigrate(&User{}, &session{}); err != nil {
+	if err := db.AutoMigrate(&User{}, &session{}, &Grant{}, &oauthToken{}); err != nil {
 		return fmt.Errorf("migrate users: %w", err)
 	}
 	return nil
@@ -100,7 +100,7 @@ func (s *Store) Count() (int64, error) {
 }
 
 // SetPassword adds a user, or gives an existing one a new password. A new
-// password signs the user out everywhere.
+// password signs the user out everywhere, and shuts out the apps they connected.
 func (s *Store) SetPassword(name, pw string) (created bool, err error) {
 	name = NormalName(name)
 	if err := CheckName(name); err != nil {
@@ -126,7 +126,7 @@ func (s *Store) SetPassword(name, pw string) (created bool, err error) {
 	return false, s.endSessions(u.ID)
 }
 
-// Remove deletes a user and signs them out.
+// Remove deletes a user, signs them out and shuts out the apps they connected.
 func (s *Store) Remove(name string) error {
 	u, found, err := s.find(name)
 	switch {
@@ -218,13 +218,17 @@ func (s *Store) Close(tok string) {
 	s.forget(id)
 }
 
-// Purge drops the sessions that have run out. Run it now and then.
+// Purge drops the sessions and the apps' tokens that have run out. Run it now and then.
 func (s *Store) Purge() {
 	s.DB.Where("expires_at < ?", time.Now()).Delete(&session{})
+	s.purgeGrants()
 }
 
 func (s *Store) endSessions(user uint) error {
 	if err := s.DB.Where("user_id = ?", user).Delete(&session{}).Error; err != nil {
+		return err
+	}
+	if err := endGrants(s.DB, "user_id = ?", user); err != nil {
 		return err
 	}
 	s.mu.Lock()

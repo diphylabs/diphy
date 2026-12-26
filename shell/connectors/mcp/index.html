@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MCP · Diphy Labs</title>
+<link rel="stylesheet" href="/ui/diphy.css" />
+<script src="/ui/diphy.js"></script>
+<script src="/ui/howto.js"></script>
+<style>
+  /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 var(--font); }
+  header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px 14px; padding: 8px 16px;
+    border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; min-height: 28px; cursor: pointer; }
+  button:hover { border-color: var(--line-hi); }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  main { display: grid; gap: 18px; padding: 18px 16px; max-width: 760px; margin: 0 auto; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+  .panel h2 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  p { margin: 0 0 10px; color: var(--text-soft); max-width: 72ch; }
+  p:last-child { margin-bottom: 0; }
+  [hidden] { display: none !important; }
+  .switch { display: flex; align-items: center; gap: 10px; color: var(--strong); font-weight: 600; cursor: pointer; }
+  .switch input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+  .copy { display: flex; gap: 8px; margin: 0 0 12px; max-width: 72ch; }
+  .copy code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--panel2); font: 12px/1.5 var(--font-mono); color: var(--text); }
+  .app { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .app b { color: var(--strong); font-weight: 600; overflow-wrap: anywhere; }
+  .app small { grid-column: 1; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .app button { grid-column: 2; grid-row: 1 / span 2; }
+  .msg { color: var(--err-soft); }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>MCP</h1>
+  <span style="flex:1"></span>
+  <div class="hbtns"><span id="howto-mount"></span><span id="view-mount"></span></div>
+</header>
+
+<main>
+  <p class="msg" id="msg" role="alert" hidden></p>
+  <section class="panel">
+    <p>Ask an AI app you already use, such as Claude, about what this station heard. It reads the Logbook and the Planner through MCP, and cannot change anything. What it reads goes to whoever runs its model.</p>
+    <label class="switch"><input type="checkbox" id="on" disabled />Let AI apps connect to this station</label>
+  </section>
+  <section class="panel" id="how" aria-labelledby="how-h" hidden>
+    <h2 id="how-h">Connect an app</h2>
+    <p>Give the app this address. It opens Labs in your browser, where you choose what it may read.</p>
+    <div class="copy"><code id="url"></code><button type="button" data-copy="url">Copy</button></div>
+    <p>In Claude Code, run this, then type <b>/mcp</b> and sign in:</p>
+    <div class="copy"><code id="cli"></code><button type="button" data-copy="cli">Copy</button></div>
+    <p id="reach" hidden>An app that runs on the internet, such as Claude on the web, reaches the station only at a public <b>https</b> address.</p>
+  </section>
+  <section class="panel" id="apps-panel" aria-labelledby="apps-h" hidden>
+    <h2 id="apps-h">Connected apps</h2>
+    <div id="apps"></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function ago(t) {
+  const s = Math.max(0, (Date.now() - new Date(t)) / 1000);
+  if (s < 90) return 'just now';
+  if (s < 5400) return Math.round(s / 60) + ' min ago';
+  if (s < 129600) return Math.round(s / 3600) + ' h ago';
+  return Math.round(s / 86400) + ' days ago';
+}
+
+function render(j) {
+  $('on').checked = j.enabled;
+  $('on').disabled = false;
+  $('how').hidden = !j.enabled;
+  $('url').textContent = j.url;
+  $('cli').textContent = 'claude mcp add --transport http diphy ' + j.url;
+  $('reach').hidden = j.url.startsWith('https:');
+  $('apps-panel').hidden = !j.enabled && !j.apps.length;
+  const name = Object.fromEntries(j.shares.map(s => [s.scope, s.name]));
+  $('apps').innerHTML = j.apps.map(a => `<div class="app"><b>${esc(a.app)}</b>
+      <small>${a.scope.split(' ').map(s => esc(name[s] || s)).join(', ')}</small>
+      <small>Let in by ${esc(a.user)}, ${ago(a.created_at)}, for ${a.returns === 'localhost' ? 'an app on their computer' : esc(a.returns)}. ${a.used_at ? 'Last read ' + ago(a.used_at) : 'Has not read anything yet'}.</small>
+      <button type="button" data-end="${a.id}" aria-label="Disconnect ${esc(a.app)}">Disconnect</button></div>`).join('') ||
+    '<p>None yet.</p>';
+}
+
+async function call(method, path, body) {
+  try {
+    const r = await fetch('/api/labs/mcp' + path, { method, cache: 'no-store', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    render(j);
+    $('msg').hidden = true;
+  } catch (err) {
+    $('msg').textContent = err.message || 'Labs does not answer.';
+    $('msg').hidden = false;
+  }
+}
+
+$('on').addEventListener('change', async e => {
+  await call('PUT', '', { enabled: e.target.checked });
+  if (!$('msg').hidden) e.target.checked = !e.target.checked; // it was not saved
+});
+document.addEventListener('click', async e => {
+  const end = e.target.closest('[data-end]'), copy = e.target.closest('[data-copy]');
+  if (end && confirm('Disconnect this app? It can no longer read anything, unless you let it in again.')) call('DELETE', '/apps/' + end.dataset.end);
+  if (!copy) return;
+  const code = $(copy.dataset.copy);
+  try {
+    await navigator.clipboard.writeText(code.textContent);
+    copy.textContent = 'Copied';
+    setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+  } catch { // plain http away from localhost has no clipboard: select it instead
+    getSelection().selectAllChildren(code);
+  }
+});
+
+Howto.button('mcp', $('howto-mount'));
+Diphy.view({ mount: $('view-mount'), keys: '<kbd>?</kbd> The guide' });
+call('GET', '');
+setInterval(() => { if (!document.hidden) call('GET', ''); }, 10000);
+</script>
+</body>
+</html>

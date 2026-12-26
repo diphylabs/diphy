@@ -477,6 +477,36 @@
         ['The answers are short', 'No model writes them. Connect one in the model pill; the answers stay the same without it.'],
       ],
     },
+    mcp: {
+      name: 'MCP', path: '/connectors/mcp/',
+      for: 'Ask an AI app you already use, such as Claude, about what your station heard. The app reads the Logbook and the Planner through MCP (the Model Context Protocol), and works out answers that would take you many searches. It cannot change anything, tune a radio or listen. Labs runs no model for this and needs no key: the app brings its own, and what it reads goes to whoever runs that model.',
+      start: [
+        'Tick <b>Let AI apps connect to this station</b>.',
+        'Copy the address into the app, as a new MCP server or connector. For Claude Code, copy the command instead, then type <b>/mcp</b> there.',
+        'The app opens Labs in your browser. Sign in if asked, check that it is the app you just started this from, tick what it may read, and press <b>Allow</b>.',
+        'Ask the app something, such as <i>what new signals did my station hear this week?</i>',
+      ],
+      screen: [
+        ['Let AI apps connect', 'Off at first. Turned off again, no app gets anything, and the connected ones work again once it is on.'],
+        ['Connect an app', 'The address to give the app.'],
+        ['Connected apps', 'Who let each one in, what it may read and when it last did. <b>Disconnect</b> shuts it out at once.'],
+        ['The Allow page', 'What the app may read. The Logbook is always part of it; notes, sensors, amateur stations, drones, and private aircraft and boats are off until you tick them. Positions, where your station is, pager and other received messages, recordings and pictures are never shared.'],
+      ],
+      try: [
+        ['Sum up a week', '<i>What was new on the air since Monday, by band?</i>'],
+        ['Find a pattern', '<i>When is the signal on 433.92 MHz usually on the air?</i>'],
+        ['Sort out the unknown', '<i>Which signals has nobody identified, and what could they be from their band and width?</i>'],
+        ['Check on your tasks', '<i>How did my recordings go last night?</i>'],
+        ['Change what an app may read', 'Disconnect it, connect it again and tick something else.'],
+      ],
+      keys: [[k('R'), 'Radios'], [k(ASK), 'Ask the Assistant'], [k('?'), 'This guide']],
+      wrong: [
+        ['The app does not reach the station', 'It must reach the address shown. An app on this computer or in your network can; one that runs on the internet, such as Claude on the web, needs a public https address.'],
+        ['The app says a vessel or an aircraft is not there', 'It may be a private one, which is not shared unless you ticked it.'],
+        ['“This station does not know the app”', 'The station’s token changed since the app was added. Remove the station from the app and add it again.'],
+        ['The app has to sign in again', 'A connection ends after 30 days unused, when you get a new password, and when it is disconnected here.'],
+      ],
+    },
   };
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

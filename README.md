@@ -37,6 +37,7 @@
 | **Exposure** | Estimates the cellular field and compares it with exposure limits | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Connectors** | Send traffic on to Flightradar24, MarineTraffic, VesselFinder and AISHub | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Assistant** | Answers questions about the station, with or without a language model | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
+| **MCP** | Lets an AI app you already use, such as Claude, read the Logbook and answer questions about it. Off until you turn it on | Labs | <img alt="stable" src="https://img.shields.io/badge/stable-brightgreen?style=flat-square"> |
 | **Drones** | Remote ID drones and their pilots, over Bluetooth LE | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-FFDD00?style=flat-square"> |
 | **Satellites** | Predicts, records and decodes weather and amateur satellite passes | [SatDump](https://github.com/SatDump/SatDump) | <img alt="experimental" src="https://img.shields.io/badge/experimental-FFDD00?style=flat-square"> |
 | **Science** | Meteor echoes, the hydrogen line and ionospheric Doppler | Labs | <img alt="experimental" src="https://img.shields.io/badge/experimental-FFDD00?style=flat-square"> |
@@ -97,6 +98,7 @@ Labs is built by one person with an AI coding assistant (Claude Code). It helps 
 - **Proven tools do the decoding.** dump1090-fa, AIS-catcher, OpenWebRX+ and rtl_433 decode the signals. Labs shares the radios between them and keeps what they hear.
 - **The Observatory's guesses are guesses.** I'm not a DSP engineer, and its detection and identification criteria were worked out with AI. They haven't been measured against known signals yet. If you know DSP, your help is very welcome.
 - **The Assistant is something else.** It's a tool in Labs that can use a language model, but only one you run on your own model server. Labs runs no model itself.
+- **Nothing goes to an AI company unless you connect one.** The MCP connector lets an AI app of yours read the Logbook. It is off at first, you choose what the app may read, and what it reads goes to whoever runs its model.
 
 ## Documentation
 

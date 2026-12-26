@@ -139,8 +139,9 @@ svg { font-family: var(--text); }
       <text class="t-title" x="358" y="449">Assistant</text>
       <text class="t-sub" x="358" y="465">Handbook · model server</text>
 
-      <text class="t-lbl" x="530" y="449">They link the station to</text>
-      <text class="t-lbl" x="530" y="465">services outside it.</text>
+      <rect class="box dashed" x="520" y="430" width="164" height="44" rx="7"/>
+      <text class="t-title" x="530" y="449">MCP</text>
+      <text class="t-sub" x="530" y="465">AI apps · part of labs</text>
 
       <!-- Tools and connectors ↔ Labs -->
       <path class="w-ctl" d="M696,116 H796" marker-start="url(#a-ctl)" marker-end="url(#a-ctl)"/>

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,10 +41,11 @@ func UserOf(r *http.Request) string {
 
 // Guard lets a request through only when someone is signed in or it carries the
 // station's token. That covers every path of Labs and every tool behind its
-// proxy. Only the sign-in page answers anyone, with what it shows.
+// proxy. Only the sign-in page answers anyone, with what it shows, and the paths
+// apps use over MCP (appPaths), which check the app's own token.
 func (s *Server) Guard(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if signInPath(r) || auth.FromService(r) {
+		if signInPath(r) || slices.Contains(appPaths, r.URL.Path) || auth.FromService(r) {
 			h.ServeHTTP(w, r)
 			return
 		}

@@ -54,7 +54,38 @@ func MigrateBookings(db *gorm.DB) error {
 	if err := db.AutoMigrate(&booking.Booking{}, &booking.Run{}); err != nil {
 		return fmt.Errorf("migrate bookings: %w", err)
 	}
+	// What was still on the air during a run: tools mention it, and no event is kept of that.
+	if err := db.Exec(`CREATE TABLE IF NOT EXISTS booking_heard (
+		run_id    bigint NOT NULL REFERENCES booking_runs(id) ON DELETE CASCADE,
+		entity_id bigint NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+		PRIMARY KEY (run_id, entity_id))`).Error; err != nil {
+		return fmt.Errorf("migrate bookings: %w", err)
+	}
+	if err := db.Exec("CREATE INDEX IF NOT EXISTS idx_booking_heard_entity ON booking_heard (entity_id)").Error; err != nil {
+		return fmt.Errorf("migrate bookings: %w", err)
+	}
 	return nil
+}
+
+// NoteHeard notes what the tools mention as still on the air (events.Heard) on their runs
+// at that time. Something known for a while has no event of its own in a short run.
+func (s *Server) NoteHeard(still []events.Event) {
+	type mention struct {
+		Source string    `json:"source"`
+		Time   time.Time `json:"time"`
+		Entity uint      `json:"entity"`
+	}
+	ms := make([]mention, len(still))
+	for i, ev := range still {
+		ms[i] = mention{ev.Source, ev.Time, *ev.EntityID}
+	}
+	if err := s.DB.Exec(`INSERT INTO booking_heard (run_id, entity_id)
+		SELECT DISTINCT r.id, e.id FROM json_to_recordset(CAST(? AS json)) AS m(source text, time timestamptz, entity bigint)
+		JOIN bookings b ON b.tool = m.source JOIN booking_runs r ON r.booking_id = b.id AND m.time >= r.start AND m.time <= r."end"
+		JOIN entities e ON e.id = m.entity
+		WHERE b.tool <> ? ON CONFLICT DO NOTHING`, events.JSON(ms), booking.Receiver).Error; err != nil {
+		slog.Error("bookings: note what is still heard", "err", err)
+	}
 }
 
 // RunBookings lends the booked radios when their time comes, until ctx is done.
@@ -401,8 +432,9 @@ func (h *heard) forget() {
 func (n heardCount) fill(r *booking.Run) { r.Decodes, r.Pictures = n.Heard, n.Pictures }
 
 // countHeard fills in what tools other than the Receiver heard in their runs, from the
-// record: entries of the Logbook (as decodes), and passes that gave pictures. It is what
-// the tool heard in that time, on any of its radios.
+// record: entries of the Logbook (as decodes), with an event in that time or still on the
+// air then (NoteHeard), and passes that gave pictures. It is what the tool heard in that
+// time, on any of its radios.
 func (s *Server) countHeard(runs []booking.Run) error {
 	s.heard.mu.Lock() // while it counts too, so that an entry removed meanwhile is forgotten after
 	defer s.heard.mu.Unlock()
@@ -427,10 +459,13 @@ func (s *Server) countHeard(runs []booking.Run) error {
 		return nil
 	}
 	var rows []heardCount
-	if err := s.DB.Raw(`SELECT r.id, count(DISTINCT e.entity_id) AS heard, count(*) FILTER (WHERE e.kind = 'satellite.pictures') AS pictures
+	if err := s.DB.Raw(`SELECT r.id, count(DISTINCT x.entity_id) AS heard, count(*) FILTER (WHERE x.kind = 'satellite.pictures') AS pictures
 		FROM booking_runs r JOIN bookings b ON b.id = r.booking_id
-		JOIN events e ON e.source = b.tool AND e.time >= r.start AND e.time <= r."end" + make_interval(secs => CASE WHEN b.tool = 'satellites' THEN ? ELSE 0 END)
-		WHERE r.id IN ? AND b.tool <> ? AND e.time >= ? GROUP BY r.id`, passDecode.Seconds(), ids, booking.Receiver, since).Scan(&rows).Error; err != nil {
+		JOIN LATERAL (
+			SELECT e.entity_id, e.kind FROM events e WHERE e.source = b.tool AND e.time >= ? AND e.time >= r.start
+				AND e.time <= r."end" + make_interval(secs => CASE WHEN b.tool = 'satellites' THEN ? ELSE 0 END)
+			UNION ALL SELECT h.entity_id, '' FROM booking_heard h WHERE h.run_id = r.id) x ON true
+		WHERE r.id IN ? AND b.tool <> ? GROUP BY r.id`, since, passDecode.Seconds(), ids, booking.Receiver).Scan(&rows).Error; err != nil {
 		return err
 	}
 	counts := map[uint]heardCount{}

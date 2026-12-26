@@ -355,6 +355,7 @@ type Log struct {
 	dropped int
 	// arrived: the earliest time of what was written since TakeArrived last asked.
 	arrived time.Time
+	onHeard func([]Event)
 }
 
 const maxPending = 20000
@@ -387,6 +388,14 @@ func (l *Log) arrive(batch []Event) {
 		l.arrived = first
 	}
 	l.mu.Unlock()
+}
+
+// OnHeard has f told of the mentions that something is still on the air (Heard), with the
+// ids of their entities: they are not kept as events.
+func (l *Log) OnHeard(f func([]Event)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.onHeard = f
 }
 
 func NewLog(db *gorm.DB, st Status) *Log { return &Log{db: db, status: st} }
@@ -514,10 +523,19 @@ func (l *Log) Flush() {
 	}
 	l.arrive(batch) // the entities are written: what they were heard at is on the record
 	rows := batch[:0]
+	var still []Event
 	for _, ev := range batch {
 		if ev.Kind != Heard {
 			rows = append(rows, ev)
+		} else if ev.EntityID != nil {
+			still = append(still, ev)
 		}
+	}
+	l.mu.Lock()
+	onHeard := l.onHeard
+	l.mu.Unlock()
+	if onHeard != nil && len(still) > 0 {
+		onHeard(still)
 	}
 	if len(rows) == 0 {
 		return

@@ -23,9 +23,10 @@ func newBookingBench(t *testing.T) *watchBench {
 	if err := MigrateBookings(b.s.DB); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.s.DB.Exec("TRUNCATE bookings, booking_runs RESTART IDENTITY").Error; err != nil {
+	if err := b.s.DB.Exec("TRUNCATE bookings, booking_runs RESTART IDENTITY CASCADE").Error; err != nil {
 		t.Fatal(err)
 	}
+	b.s.Events.OnHeard(b.s.NoteHeard)
 	return b
 }
 

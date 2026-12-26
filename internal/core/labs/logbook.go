@@ -457,6 +457,7 @@ func (s *Server) removeEntity(e events.Entity, by string) error {
 	if err := s.DB.Delete(&events.Entity{}, e.ID).Error; err != nil {
 		return err
 	}
+	s.heard.forget() // its events are of no entry now
 	for _, ref := range watchedBy(s.DB)[e.ID] {
 		var wt events.Watch
 		if s.DB.First(&wt, ref.ID).Error != nil {

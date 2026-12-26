@@ -377,7 +377,7 @@
 
     watch: {
       name: 'Planner', path: '/planner/',
-      for: 'What to look for, so you don’t have to keep a tool open all night, and what each radio does and when. A task can look <b>all the time</b>, at everything the tools hear, and tell you when something comes on the air, changes or goes quiet. Or it takes a radio <b>at set times</b>, to record or decode a frequency, watch a band or catch a satellite, and gives it back afterwards. Everyone using Labs shares the same watches.',
+      for: 'What to look for, so you don’t have to keep a tool open all night, and what each radio does and when. A task can look <b>all the time</b>, at everything the tools hear, and tell you when something comes on the air, changes or goes quiet. Or it takes a radio <b>at set times</b>, to record or decode a frequency, watch a band or catch a satellite, and gives it back afterwards. Everyone using Labs shares the same tasks.',
       start: [
         'Press <b>New task</b>. For alerts, pick <b>Alert me, all the time</b> and say what to look for: a kind, a name or callsign, a tag, a frequency range. The box under the fields shows how many entries in the Logbook are like this, so you can see it catches what you meant.',
         'Under <b>When to alert</b>, tick when to be told: <b>It comes on the air</b>, <b>It is identified</b>, <b>It changes</b>, <b>It stays on the air</b> (a reminder as often as you choose, from 30 seconds to a day) or <b>It goes quiet</b>, and how long unheard counts as off the air. Then press <b>Start the task</b>. It first tells you what is on the air now, once; after that, only what happens next raises an alert.',

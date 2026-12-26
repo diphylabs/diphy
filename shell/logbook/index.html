@@ -1243,10 +1243,9 @@ function watchHref(rows) {
 // The calendar on a row and on the open entry: everything a task can do about it, in the Planner,
 // which also lists the tasks on it. Lit, with a check, when a task names the entry.
 function watchLink(e, name) {
-  const w = e.watches?.[0];
-  if (!watchHref([e])) return '';
-  if (w) return `<a class="ibtn on" href="${esc(watchHref([e]))}" aria-label="Plan a task on ${esc(name)}. It is on the task ${esc(w.name)}" title="On the task “${esc(w.name)}”${e.watches.length > 1 ? ` and ${e.watches.length - 1} more` : ''}: open it, or plan another">${svg(ICON.planned, 16)}</a>`;
-  return `<a class="ibtn" href="${esc(watchHref([e]))}" aria-label="Plan a task on ${esc(name)}" title="Plan a task: alert you to it, or have a radio record, decode or watch it at set times">${svg(ICON.plan, 16)}</a>`;
+  const w = e.watches?.[0], label = `Plan a task on ${name}${w ? `. It is on the task ${w.name}` : ''}`;
+  const title = w ? `On the task “${w.name}”${e.watches.length > 1 ? ` and ${e.watches.length - 1} more` : ''}: open it, or plan another` : 'Plan a task: alert you to it, or have a radio record, decode or watch it at set times';
+  return `<a class="ibtn${w ? ' on' : ''}" href="${esc(watchHref([e]))}" aria-label="${esc(label)}" title="${esc(title)}">${svg(w ? ICON.planned : ICON.plan, 16)}</a>`;
 }
 // The icon for what an action opens (Heard.action's label).
 const ACT_ICON = { Receiver: ICON.play, Map: ICON.map, Passes: ICON.orbit, Detections: ICON.pulse, Readings: ICON.gauge };
@@ -1789,8 +1788,8 @@ function showReport(rep) {
       const sub = [by, g.bw_hz && fmtF(g.bw_hz) + ' wide', g.snr_db != null && `SNR ${(+g.snr_db).toFixed(0)} dB`].filter(Boolean).join(' · ');
       let iq = '';
       if (rec) {
-        const m = (mode || '').split('+')[0], wav = rec.d.url.replace(/\.sigmf$/, '.wav') + '?mode=' + m;
-        iq = `<span class="bh-rec">${mode ? `<button type="button" class="play" data-play="${esc(wav)}" aria-pressed="${BH.playing === wav}"
+        const m = (mode || '').split('+')[0], wav = Heard.iqAudio(rec.d.url, mode);
+        iq = `<span class="bh-rec">${wav ? `<button type="button" class="play" data-play="${esc(wav)}" aria-pressed="${BH.playing === wav}"
             aria-label="Listen to its IQ recording of ${esc(fullTime(rec.time))}, as ${esc(m.toUpperCase())}" title="Listen: its IQ recording of ${esc(when(rec.time))}${rec.d.seconds ? `, ${rec.d.seconds} s` : ''}, as ${esc(m.toUpperCase())}">${BH.playing === wav ? '❚❚' : '▶'}</button>` : ''}
           <a href="${esc(rec.d.url)}" download="${esc(rec.d.file || 'recording.sigmf')}" title="Download the IQ recording of ${esc(when(rec.time))}, as SigMF">SigMF</a></span>`;
       } else if (canAct && g.id) {

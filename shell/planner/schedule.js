@@ -40,9 +40,9 @@ const Schedule = (() => {
   const inMHz = hz => +(hz / 1e6).toFixed(5), mhz = hz => inMHz(hz) + ' MHz';
   // The form's fields for what the Receiver tunes to, with the passband it was given in; and for a band.
   const tuned = (hz, mode, decoder, low = 0, high = 0, pick = 0) => { const as = decoder || mode; return { tool: 'receiver', freq: hz ? String(inMHz(hz)) : '', as, from: as ? { as, mode, low, high, pick } : null }; };
-  const banded = (lo, hi) => ({ tool: 'observatory', settings: { ranges: `${inMHz(lo)}M-${inMHz(hi)}M` } });
+  const banded = rs => ({ tool: 'observatory', settings: { ranges: rs.map(([lo, hi]) => `${inMHz(lo)}M-${inMHz(hi)}M`).join(',') } });
   const REPEAT = { daily: 'every day', weekly: 'every week' };
-  const toolOf = id => TOOLS.find(t => t.id === id), toolName = id => toolOf(id)?.name || id;
+  const toolOf = id => TOOLS.find(t => t.id === id), toolName = id => toolOf(id)?.name || id, takesRadio = id => !!toolOf(id) && !toolOf(id).radioless;
   const radioOf = n => RADIOS.find(d => d.name === n), radioName = n => radioOf(n)?.label || Diphy.radioName(n);
   const antennaOf = d => ANTENNAS.find(a => a.id === d?.antenna)?.name || '';
   const icon = (id, size = 16) => Diphy.iconSVG(toolOf(id)?.icon, size);
@@ -788,7 +788,7 @@ const Schedule = (() => {
   // of one entry, several, or a range. ways gives the tools that suit it, the best first, each with
   // what the form starts from (form) and that in words (say).
   function ways(about) {
-    const p = new URLSearchParams(about.query), out = new Map(), es = list(p.get('entity')).map(id => ENTITIES.get(String(id))).filter(Boolean);
+    const p = new URLSearchParams(about.query), out = new Map(), es = entitiesOf(p).map(id => ENTITIES.get(String(id))).filter(Boolean);
     const one = k => { const v = list(p.get(k)); return v.length === 1 && !v[0].startsWith('!') ? v[0] : ''; };
     const receive = (hz, how) => { const [mode, dec] = (how || '').split('+'), form = about.tuned || tuned(hz, mode, dec); out.set('receiver', { form, say: [mhz(hz), AS[form.as]?.[0]].filter(Boolean).join(', ') }); };
     // A signal alone is watched with a little room around it, and ranges that meet are one.
@@ -796,41 +796,41 @@ const Schedule = (() => {
       const wide = rs.map(([lo, hi]) => { const m = (lo + hi) / 2, h = Math.max((hi - lo) / 2, 1e5); return [Math.max(0, m - h), m + h]; }).sort((x, y) => x[0] - y[0]), met = [];
       for (const [lo, hi] of wide) { const l = met.at(-1); if (l && lo <= l[1]) l[1] = Math.max(l[1], hi); else met.push([lo, hi]); }
       if (!met.length || met.length > 12) return;
-      const form = { tool: 'observatory', settings: { ranges: met.map(([lo, hi]) => `${inMHz(lo)}M-${inMHz(hi)}M`).join(',') } };
+      const form = banded(met);
       out.set('observatory', { form, say: met.length > 2 ? `${met.length} bands` : what(form) });
     };
     const radioed = [], others = [];
     for (const e of es) {
-      const a = Heard.attrsOf(e), lo = +a.lo_hz || +a.lo, hi = +a.hi_hz || +a.hi, f = e.freq_hz, w = +a.bandwidth_hz || 0;
+      const a = Heard.attrsOf(e), lo = +a.lo_hz, hi = +a.hi_hz, f = e.freq_hz, w = +a.bandwidth_hz || 0;
       if (e.kind === 'band' && hi > lo) radioed.push([lo, hi]);
       else if (['receiver', 'observatory'].includes(e.source) && f) { if (es.length === 1) receive(f, Heard.mode(e.name, a, f)); radioed.push([f - w / 2, f + w / 2]); }
       else others.push(e);
     }
     for (const e of others) {
-      const sat = e.source === 'satellites' && es.length === 1 && /\/(\d+)$/.exec(e.key || '')?.[1];
-      if (toolOf(e.source) && !toolOf(e.source).radioless) out.set(e.source, { form: sat ? { group: sat, sat } : {}, say: sat ? 'its next passes' : JOB[e.source]?.[1] });
+      const norad = Heard.attrsOf(e).norad, sat = es.length === 1 && e.source === 'satellites' && norad ? String(norad) : '';
+      if (takesRadio(e.source)) out.set(e.source, { form: sat ? { group: sat, sat } : {}, say: sat ? 'its next passes' : JOB[e.source]?.[1] });
     }
     const lo = +p.get('lo'), hi = +p.get('hi'), id = one('source') || TOOLS.find(t => t.hears?.includes(one('kind')))?.id;
     if (!es.length && lo > 0 && hi > lo) {
       const fm = lo > 87e6 && hi < 108.5e6;
       if (hi - lo <= (fm ? 25e4 : 3e4)) receive((lo + hi) / 2, fm ? 'wfm' : '');
       radioed.push([lo, hi]);
-    } else if (!es.length && toolOf(id) && !toolOf(id).radioless) out.set(id, { form: {}, say: JOB[id]?.[1] });
+    } else if (!es.length && takesRadio(id)) out.set(id, { form: {}, say: JOB[id]?.[1] });
     watch(radioed);
     return out;
   }
   // What the form is about, with the tasks that are on it already.
   function aboutHTML() {
-    const { name, query } = F.about, ids = list(new URLSearchParams(query).get('entity')), e = ids.length === 1 && ENTITIES.get(String(ids[0]));
-    const f = ways(F.about).get('receiver')?.form.freq, hz = f && ids.length === 1 ? f * 1e6 : 0;
+    const { name, query } = F.about, ids = entitiesOf(query), e = ids.length === 1 && ENTITIES.get(ids[0]);
+    const hz = e && e.kind !== 'band' && ['receiver', 'observatory'].includes(e.source) ? e.freq_hz : 0;
     const row = (k, id, n, sub) => `<button type="button" class="row" data-${k}="${id}"><span class="sdot" aria-hidden="true"></span><span class="nm">${esc(n)}</span><span class="n"></span><span class="sub">${esc(sub)}</span></button>`;
-    const on = ids.length !== 1 ? [] : [...always().filter(w => list(new URLSearchParams(w.query).get('entity')).includes(String(ids[0]))).map(w => row('watch', w.id, w.name, w.paused ? 'Paused' : 'All the time')),
+    const on = ids.length !== 1 ? [] : [...always().filter(w => entitiesOf(w.query).includes(ids[0])).map(w => row('watch', w.id, w.name, w.paused ? 'Paused' : 'All the time')),
       ...BOOKINGS.filter(b => hz && b.next && b.tool === 'receiver' && Math.abs(b.freq_hz - hz) <= 5e3).map(b => row('booking', b.id, b.name, `${range(at(b.next.start), at(b.next.end))}${b.repeat ? ', ' + REPEAT[b.repeat] : ''}`))];
     return `<div class="about"><b>${esc(name || cap(describe(query)))}</b>${e ? `<small>${esc(cap(entFacts(e)))}</small>` : ''}</div>
       ${on.length ? `<div class="agenda on-it"><p class="lbl">On it already</p>${on.join('')}</div>` : ''}<p class="lead" style="margin-bottom:10px">What should ${on.length ? 'the new task' : 'it'} do?</p>`;
   }
   // Asks what to do about something: everything a task can do, with what is known filled in.
-  function planFor(about) { openForm({ about: { ...about, name: (about.name || '').slice(0, 64) }, name: (about.name || '').slice(0, 64), alert: !!about.alert }); }
+  function planFor(about) { const name = (about.name || '').slice(0, 64); openForm({ about: { ...about, name }, name, alert: !!about.alert }); }
   // Goes straight to the way that suits a task that looks all the time, when nothing hears it.
   function schedule(query, name) {
     const about = { query, name }, [tool, way] = [...ways(about)][0] || ['', {}];
@@ -847,15 +847,15 @@ const Schedule = (() => {
     const tool = p.get('book');
     if (tool === null) return;
     history.replaceState(null, '', location.pathname);
-    const o = { tool: toolOf(tool) && !toolOf(tool).radioless ? tool : '' }, hz = +p.get('f');
+    const o = { tool: takesRadio(tool) ? tool : '' }, hz = +p.get('f');
     if (tool === 'receiver' && hz > 0) {
       o.about = { query: `lo=${Math.round(hz) - 5000}&hi=${Math.round(hz) + 5000}`, name: '' }; // for Something else
       const word = k => (p.get(k) || '').toLowerCase(), hzOf = k => Math.round(+p.get(k)) || 0;
       Object.assign(o, o.about.tuned = tuned(hz, word('mode'), word('dec'), hzOf('low'), hzOf('high'), hzOf('pick')));
     }
-    if (tool === 'observatory' && +p.get('hi') > +p.get('lo')) Object.assign(o, banded(+p.get('lo'), +p.get('hi')));
+    if (tool === 'observatory' && +p.get('hi') > +p.get('lo')) Object.assign(o, banded([[+p.get('lo'), +p.get('hi')]]));
     if (p.get('name')) o.name = p.get('name').slice(0, 64);
     openForm(o);
   }
-  return { open, select: pick, openAt: select, schedule, plan: planFor, about: () => !!F?.about, stateOf, made, range, hm, radioName, icon, logbook: id => { const b = bookingOf(id); return b ? whereTo(b, ' class="act"') : ''; }, bookings: () => BOOKINGS, refresh() { if (LOADED && !DRAG) { renderLanes(); renderSide(); } } };
+  return { open, select: pick, openAt: select, plan: planFor, about: () => !!F?.about, stateOf, made, range, hm, radioName, icon, logbook: id => { const b = bookingOf(id); return b ? whereTo(b, ' class="act"') : ''; }, bookings: () => BOOKINGS, refresh() { if (LOADED && !DRAG) { renderLanes(); renderSide(); } } };
 })();

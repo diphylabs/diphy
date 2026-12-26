@@ -69,5 +69,9 @@
       title: `Open the Receiver on ${fmtF(f)}, ${WORD[dec] || (dec ? dec.toUpperCase() : WORD[md])}${bw ? ', ' + fmtF(bw) + ' wide' : ''}` };
   }
 
-  window.Heard = { attrsOf, mode, action, fmtF };
+  // Where an IQ recording of the Observatory (its .sigmf address) is heard in a mode, or '' when it
+  // cannot be: these are the modes the Observatory plays (tools/observatory/recordings).
+  const iqAudio = (url, how) => { const m = (how || '').split('+')[0]; return ['wfm', 'nfm', 'am', 'usb', 'lsb'].includes(m) ? url.replace(/\.sigmf$/, '.wav') + '?mode=' + m : ''; };
+
+  window.Heard = { attrsOf, mode, action, iqAudio, fmtF };
 })();

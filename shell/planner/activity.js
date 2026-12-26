@@ -24,8 +24,8 @@ const Activity = (() => {
       if (f.kind === 'picture') return [{ kind: 'picture', url: f.url, thumb: f.url, save: f.url, file: 'receiver-' + f.file, name: `${a.name}, ${at}`, facts: '' }];
       if (f.kind === 'recording') return [{ kind: 'sound', url: f.url, save: f.url, file: 'receiver-' + f.file, name: at, facts: [long(f.seconds), size(f.bytes)].filter(Boolean).join(', ') }];
       // The Observatory's IQ: heard when its modulation can be, and always there as SigMF.
-      const mode = (Heard.mode(f.name || '', { modulation: f.modulation }, f.freq_hz) || '').split('+')[0], on = [at, fmtF(f.freq_hz)].join(', ');
-      return [{ kind: ['wfm', 'nfm', 'am', 'usb', 'lsb'].includes(mode) ? 'sound' : 'file', url: f.url.replace(/\.sigmf$/, '.wav') + '?mode=' + mode, save: f.url, file: f.file, saveAs: 'SigMF', name: on,
+      const wav = Heard.iqAudio(f.url, Heard.mode(f.name || '', { modulation: f.modulation }, f.freq_hz));
+      return [{ kind: wav ? 'sound' : 'file', url: wav || f.url, save: f.url, file: f.file, saveAs: 'SigMF', name: `${at}, ${fmtF(f.freq_hz)}`,
         facts: [f.name, long(f.seconds), size(f.bytes)].filter(Boolean).join(', ') }];
     }).filter(f => !GONE.has(f.url));
   }
@@ -53,19 +53,19 @@ const Activity = (() => {
   // ---------------------------------------------------------------- one time a task was on
   function itemHTML(a) {
     const k = keyOf(a), all = OPEN.has(k), fs = files(a), sounds = fs.filter(f => f.kind !== 'picture'), pics = fs.filter(f => f.kind === 'picture');
-    const slot = { booking: a.booking, tool: a.tool, start: a.start, end: a.end, radio: a.radio, run: a.run };
-    const [cls, dot, words] = a.run ? Schedule.stateOf(slot) : ['done', '', ''], made = a.run ? Schedule.made(slot) : plural(a.total, 'IQ recording', 'IQ recordings');
+    const [cls, dot, words] = a.run ? Schedule.stateOf(a) : ['done', '', ''], made = a.run ? Schedule.made(a) : plural(a.total, 'IQ recording', 'IQ recordings');
     const lost = a.files.some(f => f.kind === 'pass' && PASSES.get(f.pass) === null), gone = a.files.length && !fs.length && !a.files.some(f => f.kind === 'pass');
     const hidden = all ? 0 : Math.max(0, sounds.length - FEW.sound) + Math.max(0, pics.length - FEW.picture);
     const some = (xs, n) => (all ? xs : xs.slice(0, n)), link = a.run && a.run.decodes ? Schedule.logbook(a.booking) : '';
     const say = [cls === 'done' && words === 'Done' ? '' : words, made || (cls === 'done' ? 'nothing captured' : '')].filter(Boolean).join(' · ');
+    const foot = [hidden ? `<button type="button" class="act" data-every>Show all ${fs.length.toLocaleString()} files</button>` : '',
+      !hidden && a.total > a.files.length ? `<span class="hint">The latest ${a.files.length} of ${a.total.toLocaleString()}. The others are in the Logbook.</span>` : '', link].join('');
     return `<div class="ac-h">${Schedule.icon(a.tool, 17)}<button type="button" class="nm" data-open title="Show the task">${esc(a.name)}</button>
         <span class="st${cls === 'bad' ? ' bad' : ''}">${dot ? `<span class="sdot ${dot === 'wait' ? 'starting' : dot === 'rec' ? 'recording' : 'on'}"></span>` : ''}${esc(cap(say))}</span>
         <span class="wh"><time datetime="${esc(a.start)}">${esc(Schedule.range(+new Date(a.start), +new Date(a.end)))}</time>${a.radio ? ` · ${esc(Schedule.radioName(a.radio))}` : ''}</span></div>
       ${pics.length ? `<ul class="pics">${some(pics, FEW.picture).map(pictureHTML).join('')}</ul>` : ''}${sounds.length ? `<ul class="snds">${some(sounds, FEW.sound).map(soundHTML).join('')}</ul>` : ''}
       ${gone ? '<p class="hint">Its files are no longer kept: the oldest go first when there is no more room.</p>' : ''}${lost ? '<p class="hint">Its pictures are in <a href="/tools/satellites/">Satellites</a>, which does not answer now.</p>' : ''}
-      ${hidden || a.total > a.files.length && all || link ? `<div class="ac-more">${hidden ? `<button type="button" class="act" data-every>Show all ${fs.length.toLocaleString()} files</button>` : ''}${
-        a.total > a.files.length && !hidden ? `<span class="hint">The latest ${a.files.length} of ${a.total.toLocaleString()}. The others are in the Logbook.</span>` : ''}${link}</div>` : ''}`;
+      ${foot ? `<div class="ac-more">${foot}</div>` : ''}`;
   }
   const nothing = () => {
     const w = FOR?.watch && WATCHES.find(x => x.id === FOR.watch);
@@ -95,6 +95,7 @@ const Activity = (() => {
 
   // ---------------------------------------------------------------- reading
   async function load() {
+    if (!$('activity')) return; // the form of a task has its place
     const my = ++seq, q = FOR ? (FOR.booking ? `&booking=${FOR.booking}` : `&watch=${FOR.watch}`) : '';
     try {
       const j = await getJSON(`/api/labs/activity?limit=${LIMIT}${q}`);

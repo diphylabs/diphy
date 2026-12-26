@@ -475,7 +475,7 @@ Howto.button('observatory', document.getElementById('howto-mount'));
 const PLAN_ICON = on => `<svg viewBox="0 0 24 24" aria-hidden="true">${Diphy.ICONS[on ? 'planned' : 'plan']}</svg>`;
 const bandKey = L => `observatory/band/${Math.round(L.lo)}-${Math.round(L.hi)}`;
 const signalKey = id => `observatory/signal/${id}`;
-const watched = new Map(); // Logbook key of a band or signal → the id of a task on it
+const watched = new Set(); // the Logbook keys of the bands and signals with a task on them
 
 // ---------------------------------------------------------------- constants
 const F_MIN = 500e3, F_MAX = 2e9;
@@ -1941,11 +1941,11 @@ function renderBandLog() {
   b.setAttribute('aria-pressed', String(!!L.logged));
   b.setAttribute('aria-label', L.logged ? 'Logged: take this band out of the Logbook' : 'Log this band');
   b.title = L.logged ? 'Logged. Click to take it out of the Logbook, with its record of when it was busy' : 'Log this band: keep a record of when it is busy, in the Logbook, without alerts';
-  const wb = document.getElementById('st-watch'), wid = watched.get(bandKey(L));
-  wb.innerHTML = PLAN_ICON(wid);
-  wb.classList.toggle('on', !!wid);
-  wb.setAttribute('aria-label', wid ? 'Plan a task on this band. A task is on it' : 'Plan a task on this band');
-  wb.title = wid ? 'A task is on this band: open it in the Planner, or plan another' : 'Plan a task on this band: alert you when a signal comes on the air in it, or have a radio watch it at set times';
+  const wb = document.getElementById('st-watch'), on = watched.has(bandKey(L));
+  wb.innerHTML = PLAN_ICON(on);
+  wb.classList.toggle('on', on);
+  wb.setAttribute('aria-label', on ? 'Plan a task on this band. A task is on it' : 'Plan a task on this band');
+  wb.title = on ? 'A task is on this band: open it in the Planner, or plan another' : 'Plan a task on this band: alert you when a signal comes on the air in it, or have a radio watch it at set times';
 }
 async function logBand(L) {
   if (L.logged) return;
@@ -1984,19 +1984,19 @@ document.getElementById('st-watch').addEventListener('click', () => {
 // PLAN_ICON, bandKey, signalKey and watched are at the top of the script: the tables use them as they first draw.
 const getJSON = async url => { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); };
 async function loadWatched() {
-  let next = new Map();
+  const next = new Set();
   try {
-    const byEntity = new Map();
+    const ids = new Set();
     for (const w of ((await getJSON('/api/labs/watches')).watches || []).filter(w => !w.booking)) // one with set times is kept on the timeline
-      for (const id of (new URLSearchParams(w.query).get('entity') || '').split(',').filter(Boolean)) byEntity.set(id, w.id);
-    if (byEntity.size) {
-      const j = await getJSON(`/api/labs/entities?entity=${[...byEntity.keys()].join(',')}&limit=1000`);
-      for (const e of j.entities || []) if (e.source === 'observatory') next.set(e.key, byEntity.get(String(e.id)));
+      for (const id of (new URLSearchParams(w.query).get('entity') || '').split(',').filter(Boolean)) ids.add(id);
+    if (ids.size) {
+      const j = await getJSON(`/api/labs/entities?entity=${[...ids].join(',')}&limit=1000`);
+      for (const e of j.entities || []) if (e.source === 'observatory') next.add(e.key);
     }
   } catch { return; } // keep what was known
-  if (next.size === watched.size && [...next].every(([k, v]) => watched.get(k) === v)) return;
+  if (next.size === watched.size && [...next].every(k => watched.has(k))) return;
   watched.clear();
-  for (const [k, v] of next) watched.set(k, v);
+  for (const k of next) watched.add(k);
   if (study.lock) renderBandLog();
   renderSigTables(); renderLatest();
 }

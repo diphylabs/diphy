@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -379,36 +380,72 @@ func (s *Server) slots(bs []booking.Booking, from, to, now time.Time) ([]BookedS
 	return out, nil
 }
 
+// heard keeps the counts of runs that are over, by run: the pages ask for them every few
+// seconds, and each count reads all the station heard in that time.
+type heard struct {
+	mu   sync.Mutex
+	runs map[uint]heardCount
+}
+
+type heardCount struct {
+	ID              uint
+	Heard, Pictures int
+}
+
+func (h *heard) forget() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.runs = nil
+}
+
+func (n heardCount) fill(r *booking.Run) { r.Decodes, r.Pictures = n.Heard, n.Pictures }
+
 // countHeard fills in what tools other than the Receiver heard in their runs, from the
 // record: entries of the Logbook (as decodes), and passes that gave pictures. It is what
 // the tool heard in that time, on any of its radios.
 func (s *Server) countHeard(runs []booking.Run) error {
+	s.heard.mu.Lock() // while it counts too, so that an entry removed meanwhile is forgotten after
+	defer s.heard.mu.Unlock()
+	at := map[uint]int{} // run → its place in runs
 	var ids []uint
 	var since time.Time
-	for _, x := range runs {
-		if x.Began != nil {
-			ids = append(ids, x.ID)
-			if since.IsZero() || x.Start.Before(since) {
-				since = x.Start
-			}
+	for i, x := range runs {
+		if x.Began == nil {
+			continue
+		}
+		if n, ok := s.heard.runs[x.ID]; ok {
+			n.fill(&runs[i])
+			continue
+		}
+		at[x.ID] = i
+		ids = append(ids, x.ID)
+		if since.IsZero() || x.Start.Before(since) {
+			since = x.Start
 		}
 	}
 	if len(ids) == 0 {
 		return nil
 	}
-	var rows []struct {
-		ID              uint
-		Heard, Pictures int
-	}
+	var rows []heardCount
 	if err := s.DB.Raw(`SELECT r.id, count(DISTINCT e.entity_id) AS heard, count(*) FILTER (WHERE e.kind = 'satellite.pictures') AS pictures
 		FROM booking_runs r JOIN bookings b ON b.id = r.booking_id
 		JOIN events e ON e.source = b.tool AND e.time >= r.start AND e.time <= r."end" + make_interval(secs => CASE WHEN b.tool = 'satellites' THEN ? ELSE 0 END)
 		WHERE r.id IN ? AND b.tool <> ? AND e.time >= ? GROUP BY r.id`, passDecode.Seconds(), ids, booking.Receiver, since).Scan(&rows).Error; err != nil {
 		return err
 	}
+	counts := map[uint]heardCount{}
 	for _, n := range rows {
-		i := slices.IndexFunc(runs, func(x booking.Run) bool { return x.ID == n.ID })
-		runs[i].Decodes, runs[i].Pictures = n.Heard, n.Pictures
+		counts[n.ID] = n
+		n.fill(&runs[at[n.ID]])
+	}
+	// Those that nothing more can come of are counted once.
+	if s.heard.runs == nil {
+		s.heard.runs = map[uint]heardCount{}
+	}
+	for id, i := range at {
+		if time.Since(runs[i].End) > passDecode+fileLate {
+			s.heard.runs[id] = heardCount{ID: id, Heard: counts[id].Heard, Pictures: counts[id].Pictures}
+		}
 	}
 	return nil
 }

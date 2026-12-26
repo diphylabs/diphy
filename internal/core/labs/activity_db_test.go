@@ -125,3 +125,50 @@ func TestActivity(t *testing.T) {
 	is("?watch="+id(w.ID), false, ism2, ism1)
 	is("?watch=999", false)
 }
+
+// What a run heard is counted again while more can come of it, once when it is over, and
+// again when an entry is removed.
+func TestCountHeardOnce(t *testing.T) {
+	b := newBookingBench(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	bk := booking.Booking{Name: "Vessels", Tool: "vessels", Start: now.Add(-24 * time.Hour), Minutes: 60, Zone: "UTC", Radio: "sim-a"}
+	if err := b.s.DB.Create(&bk).Error; err != nil {
+		t.Fatal(err)
+	}
+	heard := func(at time.Time, key string) {
+		b.send(events.Event{Time: at, Kind: "vessel.new", Source: "vessels", Entity: &events.Entity{Kind: "vessel", Key: key, Name: key, Source: "vessels"}})
+	}
+	run := func(start time.Time) func(want int, when string) {
+		r := booking.Run{BookingID: bk.ID, Start: start, End: start.Add(time.Hour), Radio: "sim-a", State: booking.Done, Began: &start}
+		if err := b.s.DB.Create(&r).Error; err != nil {
+			t.Fatal(err)
+		}
+		return func(want int, when string) {
+			t.Helper()
+			runs := []booking.Run{r}
+			if err := b.s.countHeard(runs); err != nil || runs[0].Decodes != want {
+				t.Errorf("%s: %d heard, %v; want %d", when, runs[0].Decodes, err, want)
+			}
+		}
+	}
+	over, on := now.Add(-24*time.Hour), now.Add(-30*time.Minute)
+	was, is := run(over), run(on)
+	heard(over.Add(time.Minute), "vessel/1")
+	heard(over.Add(2*time.Minute), "vessel/2")
+	heard(on.Add(time.Minute), "vessel/1")
+	was(2, "over")
+	is(1, "on now")
+	heard(over.Add(3*time.Minute), "vessel/3")
+	heard(on.Add(2*time.Minute), "vessel/3")
+	was(2, "over, kept")
+	is(2, "on now, counted again")
+	var e events.Entity
+	if err := b.s.DB.Where("key = ?", "vessel/1").First(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := b.s.removeEntity(e, ""); err != nil {
+		t.Fatal(err)
+	}
+	was(2, "after an entry was removed") // 2 and 3
+	is(1, "on now, after an entry was removed")
+}

@@ -3,7 +3,6 @@
 package labs
 
 import (
-	"cmp"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -35,29 +34,30 @@ type Activity struct {
 	Run     *booking.Run `json:"run,omitempty"`
 	Files   []Captured   `json:"files"` // in the order they were made
 	Total   int          `json:"total"`
+
+	urls map[string]bool // those of Files
 }
 
 // Captured is a file a tool kept, or a satellite pass, whose files the Satellites tool lists.
 type Captured struct {
-	Kind     string    `json:"kind"` // recording, picture, iq or pass
-	Time     time.Time `json:"time"` // when it began
-	URL      string    `json:"url,omitempty"`
-	File     string    `json:"file,omitempty"`
-	Pass     uint64    `json:"pass,omitempty"`
-	Summary  string    `json:"summary"`
-	Name     string    `json:"name,omitempty"`       // of an IQ recording: what the signal was taken for,
-	Mod      string    `json:"modulation,omitempty"` // and its modulation, which say how to listen to it
-	FreqHz   float64   `json:"freq_hz,omitempty"`
-	Seconds  float64   `json:"seconds,omitempty"`
-	Bytes    int64     `json:"bytes,omitempty"`
-	EntityID *uint     `json:"entity_id,omitempty"` // its Logbook entry
+	Kind    string    `json:"kind"` // recording, picture, iq or pass
+	Time    time.Time `json:"time"` // when it began
+	URL     string    `json:"url,omitempty"`
+	File    string    `json:"file,omitempty"`
+	Pass    uint64    `json:"pass,omitempty"`
+	Name    string    `json:"name,omitempty"`       // of an IQ recording: what the signal was taken for,
+	Mod     string    `json:"modulation,omitempty"` // and its modulation, which say how to listen to it
+	FreqHz  float64   `json:"freq_hz,omitempty"`
+	Seconds float64   `json:"seconds,omitempty"`
+	Bytes   int64     `json:"bytes,omitempty"`
 }
 
 // capturedKinds are the events that say a file was kept.
 var capturedKinds = map[string]string{"channel.recording": "recording", "channel.picture": "picture", "signal.recording": "iq",
 	"satellite.pictures": "pass", "satellite.recording": "pass"}
 
-func capturedOf(ev events.Event) Captured {
+// capturedOf is the file an event says was kept, and the watch it was recorded for, if one had it.
+func capturedOf(ev events.Event) (Captured, uint) {
 	var d struct {
 		URL     string    `json:"url"`
 		File    string    `json:"file"`
@@ -67,21 +67,28 @@ func capturedOf(ev events.Event) Captured {
 		Bytes   int64     `json:"bytes"`
 		Name    string    `json:"name"`
 		Mod     string    `json:"modulation"`
+		For     uint      `json:"recorded_for"`
 	}
 	_ = json.Unmarshal([]byte(ev.Data), &d)
-	c := Captured{Kind: capturedKinds[ev.Kind], Time: ev.Time, URL: d.URL, File: d.File, Pass: d.Pass, Summary: ev.Summary,
-		FreqHz: ev.FreqHz, Seconds: d.Seconds, Bytes: d.Bytes, Name: d.Name, Mod: d.Mod, EntityID: ev.EntityID}
+	c := Captured{Kind: capturedKinds[ev.Kind], Time: ev.Time, URL: d.URL, File: d.File, Pass: d.Pass,
+		FreqHz: ev.FreqHz, Seconds: d.Seconds, Bytes: d.Bytes, Name: d.Name, Mod: d.Mod}
 	if !d.Started.IsZero() {
 		c.Time = d.Started
 	}
-	return c
+	return c, d.For
 }
 
 // add puts a file on what was done. One recording can be on two Logbook entries, a
 // signal's and its band's: it is listed once.
 func (a *Activity) add(c Captured) {
-	if c.URL != "" && slices.ContainsFunc(a.Files, func(x Captured) bool { return x.URL == c.URL }) {
-		return
+	if c.URL != "" {
+		if a.urls[c.URL] {
+			return
+		}
+		if a.urls == nil {
+			a.urls = map[string]bool{}
+		}
+		a.urls[c.URL] = true
 	}
 	a.Files = append(a.Files, c)
 }
@@ -89,13 +96,8 @@ func (a *Activity) add(c Captured) {
 // activity lists what the tasks did, the latest first, with what they captured:
 // ?booking= or ?watch= for one task, ?limit= for how many (30).
 func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	limit := qInt(r, "limit", 30)
-	if limit < 1 || limit > activityMax {
-		limit = activityMax
-	}
-	id := func(k string) uint { v, _ := strconv.ParseUint(q.Get(k), 10, 0); return uint(v) }
-	bookingID, watchID := id("booking"), id("watch")
+	limit := min(qInt(r, "limit", 30), activityMax)
+	bookingID, watchID := uint(qInt(r, "booking", 0)), uint(qInt(r, "watch", 0))
 	out := []Activity{}
 	if watchID == 0 {
 		runs, err := s.ranBookings(bookingID, limit+1)
@@ -183,7 +185,8 @@ func (s *Server) ranBookings(id uint, limit int) ([]Activity, error) {
 		return nil, err
 	}
 	for _, x := range rows {
-		out[at[x.Run]].add(capturedOf(x.Event))
+		c, _ := capturedOf(x.Event)
+		out[at[x.Run]].add(c)
 	}
 	return out, nil
 }
@@ -195,13 +198,13 @@ func (s *Server) recordedByWatches(id uint) ([]Activity, error) {
 	if err := s.DB.Where("booking_id = 0").Find(&ws).Error; err != nil || len(ws) == 0 {
 		return nil, err
 	}
-	names := map[string]events.Watch{}
+	names := map[uint]events.Watch{}
 	for _, w := range ws {
 		if id == 0 || w.ID == id {
-			names[strconv.FormatUint(uint64(w.ID), 10)] = w
+			names[w.ID] = w
 		}
 	}
-	tx := s.DB.Where("source = 'observatory' AND kind = 'signal.recording' AND data->>'recorded_for' IS NOT NULL")
+	tx := s.DB.Where("kind = 'signal.recording' AND data->>'recorded_for' IS NOT NULL")
 	if id != 0 {
 		tx = tx.Where("data->>'recorded_for' = ?", strconv.FormatUint(uint64(id), 10))
 	}
@@ -209,15 +212,12 @@ func (s *Server) recordedByWatches(id uint) ([]Activity, error) {
 	if err := tx.Order("time DESC").Limit(recordedMax).Find(&evs).Error; err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(evs, func(a, b events.Event) int { return cmp.Compare(a.Time.UnixNano(), b.Time.UnixNano()) })
+	slices.SortStableFunc(evs, func(a, b events.Event) int { return a.Time.Compare(b.Time) })
 	var out []Activity
 	last := map[uint]int{} // watch → its latest place in out
 	for _, ev := range evs {
-		var d struct {
-			For json.Number `json:"recorded_for"`
-		}
-		_ = json.Unmarshal([]byte(ev.Data), &d)
-		w, ok := names[d.For.String()]
+		c, watch := capturedOf(ev)
+		w, ok := names[watch]
 		if !ok {
 			continue // it was deleted
 		}
@@ -225,10 +225,10 @@ func (s *Server) recordedByWatches(id uint) ([]Activity, error) {
 		if !ok || ev.Time.Sub(out[i].End) > recordedGap {
 			i = len(out)
 			last[w.ID] = i
-			out = append(out, Activity{Watch: w.ID, Name: w.Name, Tool: "observatory", Start: ev.Time, Files: []Captured{}})
+			out = append(out, Activity{Watch: w.ID, Name: w.Name, Tool: ev.Source, Start: ev.Time, Files: []Captured{}})
 		}
 		out[i].End = ev.Time
-		out[i].add(capturedOf(ev))
+		out[i].add(c)
 	}
 	return out, nil
 }

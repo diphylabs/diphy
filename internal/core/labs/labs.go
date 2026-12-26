@@ -222,6 +222,7 @@ type Server struct {
 	bookMu  sync.Mutex // one change to the bookings at a time
 	// runsSwept: when the old runs were last forgotten. Under bookMu.
 	runsSwept time.Time
+	heard     heard     // what the runs that are over heard
 	scan      chan uint // radio hosts to discover now
 }
 
@@ -279,16 +280,15 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/labs/runs/{id}", s.reportRun)
 	mux.HandleFunc("GET /api/labs/activity", s.activity)
 	mux.HandleFunc("/tools/{id}/", s.proxy)
-	// Listen was renamed the Receiver: old links and bookmarks still arrive.
-	mux.HandleFunc("GET /tools/listen/", func(w http.ResponseWriter, r *http.Request) {
+	renamed(mux, "/tools/listen/", "/tools/receiver/") // Listen is the Receiver now,
+	renamed(mux, "/watch/", "/planner/")               // and the Watchlist the Planner
+}
+
+// renamed sends the old address of a page to its new one: old links and bookmarks still arrive.
+func renamed(mux *http.ServeMux, from, to string) {
+	mux.HandleFunc("GET "+from, func(w http.ResponseWriter, r *http.Request) {
 		u := *r.URL
-		u.Path = "/tools/receiver/" + strings.TrimPrefix(r.URL.Path, "/tools/listen/")
-		http.Redirect(w, r, u.RequestURI(), http.StatusMovedPermanently)
-	})
-	// The Watchlist was renamed the Planner.
-	mux.HandleFunc("GET /watch/", func(w http.ResponseWriter, r *http.Request) {
-		u := *r.URL
-		u.Path = "/planner/" + strings.TrimPrefix(r.URL.Path, "/watch/")
+		u.Path = to + strings.TrimPrefix(r.URL.Path, from)
 		http.Redirect(w, r, u.RequestURI(), http.StatusMovedPermanently)
 	})
 }

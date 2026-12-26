@@ -306,7 +306,7 @@ function onSelect(sel, watch) {
 async function loadWatches() {
   try { const j = await getJSON('/api/labs/watches?hearing=1'); WATCHES = j.watches || []; }
   catch (err) { alertNote(`Could not load the tasks: ${err.message}`); return; }
-  const ids = [...new Set(WATCHES.flatMap(w => list(new URLSearchParams(w.query).get('entity'))))].filter(id => !ENTITIES.has(id));
+  const ids = [...new Set(WATCHES.flatMap(w => entitiesOf(w.query)))].filter(id => !ENTITIES.has(id));
   if (ids.length) await loadEntities(ids);
   renderStat(); Schedule.refresh();
 }
@@ -441,7 +441,7 @@ function openForm(w, preset = {}) {
           <div class="more" data-for="f-still">Remind me every
             <input class="num" id="f-every" type="number" min="1" step="1" value="${every / unit}" inputmode="numeric" aria-label="How often to remind" />
             <select id="f-every-u" aria-label="Unit"><option value="1">seconds</option><option value="60">minutes</option><option value="3600">hours</option></select></div></div>
-        <div class="when"><label><input type="checkbox" id="f-quiet" ${chk(v('quiet', !!preset.quiet))} /><span><span class="lb">It goes quiet</span>
+        <div class="when"><label><input type="checkbox" id="f-quiet" ${chk(v('quiet', entitiesOf(BASE).length === 1))} /><span><span class="lb">It goes quiet</span>
           <small>Not heard for as long as the time below.</small></span></label></div>
       </div>
       <div class="inline">An entry counts as off the air after
@@ -510,8 +510,8 @@ function renderRest() {
 // What is known about an entry, in a line: "Signal, 98.400 MHz, 200 kHz wide, FM, heard by the Observatory 2 min ago".
 function entFacts(e) {
   if (!e) return '';
-  const a = Heard.attrsOf(e), lo = +a.lo || 0, hi = +a.hi || 0;
-  const f = lo && hi ? `${fmtF(lo)} to ${fmtF(hi)}` : e.freq_hz ? fmtF(e.freq_hz) : '';
+  const a = Heard.attrsOf(e);
+  const f = e.kind === 'band' && a.hi_hz > a.lo_hz ? `${fmtF(+a.lo_hz)} to ${fmtF(+a.hi_hz)}` : e.freq_hz ? fmtF(e.freq_hz) : '';
   const heard = [e.source && `heard by the ${TOOL_NAME[e.source] || e.source}`, e.last_seen && ago(e.last_seen)].filter(Boolean).join(' ');
   return [KIND[e.kind] ? KIND[e.kind].replace(/s$/, '') : '', f, a.bandwidth_hz > 0 && `${fmtF(a.bandwidth_hz)} wide`,
     a.modulation, a.band, APP[a.service] || '', heard].filter(Boolean).join(', ');
@@ -557,7 +557,7 @@ function formBody() {
 }
 // Recording IQ is for the Observatory's signals and bands: offered when the filters can let them through.
 function canRecord(q) {
-  const ids = list(new URLSearchParams(q).get('entity'));
+  const ids = entitiesOf(q);
   if (ids.length) return ids.some(id => ENTITIES.get(String(id))?.source === 'observatory');
   const p = new URLSearchParams(q), k = list(p.get('kind')).filter(x => !x.startsWith('!')), src = list(p.get('source')).filter(x => !x.startsWith('!'));
   return (!k.length || k.includes('rf.signal') || k.includes('band')) && (!src.length || src.includes('observatory'));
@@ -603,11 +603,6 @@ function preview(q) {
     const none = !p.toString(), lb = logbookHref(q);
     const names = (all.entities || []).map(e => all.notes?.[e.id]?.label || e.name || e.key).filter(Boolean);
     const ents = list(p.get('entity')).length;
-    if (p.get('entity') === 'pending') {
-      box.classList.remove('loading');
-      box.innerHTML = `<div class="big">It is not in the Logbook yet. <b>Start the task</b> logs it there first.</div><div class="hint">Cancel, and nothing is logged.</div>`;
-      return;
-    }
     if (ents) {
       box.innerHTML = `<div class="big">${ents === 1 ? (hour.total ? 'It was heard in the last hour.' : 'It was not heard in the last hour.') :
         `<b>${hour.total.toLocaleString()}</b> of these ${ents.toLocaleString()} entries were heard in the last hour.`}</div>`;
@@ -631,7 +626,7 @@ $('pane').addEventListener('click', e => {
   if (d) { for (const key of d.dataset.drop.split(',')) BASE.delete(key); renderRest(); syncForm(); ($('rest').querySelector('[data-drop]') || $('f-q') || $('f-appears')).focus(); return; }
   const en = e.target.closest('[data-ent]');
   if (en) { BASE.set('entity', list(BASE.get('entity')).filter(id => id !== en.dataset.ent).join(',')); renderEnts(); syncForm(); ($('ents').querySelector('[data-ent]') || $('f-appears')).focus(); return; }
-  if (e.target.closest('#f-timed')) { let q = BASE.toString(); try { q = whatQuery(); } catch { /* as it was */ } const name = $('f-name').value.trim(), pending = PENDING; closeForm(); Schedule.plan({ query: q, name, pending, alert: true, quiet: entitiesOf(q).length === 1 }); return; }
+  if (e.target.closest('#f-timed')) { let q = BASE.toString(); try { q = whatQuery(); } catch { /* as it was */ } const name = $('f-name').value.trim(), pending = PENDING; closeForm(); Schedule.plan({ query: q, name, pending, alert: true }); return; }
   if (e.target.closest('#f-cancel')) { if (!formDirty() || confirm('Leave without saving the task?')) closeForm(); }
 });
 // Arrow keys move along the kinds, as in a radio group.
@@ -674,7 +669,7 @@ addEventListener('beforeunload', e => { if (formDirty()) e.preventDefault(); });
 // in the Logbook yet. One at set times needs no entry; for one that looks all the time, Start the task logs it first
 // (PENDING), with the Observatory's own request, which is built here from the band's range or
 // the signal's id alone, so an address cannot make this page send anything else.
-let PENDING = null; // { key, kind, name, log: [method, url, body] }
+let PENDING = null; // { key, kind, log: [method, url, body] }
 function logRequest(p) {
   const lo = Math.round(+p.get('lo')), hi = Math.round(+p.get('hi')), sig = p.get('signal') || '';
   if (p.get('kind') === 'band' && lo > 0 && hi > lo)
@@ -700,7 +695,7 @@ async function watchKey(p) {
   const e = await entryOf(key, kind);
   if (e) { // logged already
     ENTITIES.set(String(e.id), e);
-    Schedule.plan({ query: 'entity=' + e.id, name, quiet: true, identified });
+    Schedule.plan({ query: 'entity=' + e.id, name, identified });
     return;
   }
   if (!req) {
@@ -710,13 +705,13 @@ async function watchKey(p) {
   }
   // Not logged yet, so what is known comes from the Observatory: the band's range, or the signal itself.
   const pend = { name: name || key, source: 'observatory', kind, attrs: {} };
-  if (kind === 'band') pend.attrs = { lo: +p.get('lo'), hi: +p.get('hi') };
+  if (kind === 'band') pend.attrs = { lo_hz: +p.get('lo'), hi_hz: +p.get('hi') };
   else try {
     const s = await getJSON(`/tools/observatory/api/signals/${encodeURIComponent(p.get('signal'))}`);
     Object.assign(pend, { freq_hz: s.center_hz, last_seen: s.last_seen, attrs: { bandwidth_hz: s.bandwidth_hz, modulation: s.modulation, band: s.band, service: s.service } });
   } catch { /* named only */ }
   ENTITIES.set('pending', pend);
-  Schedule.plan({ query: 'entity=pending', name, quiet: true, identified, pending: { key, kind, name, log: req.log } });
+  Schedule.plan({ query: 'entity=pending', name, identified, pending: { key, kind, log: req.log } });
 }
 
 // ---------------------------------------------------------------- start
@@ -735,7 +730,7 @@ Promise.all([loadWatches(), Schedule.open(ASKED)]).then(() => {
   loadAlerts().then(() => { LOOKED = SEEN_TOP; });
   if (ASKED.has('key')) { watchKey(ASKED); return; }
   if (ASKED.has('new')) {
-    const query = ASKED.get('new'), ids = entitiesOf(query), about = { query, name: ASKED.get('name') || '', quiet: ids.length === 1, identified: ASKED.get('identified') === '1' };
+    const query = ASKED.get('new'), ids = entitiesOf(query), about = { query, name: ASKED.get('name') || '', identified: ASKED.get('identified') === '1' };
     const missing = ids.filter(id => !ENTITIES.has(id));
     (missing.length ? loadEntities(missing) : Promise.resolve()).then(() => (query ? Schedule.plan(about) : openForm(null, about)));
     return;

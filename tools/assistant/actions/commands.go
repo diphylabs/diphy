@@ -154,8 +154,8 @@ func channel(hz float64) float64 {
 }
 
 func task(what, href string) Action {
-	return Action{Kind: "instruction", Title: "Alert me to " + what, Page: href,
-		Text:  fmt.Sprintf("The Planner opens a new task on %s. Check it and save it there.", what),
+	return Action{Kind: "instruction", Title: "Plan a task on " + what, Page: href,
+		Text:  fmt.Sprintf("The Planner opens a new task on %s. Say there what it should do: alert you, or have a radio record or watch it at set times.", what),
 		Links: [][2]string{{"New task on " + what, href}}}
 }
 

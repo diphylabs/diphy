@@ -129,6 +129,9 @@
 .bkf .unit { position: relative; } .bkf .unit input { padding-right: 46px; } .bkf .unit span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 12px; }
 .bkf .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .bkf label.f { gap: 3px; }
 .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tools.one { grid-template-columns: 1fr; } .bkf .gap { margin: 12px 0 6px; }
+.about { margin: 8px 0 2px; } .about b { display: block; font-weight: 600; font-size: 14px; color: var(--strong); overflow-wrap: anywhere; } .about small { display: block; color: var(--muted); font-size: 12px; }
+.on-it { margin: 10px 0 0; } .on-it .lbl { margin: 0 0 2px; }
 .tools button { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 8px; text-align: left; padding: 8px 10px; background: transparent; align-items: center; } .tools button:hover:not(:disabled) { background: var(--row-hover); }
 .tools button svg { color: var(--muted); --t: var(--t-other); } .tools button:not(:disabled) svg { color: var(--t); }
 .tools button[data-tool="observatory"] svg { --t: var(--t-observatory); } .tools button[data-tool="receiver"] svg { --t: var(--t-receiver); } .tools button[data-tool="satellites"] svg { --t: var(--t-satellites); }

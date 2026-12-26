@@ -224,6 +224,7 @@ function oneOf(values, names, prefix = '') {
   return [orList(inn.map(nm)), out.length ? 'not ' + orList(out.map(nm)) : ''].filter(Boolean).join(', ');
 }
 let ENTITIES = new Map(); // entries looked for by id: their names
+const entitiesOf = q => list(new URLSearchParams(q).get('entity')); // the entries some filters name
 const entName = id => { const e = ENTITIES.get(String(id)); return e ? (e.label || e.name || e.key) : `entry ${id}`; };
 // What a set of filters lets through, one part per filter. keys: the parameters it comes from, to take it out.
 function parts(query) {
@@ -285,7 +286,7 @@ let WATCHES = [], PICK = 'all', PICKED = null, MODE = 'view', EDIT = null, KINDF
 function remember() {
   // A new task from another page (?new=… or ?key=…) keeps its address, so a reload opens the same form.
   const was = new URLSearchParams(location.search);
-  if (MODE === 'edit' && !EDIT && (was.get('new') || was.has('key'))) return;
+  if ((MODE === 'edit' && !EDIT || Schedule.about()) && (was.get('new') || was.has('key'))) return;
   const p = new URLSearchParams();
   if (MODE === 'edit') p.set(EDIT ? 'edit' : 'new', EDIT ? EDIT.id : '');
   else if (PICKED?.watch) p.set('w', PICKED.watch);
@@ -394,7 +395,7 @@ const QUICK = ['kind', 'q', 'lo', 'hi', 'tag'];
 let BASE = new URLSearchParams(), FACETS = null, START = '', PREVIEW_SEQ = 0, SIMPLE = { kind: true, tag: true };
 const formEl = () => $('form');
 function openForm(w, preset = {}) {
-  MODE = 'edit'; EDIT = w || null; document.body.classList.add('editing');
+  MODE = 'edit'; EDIT = w || null; PENDING = preset.pending || null; document.body.classList.add('editing');
   BASE = new URLSearchParams(w ? w.query : preset.query || '');
   const kinds = list(BASE.get('kind')), tags = list(BASE.get('tag'));
   SIMPLE = { kind: kinds.length <= 1 && !kinds.some(k => k.startsWith('!')), tag: tags.length <= 1 && !BASE.get('hide') };
@@ -423,7 +424,7 @@ function openForm(w, preset = {}) {
           <label class="f">To<input id="f-hi" inputmode="decimal" autocomplete="off" placeholder="Highest" value="${esc(mhz(BASE.get('hi')))}" /></label></div></div>`}
       <div id="rest"></div>
       <div class="preview loading" id="preview" aria-live="polite"><div class="big">Looking in the Logbook…</div></div>
-      ${one ? '' : '<p class="hint">Every other filter is in the <a href="/logbook/">Logbook</a>. Filter it there, then press <b>Alert me</b> under Views.</p>'}
+      ${one ? '' : '<p class="hint">Every other filter is in the <a href="/logbook/">Logbook</a>. Filter it there, then press <b>Plan a task</b> under Views.</p>'}
     </fieldset>
 
     <fieldset>
@@ -630,7 +631,7 @@ $('pane').addEventListener('click', e => {
   if (d) { for (const key of d.dataset.drop.split(',')) BASE.delete(key); renderRest(); syncForm(); ($('rest').querySelector('[data-drop]') || $('f-q') || $('f-appears')).focus(); return; }
   const en = e.target.closest('[data-ent]');
   if (en) { BASE.set('entity', list(BASE.get('entity')).filter(id => id !== en.dataset.ent).join(',')); renderEnts(); syncForm(); ($('ents').querySelector('[data-ent]') || $('f-appears')).focus(); return; }
-  if (e.target.closest('#f-timed')) { let q = BASE.toString(); try { q = whatQuery(); } catch { /* as it was */ } const name = $('f-name').value.trim(); PENDING = null; closeForm(); Schedule.schedule(q, name, true); return; }
+  if (e.target.closest('#f-timed')) { let q = BASE.toString(); try { q = whatQuery(); } catch { /* as it was */ } const name = $('f-name').value.trim(), pending = PENDING; closeForm(); Schedule.plan({ query: q, name, pending, alert: true, quiet: entitiesOf(q).length === 1 }); return; }
   if (e.target.closest('#f-cancel')) { if (!formDirty() || confirm('Leave without saving the task?')) closeForm(); }
 });
 // Arrow keys move along the kinds, as in a radio group.
@@ -669,8 +670,8 @@ $('pane').addEventListener('submit', async e => {
 });
 addEventListener('beforeunload', e => { if (formDirty()) e.preventDefault(); });
 
-// A task on what the Observatory shows (its Alert me, on a band or a signal), which may not be
-// in the Logbook yet. Nothing is logged until the task is made: Start the task logs it first
+// A task on what the Observatory shows (its Plan a task, on a band or a signal), which may not be
+// in the Logbook yet. One at set times needs no entry; for one that looks all the time, Start the task logs it first
 // (PENDING), with the Observatory's own request, which is built here from the band's range or
 // the signal's id alone, so an address cannot make this page send anything else.
 let PENDING = null; // { key, kind, name, log: [method, url, body] }
@@ -697,11 +698,9 @@ async function watchKey(p) {
   const req = logRequest(p), kind = p.get('kind') || '', name = p.get('name') || '', identified = p.get('identified') === '1';
   const key = req?.key || p.get('key') || '';
   const e = await entryOf(key, kind);
-  if (e) { // logged already: the task on it, or the form on it
-    const w = WATCHES.find(x => !x.booking && list(new URLSearchParams(x.query).get('entity')).includes(String(e.id)));
-    if (w) { Schedule.select({ watch: w.id }); return; }
+  if (e) { // logged already
     ENTITIES.set(String(e.id), e);
-    openForm(null, { query: 'entity=' + e.id, name, quiet: true, identified });
+    Schedule.plan({ query: 'entity=' + e.id, name, quiet: true, identified });
     return;
   }
   if (!req) {
@@ -709,7 +708,6 @@ async function watchKey(p) {
       <p class="sentence" style="margin-top:6px">“${esc(name || key)}” is not in the Logbook, so there is nothing to alert on yet.</p></div></div>`;
     return;
   }
-  PENDING = { key, kind, name, log: req.log };
   // Not logged yet, so what is known comes from the Observatory: the band's range, or the signal itself.
   const pend = { name: name || key, source: 'observatory', kind, attrs: {} };
   if (kind === 'band') pend.attrs = { lo: +p.get('lo'), hi: +p.get('hi') };
@@ -718,7 +716,7 @@ async function watchKey(p) {
     Object.assign(pend, { freq_hz: s.center_hz, last_seen: s.last_seen, attrs: { bandwidth_hz: s.bandwidth_hz, modulation: s.modulation, band: s.band, service: s.service } });
   } catch { /* named only */ }
   ENTITIES.set('pending', pend);
-  openForm(null, { query: 'entity=pending', name, quiet: true, identified });
+  Schedule.plan({ query: 'entity=pending', name, quiet: true, identified, pending: { key, kind, name, log: req.log } });
 }
 
 // ---------------------------------------------------------------- start
@@ -729,7 +727,7 @@ const ASKED = new URLSearchParams(location.search);
 Activity.wire(); renderAlertsPane(); renderView();
 Promise.all([loadWatches(), Schedule.open(ASKED)]).then(() => {
   renderStat();
-  // From the Logbook: /planner/?new=<filters>&name=<a name>[&identified=1]
+  // From the Logbook: /planner/?new=<filters>&name=<a name>[&identified=1], to plan any kind of task on them.
   // From the Observatory: ?key=<Logbook key>&kind=<kind>&name=…, for what it is logging now.
   // From a link or a reload: ?w=<id> shows one task, ?edit=<id> changes it.
   // From the Receiver: ?book=<tool>&…, for a task at set times on what is tuned there.
@@ -737,8 +735,9 @@ Promise.all([loadWatches(), Schedule.open(ASKED)]).then(() => {
   loadAlerts().then(() => { LOOKED = SEEN_TOP; });
   if (ASKED.has('key')) { watchKey(ASKED); return; }
   if (ASKED.has('new')) {
-    const q = ASKED.get('new'), one = list(new URLSearchParams(q).get('entity')).length === 1;
-    openForm(null, { query: q, name: ASKED.get('name') || '', quiet: one, identified: ASKED.get('identified') === '1' });
+    const query = ASKED.get('new'), ids = entitiesOf(query), about = { query, name: ASKED.get('name') || '', quiet: ids.length === 1, identified: ASKED.get('identified') === '1' };
+    const missing = ids.filter(id => !ENTITIES.has(id));
+    (missing.length ? loadEntities(missing) : Promise.resolve()).then(() => (query ? Schedule.plan(about) : openForm(null, about)));
     return;
   }
   const w = WATCHES.find(x => x.id === +(ASKED.get('edit') || ASKED.get('w')));

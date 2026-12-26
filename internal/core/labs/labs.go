@@ -166,7 +166,7 @@ var Catalog = []Tool{
 	{ID: "logbook", Name: "Logbook", Group: "System", Status: Offline, Path: "/logbook/", Icon: "book", Builtin: true, Radioless: true,
 		Summary: "Everything heard, by every tool: search it, see when it was on the air.", Range: "90 days",
 		Uses: []string{"every tool"}},
-	{ID: "watch", Name: "Planner", Group: "System", Status: Offline, Path: "/planner/", Icon: "bell", Builtin: true, Radioless: true,
+	{ID: "watch", Name: "Planner", Group: "System", Status: Offline, Path: "/planner/", Icon: "calendar", Builtin: true, Radioless: true,
 		Summary: "What each radio does and when, and alerts when something you chose appears, changes or goes quiet.", Uses: []string{"Logbook filters"}},
 	{ID: "aircraft-feeds", Name: "Aircraft trackers", Group: "Connectors", Status: Offline, Path: "/tools/aircraft-feeds/", Icon: "plane",
 		Summary: "Aircraft heard here sent to Flightradar24. FlightAware, ADSBexchange, OpenSky and airplanes.live come next.",

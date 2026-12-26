@@ -251,6 +251,10 @@
     pulse: '<path d="M2 12h4l2-6 4 12 3-9 2 3h5"/>',
     gauge: '<path d="M3.5 17a8.5 8.5 0 1 1 17 0M12 17l4.5-5.5M3.5 17h17"/>',
     bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01"/>',
+    // Plan a task on something (it opens the Planner), and the same once a task is on it.
+    plan: '<path d="M20 11V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h7M3 9.5h17M7.5 3v4M15.5 3v4M18 14.5v7M14.5 18h7"/>',
+    planned: '<path d="M20 11V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h7M3 9.5h17M7.5 3v4M15.5 3v4M14.5 18l2.5 2.5 4.5-5"/>',
     chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>',
     book: '<path d="M4 4h7a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-5a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h5z"/>',
     map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>',

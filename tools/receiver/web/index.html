@@ -276,7 +276,7 @@
   <symbol id="i-x" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></symbol>
   <symbol id="i-bands" viewBox="0 0 16 16"><path d="M8 2L2 5.2 8 8.4l6-3.2zM2 8l6 3.2L14 8M2 10.8L8 14l6-3.2" /></symbol>
   <symbol id="i-mark" viewBox="0 0 16 16"><path d="M4.5 2.5h7v11L8 10.6l-3.5 2.9z" /></symbol>
-  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" /><path d="M8 4.8V8l2.3 1.6" /></symbol>
+  <symbol id="i-plan" viewBox="0 0 24 24"><path stroke-width="2" d="M20 11V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h7M3 9.5h17M7.5 3v4M15.5 3v4M18 14.5v7M14.5 18h7" /></symbol>
   <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.8 9.2a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9.2 6.8a3 3 0 0 0-4.2 0l-2 2A3 3 0 0 0 7.2 13l.8-.8" /></symbol>
 </svg>
 <header>
@@ -366,7 +366,7 @@ Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.g
           </div>
         </div>
         <a class="tool-btn" id="bk-btn" href="/planner/?book=receiver" title="Have a radio record or decode this at a set time">
-          <svg class="ico" aria-hidden="true"><use href="#i-clock" /></svg><span class="tool-word">Schedule</span><i id="bk-dot" role="img" aria-label="A task is on" hidden></i></a>
+          <svg class="ico" aria-hidden="true"><use href="#i-plan" /></svg><span class="tool-word">Schedule</span><i id="bk-dot" role="img" aria-label="A task is on" hidden></i></a>
         <div class="seg" role="group" aria-label="Zoom"><button id="zoom-out" title="Zoom out (↓)" aria-label="Zoom out">−</button><button id="zoom-lvl" disabled class="num" style="min-width:42px">×1</button><button id="zoom-in" title="Zoom in (↑)" aria-label="Zoom in">+</button></div>
         <button class="tool-btn" id="share" title="Copy a link that opens the Receiver on this frequency and mode"><svg class="ico" aria-hidden="true"><use href="#i-link" /></svg><span class="tool-word">Copy link</span></button>
       </div>

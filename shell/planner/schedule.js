@@ -435,7 +435,7 @@ const Schedule = (() => {
     const w = WATCHES.find(x => x.id === SEL.watch); if (!w) return;
     if (id === 'ask' || id === 'no') { ASK = id === 'ask'; renderSide(); $('side').querySelector(ASK ? '[data-do="no"]' : '[data-do="ask"]')?.focus(); return; }
     if (id === 'change') return window.openForm(w);
-    if (id === 'plan') return schedule(w.query, w.name, false); // the task itself tells what is heard then
+    if (id === 'plan') return schedule(w.query, w.name); // the task itself tells what is heard then
     try {
       if (id === 'yes') { await send('DELETE', `/api/labs/watches/${w.id}`); ASK = false; SEL = null; toast(`“${w.name}” is deleted. Its alerts stay on the record.`); }
       if (id === 'pause') await send('PATCH', `/api/labs/watches/${w.id}`, { paused: !w.paused });
@@ -524,20 +524,20 @@ const Schedule = (() => {
   const nextQuarter = () => Math.ceil((Date.now() + 2 * MIN) / (15 * MIN)) * 15 * MIN;
   function openForm(o = {}) {
     if (!leaveEdit()) return;
-    F = { id: 0, tool: '', settings: {}, freq: '', as: '', from: null, trigger: 'time', start: nextQuarter(), minutes: 60, repeat: '', radio: '', then: '', alert: false, name: '', lo: 0, hi: 0, pass: null, group: '', passes: null, more: false, ...o };
+    F = { id: 0, tool: '', settings: {}, freq: '', as: '', from: null, trigger: 'time', start: nextQuarter(), minutes: 60, repeat: '', radio: '', then: '', alert: false, name: '', lo: 0, hi: 0, pass: null, group: '', passes: null, more: false, about: null, ...o };
     F.lane = F.radio; F.first = JSON.stringify(plain()); PLAN = null; SEL = null;
     show(F.start); renderBar(); renderForm(); whenChanged();
-    $('side').scrollTop = 0; $('side').querySelector(F.tool ? 'input, select' : '.tools button:not(:disabled)')?.focus({ preventScroll: innerWidth > 1080 });
+    $('side').scrollTop = 0; $('side').querySelector(F.tool ? 'input, select' : F.about ? '#bf-all' : '.tools button:not(:disabled)')?.focus({ preventScroll: innerWidth > 1080 });
     if (F.tool === 'satellites' && !F.id) loadPasses();
   }
   function fromBooking(b) {
     return { ...tuned(b.freq_hz, b.mode, b.decoder, b.low_hz, b.high_hz, b.pick_hz), tool: b.tool, settings: { ...b.settings }, trigger: b.trigger, start: at(b.start),
       minutes: b.minutes, repeat: b.repeat, radio: b.radio, then: b.then, alert: !!b.watch, name: b.name, lo: b.lo_hz, hi: b.hi_hz, zone: b.zone };
   }
-  const plain = () => ({ ...F, first: 0, passes: 0, lane: 0, more: 0, zone: 0 });
+  const plain = () => ({ ...F, about: 0, first: 0, passes: 0, lane: 0, more: 0, zone: 0 });
   const dirty = () => F && JSON.stringify(plain()) !== F.first && (F.tool || F.name);
   const leaveForm = () => !dirty() || confirm(F.id ? 'Leave without saving the changes?' : 'Leave without scheduling it?');
-  function closeForm() { F = null; PLAN = null; render(); $('bk-new').focus({ preventScroll: true }); }
+  function closeForm() { F = null; PLAN = null; render(); remember(); $('bk-new').focus({ preventScroll: true }); }
   const fieldWhen = f => { if (!f.when) return true; const [k, v] = f.when.split('='); const g = fieldsOf(F.tool).find(x => x.key === k); return (F.settings[k] || defaultOf(g, radioOf(draftRadio())?.driver)) === v; };
   function autoName() {
     if (F.tool === 'receiver') return F.freq ? `${F.freq.replace(',', '.')} MHz` : 'New task';
@@ -573,8 +573,12 @@ const Schedule = (() => {
     const usable = TOOLS.filter(t => !t.radioless && t.status !== 'planned').sort((a, b) => (ORDER.indexOf(a.id) + 99) % 99 - (ORDER.indexOf(b.id) + 99) % 99);
     const top = `<div class="top"><h2>${F.id ? 'Change the task' : 'New task'}</h2><button type="button" class="x" id="bf-x" aria-label="Close">${X}</button></div>`;
     if (!F.tool) {
-      side.innerHTML = `<section><form class="bkf" id="bkf" autocomplete="off">${top}<p class="lead" style="margin-bottom:12px">${F.lane ? `${esc(radioName(F.lane))}, ${esc(range(F.start, F.start + F.minutes * MIN))}. ` : ''}${F.lane ? 'What should it do?' : 'What should it do, and when?'}</p>
-        ${F.lane ? '' : `<button type="button" class="all-time" id="bf-all">${BELL}<b>Alert me, all the time</b><small>to anything the tools hear; it takes no radio</small></button><p class="lbl" style="margin:12px 0 6px">Or take a radio at set times</p>`}<div class="tools">${usable.map(t => `<button type="button" data-tool="${esc(t.id)}"${t.status === 'available' ? '' : ' disabled'}>${Diphy.iconSVG(t.icon, 18)}<b>${esc(JOB[t.id]?.[0] || t.name)}</b><small>${t.status === 'available' ? esc(JOB[t.id]?.[1] || '') : 'not running'}</small></button>`).join('')}</div></form></section>`;
+      const fits = F.about ? ways(F.about) : new Map(), fit = [...fits.keys()].map(id => usable.find(t => t.id === id)).filter(Boolean);
+      const tile = (t, say) => `<button type="button" data-tool="${esc(t.id)}"${t.status === 'available' ? '' : ' disabled'}>${Diphy.iconSVG(t.icon, 18)}<b>${esc(JOB[t.id]?.[0] || t.name)}</b><small>${t.status === 'available' ? esc(say || '') : 'not running'}</small></button>`;
+      side.innerHTML = `<section><form class="bkf" id="bkf" autocomplete="off">${top}${F.about ? aboutHTML() : `<p class="lead" style="margin-bottom:12px">${F.lane ? `${esc(radioName(F.lane))}, ${esc(range(F.start, F.start + F.minutes * MIN))}. ` : ''}${F.lane ? 'What should it do?' : 'What should it do, and when?'}</p>`}
+        ${F.lane ? '' : `<button type="button" class="all-time" id="bf-all">${BELL}<b>Alert me, all the time</b><small>${F.about ? 'when it comes on the air, changes or goes quiet' : 'to anything the tools hear'}; it takes no radio</small></button>`}${
+        fit.length ? `<p class="lbl gap">Or take a radio for it at set times</p><div class="tools one">${fit.map(t => tile(t, fits.get(t.id).say)).join('')}</div>` : ''}${
+        F.lane ? '' : `<p class="lbl gap">${fit.length ? 'Something else at set times' : 'Or take a radio at set times'}</p>`}<div class="tools">${usable.filter(t => !fits.has(t.id)).map(t => tile(t, JOB[t.id]?.[1])).join('')}</div></form></section>`;
       renderLanes(); return;
     }
     const rest = fieldsOf(F.tool).filter(f => f.key !== FIRST[F.tool] && !TAKEN.includes(f.key)), sat = F.tool === 'satellites';
@@ -675,9 +679,9 @@ const Schedule = (() => {
   }
   function renderPasses() {
     const box = $('bf-passes'); if (!box) return;
-    const p = F.passes, groups = [['', 'Weather'], ['weather-l', 'Weather, L band'], ['amateur', 'Amateur and ISS']];
+    const p = F.passes, groups = [...(F.about && F.sat ? [[F.sat, F.about.name || 'This one']] : []), ['', 'Weather'], ['weather-l', 'Weather, L band'], ['amateur', 'Amateur and ISS']];
     const scroll = box.querySelector('.passes-l')?.scrollTop || 0;
-    box.innerHTML = (sims() ? '' : `<div class="picks" role="group" aria-label="Satellites" style="margin-bottom:8px">${groups.map(([v, l]) => `<button type="button" data-group="${v}" aria-pressed="${F.group === v}">${l}</button>`).join('')}</div>`)
+    box.innerHTML = (sims() && !F.sat ? '' : `<div class="picks" role="group" aria-label="Satellites" style="margin-bottom:8px">${groups.map(([v, l]) => `<button type="button" data-group="${v}" aria-pressed="${F.group === v}">${l}</button>`).join('')}</div>`)
       + (!p ? '<p class="hint">Working out the passes…</p>' : p.error ? '<p class="hint">The passes could not be read. Is Satellites running?</p>'
       : p.need_location ? `<label class="f"><span>Where your antenna is</span><input id="bf-loc" placeholder="52.31, 4.77" autocomplete="off"></label><p class="hint">Latitude and longitude, to predict the passes. Enter shows them.</p>`
       : p.passes.length ? `<ul class="passes-l">${p.passes.map((x, i) => `<li><button type="button" data-pass="${i}" aria-pressed="${F.pass?.norad === x.norad && F.pass?.aos === x.aos}"><b>${esc(x.name)}</b><span class="el">${Math.round(x.max_el)}° up</span><small>${esc(range(at(x.aos), at(x.los)))}</small><small>${x.max_el >= 40 ? 'high' : x.max_el >= 20 ? 'fair' : 'low'}</small></button></li>`).join('')}</ul>`
@@ -749,9 +753,9 @@ const Schedule = (() => {
       if (b.dataset.fill) { const r = restOf(radioOf(b.dataset.fill), slotsOn(b.dataset.fill)).find(x => !x[2]), a = Math.max(nextQuarter(), r[0]); return openForm({ radio: b.dataset.fill, start: a, minutes: Math.min(60, Math.max(5, (r[1] - a) / MIN)) }); }
       if (b.dataset.give) { const s = body.querySelector(`[data-else="${CSS.escape(b.dataset.give)}"]`); s.focus(); try { s.showPicker(); } catch { /* it has the focus */ } return; }
       if (!F) return;
-      if (b.id === 'bf-all') { F = null; PLAN = null; render(); return window.openForm(null); }
-      if (b.dataset.tool) { F.tool = b.dataset.tool; F.settings = {}; if (F.tool === 'receiver') F.minutes = Math.min(F.minutes, 240); renderForm(); changed(); if (F.tool === 'satellites') loadPasses(); side.querySelector('.blk-sec input, .blk-sec select')?.focus({ preventScroll: true }); return; }
-      if (b.id === 'bf-tool') { F.tool = ''; F.settings = {}; F.pass = null; PLAN = null; renderForm(); side.querySelector('.tools button:not(:disabled)').focus(); return; }
+      if (b.id === 'bf-all') { const a = F.about; F = null; PLAN = null; render(); return window.openForm(null, a || {}); }
+      if (b.dataset.tool) { F.tool = b.dataset.tool; F.settings = {}; Object.assign(F, F.about && ways(F.about).get(F.tool)?.form); if (F.tool === 'receiver') F.minutes = Math.min(F.minutes, 240); renderForm(); changed(); if (F.tool === 'satellites') loadPasses(); side.querySelector('.blk-sec input, .blk-sec select')?.focus({ preventScroll: true }); return; }
+      if (b.id === 'bf-tool') { F.tool = ''; F.settings = {}; F.pass = null; F.group = F.sat = ''; F.passes = null; PLAN = null; renderForm(); side.querySelector('.tools button:not(:disabled)')?.focus(); return; }
       if (b.id === 'bf-cancel') return closeForm();
       if (b.id === 'bf-x') { if (leaveForm()) closeForm(); return; }
       if (b.dataset.len) { F.minutes = +b.dataset.len; whenChanged(); return; }
@@ -780,21 +784,57 @@ const Schedule = (() => {
     side.addEventListener('submit', e => { e.preventDefault(); submit(); });
   }
 
-  // Makes a task at set times of the filters of one that looks all the time: on the tool and
-  // the frequencies they say. alert: whether it tells what it hears, when no other task does.
-  function schedule(query, name, alert) {
-    const p = new URLSearchParams(query), o = { name, alert }, ids = list(p.get('entity')), e = ENTITIES.get(ids[0]), a = e ? Heard.attrsOf(e) : {};
+  // What a task can be made about, from the Logbook or another page: { query, name, … }, the filters
+  // of one entry, several, or a range. ways gives the tools that suit it, the best first, each with
+  // what the form starts from (form) and that in words (say).
+  function ways(about) {
+    const p = new URLSearchParams(about.query), out = new Map(), es = list(p.get('entity')).map(id => ENTITIES.get(String(id))).filter(Boolean);
     const one = k => { const v = list(p.get(k)); return v.length === 1 && !v[0].startsWith('!') ? v[0] : ''; };
-    const receive = (hz, how) => { const [mode, dec] = (how || '').split('+'); Object.assign(o, tuned(hz, mode, dec)); };
-    const band = (lo, hi) => Object.assign(o, banded(lo, hi));
-    const lo = +p.get('lo'), hi = +p.get('hi');
-    if (e?.kind === 'band') band(+a.lo_hz || +a.lo, +a.hi_hz || +a.hi);
-    else if (e && ['receiver', 'observatory'].includes(e.source) && e.freq_hz) receive(e.freq_hz, Heard.mode(e.name, a, e.freq_hz));
-    else if (e) o.tool = e.source;
-    else if (lo > 0 && hi > lo) { if (hi - lo <= 30e3) receive((lo + hi) / 2, ''); else band(lo, hi); }
-    else o.tool = one('source') || TOOLS.find(t => t.hears?.includes(one('kind')))?.id || '';
-    if (!toolOf(o.tool) || toolOf(o.tool).radioless) o.tool = '';
-    openForm(o);
+    const receive = (hz, how) => { const [mode, dec] = (how || '').split('+'), form = about.tuned || tuned(hz, mode, dec); out.set('receiver', { form, say: [mhz(hz), AS[form.as]?.[0]].filter(Boolean).join(', ') }); };
+    // A signal alone is watched with a little room around it, and ranges that meet are one.
+    const watch = rs => {
+      const wide = rs.map(([lo, hi]) => { const m = (lo + hi) / 2, h = Math.max((hi - lo) / 2, 1e5); return [Math.max(0, m - h), m + h]; }).sort((x, y) => x[0] - y[0]), met = [];
+      for (const [lo, hi] of wide) { const l = met.at(-1); if (l && lo <= l[1]) l[1] = Math.max(l[1], hi); else met.push([lo, hi]); }
+      if (!met.length || met.length > 12) return;
+      const form = { tool: 'observatory', settings: { ranges: met.map(([lo, hi]) => `${inMHz(lo)}M-${inMHz(hi)}M`).join(',') } };
+      out.set('observatory', { form, say: met.length > 2 ? `${met.length} bands` : what(form) });
+    };
+    const radioed = [], others = [];
+    for (const e of es) {
+      const a = Heard.attrsOf(e), lo = +a.lo_hz || +a.lo, hi = +a.hi_hz || +a.hi, f = e.freq_hz, w = +a.bandwidth_hz || 0;
+      if (e.kind === 'band' && hi > lo) radioed.push([lo, hi]);
+      else if (['receiver', 'observatory'].includes(e.source) && f) { if (es.length === 1) receive(f, Heard.mode(e.name, a, f)); radioed.push([f - w / 2, f + w / 2]); }
+      else others.push(e);
+    }
+    for (const e of others) {
+      const sat = e.source === 'satellites' && es.length === 1 && /\/(\d+)$/.exec(e.key || '')?.[1];
+      if (toolOf(e.source) && !toolOf(e.source).radioless) out.set(e.source, { form: sat ? { group: sat, sat } : {}, say: sat ? 'its next passes' : JOB[e.source]?.[1] });
+    }
+    const lo = +p.get('lo'), hi = +p.get('hi'), id = one('source') || TOOLS.find(t => t.hears?.includes(one('kind')))?.id;
+    if (!es.length && lo > 0 && hi > lo) {
+      const fm = lo > 87e6 && hi < 108.5e6;
+      if (hi - lo <= (fm ? 25e4 : 3e4)) receive((lo + hi) / 2, fm ? 'wfm' : '');
+      radioed.push([lo, hi]);
+    } else if (!es.length && toolOf(id) && !toolOf(id).radioless) out.set(id, { form: {}, say: JOB[id]?.[1] });
+    watch(radioed);
+    return out;
+  }
+  // What the form is about, with the tasks that are on it already.
+  function aboutHTML() {
+    const { name, query } = F.about, ids = list(new URLSearchParams(query).get('entity')), e = ids.length === 1 && ENTITIES.get(String(ids[0]));
+    const f = ways(F.about).get('receiver')?.form.freq, hz = f && ids.length === 1 ? f * 1e6 : 0;
+    const row = (k, id, n, sub) => `<button type="button" class="row" data-${k}="${id}"><span class="sdot" aria-hidden="true"></span><span class="nm">${esc(n)}</span><span class="n"></span><span class="sub">${esc(sub)}</span></button>`;
+    const on = ids.length !== 1 ? [] : [...always().filter(w => list(new URLSearchParams(w.query).get('entity')).includes(String(ids[0]))).map(w => row('watch', w.id, w.name, w.paused ? 'Paused' : 'All the time')),
+      ...BOOKINGS.filter(b => hz && b.next && b.tool === 'receiver' && Math.abs(b.freq_hz - hz) <= 5e3).map(b => row('booking', b.id, b.name, `${range(at(b.next.start), at(b.next.end))}${b.repeat ? ', ' + REPEAT[b.repeat] : ''}`))];
+    return `<div class="about"><b>${esc(name || cap(describe(query)))}</b>${e ? `<small>${esc(cap(entFacts(e)))}</small>` : ''}</div>
+      ${on.length ? `<div class="agenda on-it"><p class="lbl">On it already</p>${on.join('')}</div>` : ''}<p class="lead" style="margin-bottom:10px">What should ${on.length ? 'the new task' : 'it'} do?</p>`;
+  }
+  // Asks what to do about something: everything a task can do, with what is known filled in.
+  function planFor(about) { openForm({ about: { ...about, name: (about.name || '').slice(0, 64) }, name: (about.name || '').slice(0, 64), alert: !!about.alert }); }
+  // Goes straight to the way that suits a task that looks all the time, when nothing hears it.
+  function schedule(query, name) {
+    const about = { query, name }, [tool, way] = [...ways(about)][0] || ['', {}];
+    openForm({ about, name, ...way.form, tool });
   }
 
   // ---------------------------------------------------------------- in and out
@@ -809,12 +849,13 @@ const Schedule = (() => {
     history.replaceState(null, '', location.pathname);
     const o = { tool: toolOf(tool) && !toolOf(tool).radioless ? tool : '' }, hz = +p.get('f');
     if (tool === 'receiver' && hz > 0) {
+      o.about = { query: `lo=${Math.round(hz) - 5000}&hi=${Math.round(hz) + 5000}`, name: '' }; // for Something else
       const word = k => (p.get(k) || '').toLowerCase(), hzOf = k => Math.round(+p.get(k)) || 0;
-      Object.assign(o, tuned(hz, word('mode'), word('dec'), hzOf('low'), hzOf('high'), hzOf('pick')));
+      Object.assign(o, o.about.tuned = tuned(hz, word('mode'), word('dec'), hzOf('low'), hzOf('high'), hzOf('pick')));
     }
     if (tool === 'observatory' && +p.get('hi') > +p.get('lo')) Object.assign(o, banded(+p.get('lo'), +p.get('hi')));
     if (p.get('name')) o.name = p.get('name').slice(0, 64);
     openForm(o);
   }
-  return { open, select: pick, openAt: select, schedule, stateOf, made, range, hm, radioName, icon, logbook: id => { const b = bookingOf(id); return b ? whereTo(b, ' class="act"') : ''; }, bookings: () => BOOKINGS, refresh() { if (LOADED && !DRAG) { renderLanes(); renderSide(); } } };
+  return { open, select: pick, openAt: select, schedule, plan: planFor, about: () => !!F?.about, stateOf, made, range, hm, radioName, icon, logbook: id => { const b = bookingOf(id); return b ? whereTo(b, ' class="act"') : ''; }, bookings: () => BOOKINGS, refresh() { if (LOADED && !DRAG) { renderLanes(); renderSide(); } } };
 })();

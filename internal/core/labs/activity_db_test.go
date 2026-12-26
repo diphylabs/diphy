@@ -172,3 +172,52 @@ func TestCountHeardOnce(t *testing.T) {
 	was(2, "after an entry was removed") // 2 and 3
 	is(1, "on now, after an entry was removed")
 }
+
+// A device known for a while is only mentioned as still on the air, which leaves no event:
+// a run counts it all the same, and only its own tool's, in its own time.
+func TestCountStillHeard(t *testing.T) {
+	b := newBookingBench(t)
+	start := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Minute)
+	bk := booking.Booking{Name: "868.3 MHz", Tool: "sensors", Start: start, Minutes: 5, Zone: "UTC", Radio: "sim-a"}
+	if err := b.s.DB.Create(&bk).Error; err != nil {
+		t.Fatal(err)
+	}
+	r := booking.Run{BookingID: bk.ID, Start: start, End: start.Add(5 * time.Minute), Radio: "sim-a", State: booking.Done, Began: &start}
+	if err := b.s.DB.Create(&r).Error; err != nil {
+		t.Fatal(err)
+	}
+	say := func(at time.Duration, kind, source, key string) {
+		b.send(events.Event{Time: start.Add(at), Kind: kind, Source: source, Entity: &events.Entity{Kind: "sensor", Key: key, Name: key, Source: "sensors"}})
+	}
+	is := func(want int, when string) {
+		t.Helper()
+		runs := []booking.Run{r}
+		if err := b.s.countHeard(runs); err != nil || runs[0].Decodes != want {
+			t.Errorf("%s: %d heard, %v; want %d", when, runs[0].Decodes, err, want)
+		}
+	}
+	say(-time.Hour, "sensor.seen", "sensors", "sensors/a/1")
+	say(-time.Minute, events.Heard, "sensors", "sensors/a/1")
+	say(time.Minute, events.Heard, "vessels", "sensors/a/1") // another tool's word
+	is(0, "before its time")
+	say(time.Minute, events.Heard, "sensors", "sensors/a/1")
+	say(2*time.Minute, events.Heard, "sensors", "sensors/a/1")
+	is(1, "still on the air")
+	say(3*time.Minute, "sensor.reading", "sensors", "sensors/a/1")
+	is(1, "with an event too")
+	say(4*time.Minute, "sensor.seen", "sensors", "sensors/b/2")
+	say(6*time.Minute, events.Heard, "sensors", "sensors/c/3")
+	is(2, "a new one, and one after its end")
+	var n int64
+	if b.s.DB.Model(&events.Event{}).Where("kind = ?", events.Heard).Count(&n); n != 0 {
+		t.Errorf("%d mentions kept as events", n)
+	}
+	var e events.Entity
+	if err := b.s.DB.Where("key = ?", "sensors/a/1").First(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := b.s.removeEntity(e, ""); err != nil {
+		t.Fatal(err)
+	}
+	is(1, "after its entry was removed")
+}

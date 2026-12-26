@@ -54,7 +54,38 @@ func MigrateBookings(db *gorm.DB) error {
 	if err := db.AutoMigrate(&booking.Booking{}, &booking.Run{}); err != nil {
 		return fmt.Errorf("migrate bookings: %w", err)
 	}
+	// What was still on the air during a run: tools mention it, and no event is kept of that.
+	if err := db.Exec(`CREATE TABLE IF NOT EXISTS booking_heard (
+		run_id    bigint NOT NULL REFERENCES booking_runs(id) ON DELETE CASCADE,
+		entity_id bigint NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+		PRIMARY KEY (run_id, entity_id))`).Error; err != nil {
+		return fmt.Errorf("migrate bookings: %w", err)
+	}
+	if err := db.Exec("CREATE INDEX IF NOT EXISTS idx_booking_heard_entity ON booking_heard (entity_id)").Error; err != nil {
+		return fmt.Errorf("migrate bookings: %w", err)
+	}
 	return nil
+}
+
+// NoteHeard notes what the tools mention as still on the air (events.Heard) on their runs
+// at that time. Something known for a while has no event of its own in a short run.
+func (s *Server) NoteHeard(still []events.Event) {
+	type mention struct {
+		Source string    `json:"source"`
+		Time   time.Time `json:"time"`
+		Entity uint      `json:"entity"`
+	}
+	ms := make([]mention, len(still))
+	for i, ev := range still {
+		ms[i] = mention{ev.Source, ev.Time, *ev.EntityID}
+	}
+	if err := s.DB.Exec(`INSERT INTO booking_heard (run_id, entity_id)
+		SELECT DISTINCT r.id, e.id FROM json_to_recordset(CAST(? AS json)) AS m(source text, time timestamptz, entity bigint)
+		JOIN bookings b ON b.tool = m.source JOIN booking_runs r ON r.booking_id = b.id AND m.time >= r.start AND m.time <= r."end"
+		JOIN entities e ON e.id = m.entity
+		WHERE b.tool <> ? ON CONFLICT DO NOTHING`, events.JSON(ms), booking.Receiver).Error; err != nil {
+		slog.Error("bookings: note what is still heard", "err", err)
+	}
 }
 
 // RunBookings lends the booked radios when their time comes, until ctx is done.
@@ -93,7 +124,7 @@ func (s *Server) bookingPass(now time.Time) error {
 	for _, d := range s.Broker.Devices() {
 		devs[d.Name] = d
 	}
-	loans := map[string]broker.Loan{}
+	turns, runs := map[string][]booking.Turn{}, map[string][]booking.Run{} // by radio
 	for _, b := range bs {
 		slot, ok := b.Next(now)
 		if !ok {
@@ -120,13 +151,29 @@ func (s *Server) bookingPass(now time.Time) error {
 		if slices.Contains(booking.Ended, run.State) { // one that ended early gives the radio back early
 			continue
 		}
-		// Back to back, a radio is with the one that is on until it ends.
-		if had, ok := loans[b.Radio]; !ok || slot.Start.Before(had.Job.Start) {
-			loans[b.Radio] = broker.Loan{Tool: b.Tool, Until: slot.End, Job: booking.JobOf(b, run), Settings: loanSettings(b, devs)}
-		}
-		if b.Tool != booking.Receiver {
-			if err := s.noteTool(run, b.Tool, devs[b.Radio]); err != nil {
+		turns[b.Radio] = append(turns[b.Radio], booking.Turn{Booking: b, Slot: slot})
+		runs[b.Radio] = append(runs[b.Radio], run)
+	}
+	loans := map[string]broker.Loan{}
+	for radio, ts := range turns {
+		has := booking.Holder(ts, now)
+		b := ts[has].Booking
+		loans[radio] = broker.Loan{Tool: b.Tool, Until: ts[has].Slot.End, Job: booking.JobOf(b, runs[radio][has]), Settings: loanSettings(b, devs)}
+		for i, t := range ts {
+			run := runs[radio][i]
+			if both, met := booking.Both(t.Slot, ts[has].Slot); i != has && met {
+				if err := s.noteGave(run, b, both, now); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := s.noteBack(&run, now); err != nil {
 				return err
+			}
+			if t.Booking.Tool != booking.Receiver {
+				if err := s.noteTool(run, t.Booking.Tool, devs[radio]); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -153,6 +200,78 @@ func loanSettings(b booking.Booking, devs map[string]broker.Device) map[string]s
 	}
 	return out
 }
+
+const givesWay = "gives way to "
+
+// noteGave notes on a run that to, which goes first, has its radio while both are on.
+func (s *Server) noteGave(run booking.Run, to booking.Booking, both booking.Slot, now time.Time) error {
+	if both.Start.Before(now) {
+		both.Start = now.UTC().Truncate(time.Second)
+	}
+	gave, n := slices.Clone(run.Gave), len(run.Gave)-1
+	switch {
+	case n < 0 || !gave[n].End.After(now):
+		gave = append(gave, booking.Gave{Booking: to.ID, Name: to.Name, Slot: both})
+	case gave[n].Booking == to.ID:
+		gave[n].End = both.End
+	default: // the one that had it gave way itself
+		gave[n].End = both.Start
+		gave = append(gave, booking.Gave{Booking: to.ID, Name: to.Name, Slot: both})
+	}
+	note := givesWay + "“" + to.Name + "”"
+	same := func(a, b booking.Gave) bool { return a.Booking == b.Booking && a.End.Equal(b.End) }
+	if run.State == booking.Waiting && run.Note == note && slices.EqualFunc(gave, run.Gave, same) {
+		return nil
+	}
+	return s.DB.Model(&booking.Run{}).Where("id = ? AND state NOT IN ?", run.ID, booking.Ended).Select("gave", "state", "note").
+		Updates(booking.Run{Gave: gave, State: booking.Waiting, Note: note}).Error
+}
+
+// noteBack notes on a run that gave way that the radio is its own again.
+func (s *Server) noteBack(run *booking.Run, now time.Time) error {
+	n := len(run.Gave) - 1
+	if n < 0 {
+		return nil
+	}
+	early, waits := run.Gave[n].End.After(now), run.State == booking.Waiting && strings.HasPrefix(run.Note, givesWay)
+	if !early && !waits {
+		return nil
+	}
+	if early { // the other ended before its time
+		run.Gave = slices.Clone(run.Gave)
+		run.Gave[n].End = now.UTC().Truncate(time.Second)
+	}
+	if waits {
+		run.Note = ""
+	}
+	return s.DB.Model(&booking.Run{}).Where("id = ? AND state NOT IN ?", run.ID, booking.Ended).Select("gave", "note").Updates(booking.Run{Gave: run.Gave, Note: run.Note}).Error
+}
+
+// closeGiven ends the runs whose time passed while another had their radio: that is no
+// failure. One that had the radio before is done.
+func (s *Server) closeGiven(now time.Time) error {
+	var rs []booking.Run
+	if err := s.DB.Where(`state = ? AND "end" <= ? AND `+hasGiven, booking.Waiting, now).Find(&rs).Error; err != nil {
+		return err
+	}
+	for _, r := range rs {
+		last := r.Gave[len(r.Gave)-1]
+		if last.End.Before(r.End) {
+			continue
+		}
+		state := booking.Yielded
+		if r.Began != nil {
+			state = booking.Done
+		}
+		if err := s.DB.Model(&booking.Run{}).Where("id = ?", r.ID).Updates(map[string]any{"state": state, "note": "gave way to “" + last.Name + "”"}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// hasGiven is true, in SQL, for the runs that gave way.
+const hasGiven = "coalesce(gave, '') NOT IN ('', 'null', '[]')"
 
 // noteTool notes on a run how its tool does with the radio, as the tool reports it.
 // (The Receiver reports on its runs itself.)
@@ -191,9 +310,12 @@ func (s *Server) closeRuns(now time.Time) error {
 		WHERE b.id = r.booking_id AND b.tool <> ? AND r."end" <= ? AND r.state IN ?`, booking.Done, booking.Receiver, now, working).Error; err != nil {
 		return err
 	}
+	if err := s.closeGiven(now); err != nil {
+		return err
+	}
 	late := s.DB.Model(&booking.Run{}).Where(`"end" < ?`, now.Add(-bookingGrace))
 	if err := late.Session(&gorm.Session{}).Where("state = ?", booking.Waiting).
-		Updates(map[string]any{"state": gorm.Expr("CASE WHEN began IS NOT NULL THEN ? ELSE ? END", booking.Failed, booking.Missed),
+		Updates(map[string]any{"state": gorm.Expr("CASE WHEN began IS NULL THEN ? WHEN "+hasGiven+" THEN ? ELSE ? END", booking.Missed, booking.Done, booking.Failed),
 			"note": gorm.Expr("CASE WHEN note = '' THEN 'the radio did not come in time' ELSE note END")}).Error; err != nil {
 		return err
 	}
@@ -279,8 +401,9 @@ type BookingView struct {
 type BookedSlot struct {
 	Booking uint `json:"booking"`
 	booking.Slot
-	Radio string       `json:"radio"`
-	Run   *booking.Run `json:"run,omitempty"`
+	Radio string         `json:"radio"`
+	Run   *booking.Run   `json:"run,omitempty"`
+	Gives []booking.Gave `json:"gives,omitempty"` // when others that go first have the radio
 }
 
 // bookings lists the bookings; with ?from and ?to (RFC 3339), also every time they are
@@ -377,7 +500,51 @@ func (s *Server) slots(bs []booking.Booking, from, to, now time.Time) ([]BookedS
 			}
 		}
 	}
+	giveWays(out, bs, now)
 	return out, nil
+}
+
+// giveWays fills in when each slot gives way to others: as it was for what is over, as it
+// will be for what is to come.
+func giveWays(slots []BookedSlot, bs []booking.Booking, now time.Time) {
+	byID := map[uint]booking.Booking{}
+	for _, b := range bs {
+		byID[b.ID] = b
+	}
+	lanes := map[string][]*BookedSlot{}
+	for i := range slots {
+		x := &slots[i]
+		ended := x.Run != nil && slices.Contains(booking.Ended, x.Run.State)
+		if x.Run != nil {
+			for _, g := range x.Run.Gave {
+				if ended || !g.End.After(now) {
+					x.Gives = append(x.Gives, g)
+				}
+			}
+		}
+		if !ended {
+			lanes[x.Radio] = append(lanes[x.Radio], x)
+		}
+	}
+	for _, lane := range lanes {
+		slices.SortStableFunc(lane, func(a, b *BookedSlot) int { return a.Start.Compare(b.Start) })
+		var on []*BookedSlot
+		for _, x := range lane {
+			on = slices.DeleteFunc(on, func(y *BookedSlot) bool { return !y.End.After(x.Start) })
+			for _, y := range on {
+				both, met := booking.Both(x.Slot, y.Slot)
+				if !met || !both.End.After(now) || x.Booking == y.Booking {
+					continue
+				}
+				first, gives := byID[y.Booking], x
+				if byID[x.Booking].Before(first) {
+					first, gives = byID[x.Booking], y
+				}
+				gives.Gives = append(gives.Gives, booking.Gave{Booking: first.ID, Name: first.Name, Slot: both})
+			}
+			on = append(on, x)
+		}
+	}
 }
 
 // heard keeps the counts of runs that are over, by run: the pages ask for them every few
@@ -401,8 +568,9 @@ func (h *heard) forget() {
 func (n heardCount) fill(r *booking.Run) { r.Decodes, r.Pictures = n.Heard, n.Pictures }
 
 // countHeard fills in what tools other than the Receiver heard in their runs, from the
-// record: entries of the Logbook (as decodes), and passes that gave pictures. It is what
-// the tool heard in that time, on any of its radios.
+// record: entries of the Logbook (as decodes), with an event in that time or still on the
+// air then (NoteHeard), and passes that gave pictures. It is what the tool heard in that
+// time, on any of its radios.
 func (s *Server) countHeard(runs []booking.Run) error {
 	s.heard.mu.Lock() // while it counts too, so that an entry removed meanwhile is forgotten after
 	defer s.heard.mu.Unlock()
@@ -427,10 +595,13 @@ func (s *Server) countHeard(runs []booking.Run) error {
 		return nil
 	}
 	var rows []heardCount
-	if err := s.DB.Raw(`SELECT r.id, count(DISTINCT e.entity_id) AS heard, count(*) FILTER (WHERE e.kind = 'satellite.pictures') AS pictures
+	if err := s.DB.Raw(`SELECT r.id, count(DISTINCT x.entity_id) AS heard, count(*) FILTER (WHERE x.kind = 'satellite.pictures') AS pictures
 		FROM booking_runs r JOIN bookings b ON b.id = r.booking_id
-		JOIN events e ON e.source = b.tool AND e.time >= r.start AND e.time <= r."end" + make_interval(secs => CASE WHEN b.tool = 'satellites' THEN ? ELSE 0 END)
-		WHERE r.id IN ? AND b.tool <> ? AND e.time >= ? GROUP BY r.id`, passDecode.Seconds(), ids, booking.Receiver, since).Scan(&rows).Error; err != nil {
+		JOIN LATERAL (
+			SELECT e.entity_id, e.kind FROM events e WHERE e.source = b.tool AND e.time >= ? AND e.time >= r.start
+				AND e.time <= r."end" + make_interval(secs => CASE WHEN b.tool = 'satellites' THEN ? ELSE 0 END)
+			UNION ALL SELECT h.entity_id, '' FROM booking_heard h WHERE h.run_id = r.id) x ON true
+		WHERE r.id IN ? AND b.tool <> ? GROUP BY r.id`, since, passDecode.Seconds(), ids, booking.Receiver).Scan(&rows).Error; err != nil {
 		return err
 	}
 	counts := map[uint]heardCount{}
@@ -563,7 +734,8 @@ func listensOn(b *booking.Booking, t Tool, fields map[string]Field) error {
 }
 
 // booked is every booking, with the slots of each that were stopped or skipped as Off,
-// so their radios can be booked then. b, when it is one of them, gets its own.
+// so their radios can be booked then. b, when it is one of them, gets its own, and its
+// place in the order.
 func (s *Server) booked(b *booking.Booking) ([]booking.Booking, error) {
 	var bs []booking.Booking
 	if err := s.DB.Order("id").Find(&bs).Error; err != nil {
@@ -580,22 +752,58 @@ func (s *Server) booked(b *booking.Booking) ([]booking.Booking, error) {
 			}
 		}
 		if bs[i].ID == b.ID {
-			b.Off = bs[i].Off
+			b.Off, b.Place = bs[i].Off, bs[i].Place
 		}
 	}
 	return slices.DeleteFunc(bs, func(x booking.Booking) bool { return x.Paused }), nil
 }
 
-// clash names the booking that has b's radio at one of b's times ("" when none does).
-func clash(b booking.Booking, others []booking.Booking) string {
-	for _, o := range others {
-		if o.ID != b.ID && o.Radio == b.Radio {
-			if _, _, met := booking.Meet(b, o, time.Now()); met {
-				return o.Name
-			}
+// setPlace gives a booking its place in the order, before or after those it shares its
+// radio with, as it asks for. A new one is last until then.
+func setPlace(tx *gorm.DB, b *booking.Booking, isNew bool, overlaps []booking.Overlap) error {
+	var bs []booking.Booking
+	if err := tx.Select("id", "place").Order("place, id").Find(&bs).Error; err != nil {
+		return err
+	}
+	var order, shared []uint
+	was := map[uint]int{}
+	for _, x := range bs {
+		was[x.ID] = x.Place
+		if !isNew || x.ID != b.ID {
+			order = append(order, x.ID)
 		}
 	}
-	return ""
+	if isNew {
+		order = append(order, b.ID)
+	}
+	for _, o := range overlaps {
+		if o.Shared {
+			shared = append(shared, o.ID)
+		}
+	}
+	for i, id := range booking.Reorder(order, b.ID, b.First, shared) {
+		if id == b.ID {
+			b.Place = i + 1
+		}
+		if was[id] == i+1 {
+			continue
+		}
+		if err := tx.Model(&booking.Booking{}).Where("id = ?", id).Update("place", i+1).Error; err != nil {
+			return err
+		}
+	}
+	b.First = nil
+	return nil
+}
+
+// sharing answers a booking that is on again: with 204, or with those it shares its radio
+// with, and which of the two goes first.
+func sharing(w http.ResponseWriter, overlaps []booking.Overlap) {
+	if len(overlaps) == 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"overlaps": overlaps})
 }
 
 // bookingByID is the booking with this id, or the HTTP code that says why not.
@@ -628,7 +836,8 @@ func (s *Server) planBooking(w http.ResponseWriter, r *http.Request) {
 
 // agree plans a booking and says whether it can be made: with a radio, and with
 // everything on at the same time agreed to. If not it answers 409, with the plan.
-// was is the booking it takes the place of, if any: what that one overlapped was agreed to.
+// was is the booking it takes the place of, if any: what that one overlapped was agreed to,
+// unless it was on another radio then and is on the same one now.
 func (s *Server) agree(w http.ResponseWriter, req bookingReq, was *booking.Booking) (booking.Plan, bool) {
 	others, err := s.booked(&req.Booking)
 	if err != nil {
@@ -642,14 +851,18 @@ func (s *Server) agree(w http.ResponseWriter, req bookingReq, was *booking.Booki
 	}
 	if was != nil {
 		for _, o := range others {
-			if _, _, met := booking.Meet(*was, o, time.Now()); met {
+			if _, _, met := booking.Meet(*was, o, time.Now()); met && (o.Radio == was.Radio || o.Radio != plan.Radio) {
 				req.Accept = append(req.Accept, o.ID)
 			}
 		}
 	}
 	for _, o := range plan.Overlaps {
 		if !slices.Contains(req.Accept, o.ID) {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": fmt.Sprintf("“%s” is on at the same time, on another radio", o.Name), "plan": plan})
+			where := "on another radio"
+			if o.Shared {
+				where = "on the same radio: say which of the two goes first"
+			}
+			writeJSON(w, http.StatusConflict, map[string]any{"error": fmt.Sprintf("“%s” is on at the same time, %s", o.Name, where), "plan": plan})
 			return plan, false
 		}
 	}
@@ -676,7 +889,12 @@ func (s *Server) addBooking(w http.ResponseWriter, r *http.Request) {
 	}
 	b := req.Booking
 	b.Radio = plan.Radio
-	if err := s.DB.Create(&b).Error; err != nil {
+	if err := s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&b).Error; err != nil {
+			return err
+		}
+		return setPlace(tx, &b, true, plan.Overlaps)
+	}); err != nil {
 		writeErr(w, 500, err)
 		return
 	}
@@ -690,7 +908,7 @@ func (s *Server) addBooking(w http.ResponseWriter, r *http.Request) {
 }
 
 // changeBooking puts a booking in place of another (the whole of it, as addBooking takes
-// it). While it is on, only its name, its length, until when it repeats, what comes after and its alerts change.
+// it). While it is on, only its name, its length, until when it repeats, what comes after, its alerts and whether it goes first change.
 func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
 		writeErr(w, http.StatusForbidden, errors.New("tasks are changed in Labs"))
@@ -736,7 +954,13 @@ func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 	}
 	b := req.Booking
 	b.Radio = plan.Radio
-	if err := s.DB.Save(&b).Error; err != nil {
+	b.Place = old.Place
+	if err := s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(&b).Error; err != nil {
+			return err
+		}
+		return setPlace(tx, &b, false, plan.Overlaps)
+	}); err != nil {
 		writeErr(w, 500, err)
 		return
 	}
@@ -782,7 +1006,7 @@ func (s *Server) skipBooking(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	code, err := s.skip(uint(id), req.Start, req.Undo)
+	shares, code, err := s.skip(uint(id), req.Start, req.Undo)
 	if err == nil {
 		err = s.bookingPass(time.Now())
 	}
@@ -790,40 +1014,38 @@ func (s *Server) skipBooking(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, code, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	sharing(w, shares)
 }
 
-func (s *Server) skip(id uint, start time.Time, undo bool) (code int, err error) {
+// skip leaves out a time of a booking, or puts it back: then it says what it shares its
+// radio with, as that may have been booked for something else since.
+func (s *Server) skip(id uint, start time.Time, undo bool) (shares []booking.Overlap, code int, err error) {
 	s.bookMu.Lock()
 	defer s.bookMu.Unlock()
 	b, code, err := s.bookingByID(id)
 	if err != nil {
-		return code, err
+		return nil, code, err
 	}
 	slot, ok := b.Next(start)
 	if !ok || !slot.Start.Equal(start) || !slot.End.After(time.Now()) {
-		return http.StatusBadRequest, errors.New("the task is not on at that time")
+		return nil, http.StatusBadRequest, errors.New("the task is not on at that time")
 	}
 	at := s.DB.Where("booking_id = ? AND start = ?", id, slot.Start)
 	if undo {
-		// Its radio may have been booked for something else since.
 		once := b
 		once.Start, once.Repeat = slot.Start, booking.Once
 		others, err := s.booked(&booking.Booking{})
 		if err != nil {
-			return 500, err
+			return nil, 500, err
 		}
-		if o := clash(once, others); o != "" {
-			return http.StatusConflict, fmt.Errorf("its radio is busy with “%s” then", o)
-		}
-		return 500, at.Where("state = ?", booking.Skipped).Delete(&booking.Run{}).Error
+		return booking.Shared(once, others, time.Now()), 500, at.Where("state = ?", booking.Skipped).Delete(&booking.Run{}).Error
 	}
 	run := booking.Run{BookingID: id, Start: slot.Start, End: slot.End, Radio: b.Radio, State: booking.Skipped}
 	if err := s.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&run).Error; err != nil {
-		return 500, err
+		return nil, 500, err
 	}
 	// One that has begun is done with; its time ended when it was stopped.
-	return 500, s.DB.Model(&booking.Run{}).Where("booking_id = ? AND start = ? AND state NOT IN ?", id, slot.Start, booking.Ended).
+	return nil, 500, s.DB.Model(&booking.Run{}).Where("booking_id = ? AND start = ? AND state NOT IN ?", id, slot.Start, booking.Ended).
 		Updates(map[string]any{"state": gorm.Expr("CASE WHEN began IS NULL THEN ? ELSE ? END", booking.Skipped, booking.Done), "note": "stopped by hand",
 			"end": gorm.Expr("greatest(start, now())")}).Error
 }
@@ -953,12 +1175,20 @@ func (s *Server) pauseBooking(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, code, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	var shares []booking.Overlap
+	if !*req.Paused {
+		if b, _, err := s.bookingByID(uint(id)); err == nil {
+			if others, err := s.booked(&b); err == nil {
+				shares = booking.Shared(b, others, time.Now())
+			}
+		}
+	}
+	sharing(w, shares)
 }
 
 // pause pauses or resumes a booking and the watch that alerts on it. Paused, it takes no
-// radio: one that is on stops, and its radio is free for others. It is resumed only while
-// its radio is still free at its times.
+// radio: one that is on stops, and its radio is free for others. Resumed, it keeps its place
+// in the order over those that were booked on its radio meanwhile.
 func (s *Server) pause(id uint, paused bool) (code int, err error) {
 	if code, err := s.setPaused(id, paused); err != nil {
 		return code, err
@@ -975,15 +1205,6 @@ func (s *Server) setPaused(id uint, paused bool) (code int, err error) {
 	}
 	if b.Paused == paused {
 		return 200, nil
-	}
-	if !paused {
-		others, err := s.booked(&b)
-		if err != nil {
-			return 500, err
-		}
-		if o := clash(b, others); o != "" {
-			return http.StatusConflict, fmt.Errorf("its radio is busy with “%s” then: change one of them first", o)
-		}
 	}
 	return 500, s.DB.Transaction(func(tx *gorm.DB) error {
 		if paused { // one that has not begun leaves no trace, so it can still be resumed in time
@@ -1031,6 +1252,9 @@ func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 	}
 	set := map[string]any{"state": keep("state", rep.State), "note": keep("note", text.Truncate(rep.Note, 255)), "recordings": gorm.Expr("recordings + ?", max(0, rep.Recordings)),
 		"pictures": gorm.Expr("pictures + ?", max(0, rep.Pictures)), "decodes": gorm.Expr("decodes + ?", max(0, rep.Decodes))}
+	if rep.State == booking.Failed { // it gave way for a while, and made something before: too little time was left after
+		set["state"] = gorm.Expr("CASE WHEN state IN ? THEN state WHEN recordings + pictures + decodes > 0 AND "+hasGiven+" THEN ? ELSE ? END", booking.Ended, booking.Done, rep.State)
+	}
 	if rep.State == booking.Listening || rep.State == booking.Recording {
 		set["began"] = gorm.Expr("COALESCE(began, now())")
 	}

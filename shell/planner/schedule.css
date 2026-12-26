@@ -85,6 +85,11 @@
 .blk.many .pick { position: absolute; bottom: 0; height: 16px; border-radius: 2px; background: var(--accent2); }
 .blk.lift { cursor: grabbing; z-index: 4; box-shadow: 0 6px 18px var(--shadow); opacity: .95; }
 .blk.clash { --t: var(--err); }
+/* Two at the same time: the one that goes first is over the other, which shows below it, hatched for as long as it gives way. */
+.blk.over { height: 28px; z-index: 2; } .blk.over.top { height: 18px; } .blk[aria-pressed="true"]:not(.over):has(.cut) { z-index: 1; }
+.blk.over .tm { display: none; } .blk.over .in svg { grid-row: auto; } .blk.over .nm { align-self: center; } .blk.lift { z-index: 9 !important; }
+.blk.many.over .in { inset: 0 0 10px; } .blk.many.over .marks { height: 8px; } .blk.many.over.top .in { bottom: 5px; } .blk.many.over.top .marks { height: 5px; }
+.blk .cut { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--panel) 0 4px, transparent 4px 8px); opacity: .8; pointer-events: none; }
 .blk .ends { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; z-index: 1; } .blk .ends.l { left: -2px; } .blk .ends.r { right: -2px; }
 .blk.tiny .ends, .blk.done .ends, .blk.bad .ends, .blk.skip .ends { display: none; }
 .dragging, .dragging * { cursor: grabbing !important; } .dragging.sizing, .dragging.sizing * { cursor: ew-resize !important; }
@@ -154,6 +159,7 @@
 .passes-l button { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 7px 10px; }
 .passes-l li + li { border-top: 1px solid var(--row-line); } .passes-l button:hover { background: var(--row-hover); } .passes-l button[aria-pressed="true"] { background: var(--seg-on); } .passes-l button:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
 .passes-l b { font-weight: 600; color: var(--strong); } .passes-l small { color: var(--muted); font-size: 12px; } .passes-l .el { color: var(--text-soft); font-variant-numeric: tabular-nums; } .passes-l button > :nth-child(even) { text-align: right; }
+.turns { display: grid; gap: 6px; padding: 9px 0 3px; } .turns[hidden] { display: none; } .turns .hint { margin: 0; } .turns .warn { color: var(--warn); font-weight: 600; }
 .radios-l { display: grid; gap: 2px; }
 .radios-l label { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 0 8px; padding: 5px 8px; line-height: 1.35; border-radius: 6px; cursor: pointer; align-items: baseline; margin: 0 -8px; }
 .radios-l label:hover { background: var(--row-hover); } .radios-l label:has(input:checked) { background: var(--sel-bg); } .radios-l label.no { cursor: default; opacity: .65; }
@@ -165,7 +171,7 @@
 .bk-foot .btns { display: flex; gap: 12px; align-items: center; } .bk-foot .btns .primary { flex: 1; min-height: 34px; } .bk-foot .bad { color: var(--err-soft); }
 
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 14px; background: var(--ov-bg); border: 1px solid var(--line-hi); border-radius: 10px; padding: 9px 14px;
-  box-shadow: 0 10px 30px var(--shadow); color: var(--text); max-width: min(560px, calc(100vw - 32px)); } .toast[hidden] { display: none; } .toast.bad { border-color: var(--err); }
+  box-shadow: 0 10px 30px var(--shadow); color: var(--text); max-width: min(560px, calc(100vw - 32px)); } .toast[hidden] { display: none; } .toast.bad { border-color: var(--err); } .toast button { flex: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 1080px) { #watches { grid-template-columns: minmax(0, 1fr); } #watches .col { display: contents; } .side { order: 1; } }
 /* On a phone a day is too narrow to read as a line: the list has it all, by day. */

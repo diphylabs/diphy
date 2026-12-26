@@ -90,12 +90,14 @@ type Booking struct {
 	Zone      string     `gorm:"size:64" json:"zone"`                  // the clock a repeat follows: UTC, Europe/Brussels …
 	Trigger   string     `gorm:"size:8;not null" json:"trigger"`       // time | signal
 	Radio     string     `gorm:"size:64;not null" json:"radio"`        // the radio it has
+	Place     int        `gorm:"not null;default:0" json:"place"`      // in the order of the bookings, the first one lowest (order.go)
 	Paused    bool       `gorm:"not null;default:false" json:"paused"` // it takes no radio until it is resumed
 	CreatedBy string     `gorm:"size:64" json:"created_by"`            //
 	CreatedAt time.Time  `json:"created_at"`                           //
 
-	Bands []antenna.Range `gorm:"-" json:"-"` // the bands it listens on, to match an antenna to
-	Off   []time.Time     `gorm:"-" json:"-"` // starts of the slots that are over early or skipped: the radio is free then
+	Bands []antenna.Range `gorm:"-" json:"-"`               // the bands it listens on, to match an antenna to
+	First *bool           `gorm:"-" json:"first,omitempty"` // asked for: whether it goes first over those it shares its radio with (nil: as it is)
+	Off   []time.Time     `gorm:"-" json:"-"`               // starts of the slots that are over early or skipped: the radio is free then
 }
 
 // Run states: how one occurrence of a booking is going, or went.
@@ -107,10 +109,11 @@ const (
 	Failed    = "failed"
 	Missed    = "missed"  // its time passed without the radio
 	Skipped   = "skipped" // left out by someone, this once
+	Yielded   = "yielded" // it never had the radio: another that goes first did
 )
 
 // Ended are the states of a run that has ended, or will not be.
-var Ended = []string{Done, Failed, Missed, Skipped}
+var Ended = []string{Done, Failed, Missed, Skipped, Yielded}
 
 // Run is one occurrence of a booking.
 type Run struct {
@@ -124,9 +127,10 @@ type Run struct {
 	Recordings int        `json:"recordings"`
 	Pictures   int        `json:"pictures"`
 	Decodes    int        `json:"decodes"`
-	File       string     `gorm:"size:255" json:"file,omitempty"`  // the last recording or picture kept, as a link
-	Began      *time.Time `json:"began"`                           // when the tool had the radio working
-	Handed     bool       `gorm:"not null;default:false" json:"-"` // the radio went to Booking.Then
+	File       string     `gorm:"size:255" json:"file,omitempty"`                  // the last recording or picture kept, as a link
+	Began      *time.Time `json:"began"`                                           // when the tool had the radio working
+	Handed     bool       `gorm:"not null;default:false" json:"-"`                 // the radio went to Booking.Then
+	Gave       []Gave     `gorm:"serializer:json;type:text" json:"gave,omitempty"` // when others had the radio meanwhile
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 

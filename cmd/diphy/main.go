@@ -83,6 +83,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	lab := &labs.Server{DB: gdb, Broker: brk, Events: evlog, Version: version, Started: time.Now(), Users: users, Installed: labs.InstalledTools(os.Getenv("DIPHY_TOOLS"))}
+	evlog.OnHeard(lab.NoteHeard)
 	mux := http.NewServeMux()
 	lab.Register(mux)
 	pages(mux, cfg.WebRoot)

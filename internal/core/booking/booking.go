@@ -77,21 +77,22 @@ type Booking struct {
 	Then string `gorm:"size:32" json:"then"`
 
 	// What the Receiver does with it.
-	FreqHz    float64   `json:"freq_hz"`                              // the dial
-	Mode      string    `gorm:"size:24" json:"mode"`                  // nfm, usb …
-	Decoder   string    `gorm:"size:24" json:"decoder,omitempty"`     // fax, navtex …
-	LowHz     int       `json:"low_hz"`                               // the passband from the dial; both 0: the mode's own
-	HighHz    int       `json:"high_hz"`                              //
-	PickHz    int       `json:"pick_hz"`                              // where in the passband a text decoder listens (0: its default)
-	Start     time.Time `gorm:"not null" json:"start"`                // the first (or only) time
-	Minutes   int       `gorm:"not null" json:"minutes"`              //
-	Repeat    string    `gorm:"size:8" json:"repeat"`                 // "", daily, weekly, 90m, 6h …
-	Zone      string    `gorm:"size:64" json:"zone"`                  // the clock a repeat follows: UTC, Europe/Brussels …
-	Trigger   string    `gorm:"size:8;not null" json:"trigger"`       // time | signal
-	Radio     string    `gorm:"size:64;not null" json:"radio"`        // the radio it has
-	Paused    bool      `gorm:"not null;default:false" json:"paused"` // it takes no radio until it is resumed
-	CreatedBy string    `gorm:"size:64" json:"created_by"`            //
-	CreatedAt time.Time `json:"created_at"`                           //
+	FreqHz    float64    `json:"freq_hz"`                              // the dial
+	Mode      string     `gorm:"size:24" json:"mode"`                  // nfm, usb …
+	Decoder   string     `gorm:"size:24" json:"decoder,omitempty"`     // fax, navtex …
+	LowHz     int        `json:"low_hz"`                               // the passband from the dial; both 0: the mode's own
+	HighHz    int        `json:"high_hz"`                              //
+	PickHz    int        `json:"pick_hz"`                              // where in the passband a text decoder listens (0: its default)
+	Start     time.Time  `gorm:"not null" json:"start"`                // the first (or only) time
+	Minutes   int        `gorm:"not null" json:"minutes"`              //
+	Repeat    string     `gorm:"size:8" json:"repeat"`                 // "", daily, weekly, 90m, 6h …
+	Until     *time.Time `json:"until,omitempty"`                      // none of a repeat's times starts from then on; nil: it goes on
+	Zone      string     `gorm:"size:64" json:"zone"`                  // the clock a repeat follows: UTC, Europe/Brussels …
+	Trigger   string     `gorm:"size:8;not null" json:"trigger"`       // time | signal
+	Radio     string     `gorm:"size:64;not null" json:"radio"`        // the radio it has
+	Paused    bool       `gorm:"not null;default:false" json:"paused"` // it takes no radio until it is resumed
+	CreatedBy string     `gorm:"size:64" json:"created_by"`            //
+	CreatedAt time.Time  `json:"created_at"`                           //
 
 	Bands []antenna.Range `gorm:"-" json:"-"` // the bands it listens on, to match an antenna to
 	Off   []time.Time     `gorm:"-" json:"-"` // starts of the slots that are over early or skipped: the radio is free then
@@ -192,7 +193,7 @@ func (b *Booking) Check(now time.Time) error {
 		b.FreqHz, b.Mode, b.Decoder, b.LowHz, b.HighHz, b.PickHz, b.Trigger = 0, "", "", 0, 0, 0, AtTime
 	}
 	_, zoneErr := time.LoadLocation(b.Zone)
-	repeatErr := b.checkRepeat()
+	repeatErr := cmp.Or(b.checkRepeat(), b.checkUntil(now))
 	switch {
 	case utf8.RuneCountInString(b.Name) > 64:
 		return errors.New("a name: at most 64 characters")
@@ -248,6 +249,25 @@ func (b *Booking) checkRepeat() error {
 	return nil
 }
 
+// checkUntil checks when a booking stops repeating.
+func (b *Booking) checkUntil(now time.Time) error {
+	if b.Repeat == Once {
+		b.Until = nil
+	}
+	if b.Until == nil {
+		return nil
+	}
+	u := b.Until.UTC().Truncate(time.Second)
+	b.Until = &u
+	switch {
+	case !u.After(b.Start):
+		return errors.New("it repeats until a time after its first start")
+	case u.After(now.AddDate(10, 0, 0)):
+		return errors.New("it repeats until a time within 10 years, or until someone stops it")
+	}
+	return nil
+}
+
 // checkTuning checks what the Receiver tunes to, and names a booking without a name.
 func (b *Booking) checkTuning() error {
 	switch {
@@ -290,33 +310,68 @@ func zone(name string) *time.Location {
 	return l
 }
 
-// Next is the booking's first slot that ends after t: the one going on then, or
-// the next. Daily and weekly keep the clock time of the booking's zone, summer and winter;
-// every so many minutes or hours is counted from the first start, whatever the clock does.
+// step is about how long it is from one start to the next (0: it does not repeat). A day
+// with a clock change is an hour shorter or longer.
+func (b Booking) step() time.Duration {
+	switch b.Repeat {
+	case Daily:
+		return 24 * time.Hour
+	case Weekly:
+		return 7 * 24 * time.Hour
+	}
+	return time.Duration(b.every()) * time.Minute
+}
+
+// nth is the booking's slot number n, from 0, whether or not it has stopped repeating by
+// then. Daily and weekly keep the clock time of its zone, summer and winter; every so many
+// minutes or hours is counted from the first start, whatever the clock does.
+func (b Booking) nth(n int) Slot {
+	start := b.Start.UTC()
+	switch b.Repeat {
+	case Daily:
+		start = b.Start.In(zone(b.Zone)).AddDate(0, 0, n).UTC()
+	case Weekly:
+		start = b.Start.In(zone(b.Zone)).AddDate(0, 0, 7*n).UTC()
+	default:
+		start = start.Add(time.Duration(n) * b.step())
+	}
+	return Slot{start, start.Add(time.Duration(b.Minutes) * time.Minute)}
+}
+
+// Next is the booking's first slot that ends after t: the one going on then, or the next.
 func (b Booking) Next(t time.Time) (Slot, bool) {
-	length := time.Duration(b.Minutes) * time.Minute
-	first := Slot{b.Start.UTC(), b.Start.UTC().Add(length)}
-	if first.End.After(t) {
-		return first, true
+	s, step := b.nth(0), b.step()
+	if step == 0 {
+		return s, s.End.After(t)
 	}
-	if step := time.Duration(b.every()) * time.Minute; step > 0 {
-		start := first.Start.Add((t.Sub(first.End)/step + 1) * step)
-		return Slot{start, start.Add(length)}, true
-	}
-	days := map[string]int{Daily: 1, Weekly: 7}[b.Repeat]
-	if days == 0 {
-		return Slot{}, false
-	}
-	loc := zone(b.Zone)
-	base := b.Start.In(loc)
-	// From just before t: a day with a clock change is not 24 hours long.
-	n := max(0, int(t.Sub(first.End)/(time.Duration(days)*24*time.Hour))-1)
-	for ; ; n++ {
-		start := base.AddDate(0, 0, n*days).UTC()
-		if end := start.Add(length); end.After(t) {
-			return Slot{start, end}, true
+	if !s.End.After(t) {
+		// From just before t, for the clock changes.
+		n := max(0, int(t.Sub(s.End)/step)-1)
+		for s = b.nth(n); !s.End.After(t); s = b.nth(n) {
+			n++
 		}
 	}
+	if b.Until != nil && !s.Start.Before(*b.Until) {
+		return Slot{}, false
+	}
+	return s, true
+}
+
+// Last is the booking's last slot, and how many there are. ok is false for one that goes on
+// until someone stops it.
+func (b Booking) Last() (s Slot, times int, ok bool) {
+	step := b.step()
+	if step == 0 {
+		return b.nth(0), 1, true
+	}
+	if b.Until == nil {
+		return Slot{}, 0, false
+	}
+	n := max(0, int(b.Until.Sub(b.Start)/step)+1)
+	for s = b.nth(n); n > 0 && !s.Start.Before(*b.Until); s = b.nth(n) {
+		n--
+	}
+	return s, n + 1, true
 }
 
 // horizon is how far ahead two repeating bookings are compared: a year holds both

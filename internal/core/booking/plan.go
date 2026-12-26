@@ -51,6 +51,8 @@ type Plan struct {
 	Radio    string    `json:"radio"`             // the radio it gets ("": none, see Problem)
 	Problem  string    `json:"problem,omitempty"` // why it cannot be booked
 	Slot     Slot      `json:"slot"`              // the first time
+	Last     *Slot     `json:"last,omitempty"`    // the last time of a repeat that stops,
+	Times    int       `json:"times,omitempty"`   // and how many there are
 	Options  []Option  `json:"options"`           // every radio, the best first
 	Overlaps []Overlap `json:"overlaps"`          // to agree to before it is booked
 }
@@ -144,6 +146,9 @@ func mhz(hz float64) string {
 func Make(b Booking, radios []Radio, others []Booking, now time.Time) Plan {
 	p := Plan{Options: []Option{}, Overlaps: []Overlap{}}
 	p.Slot, _ = b.Next(now)
+	if last, n, ok := b.Last(); ok && b.Repeat != Once {
+		p.Last, p.Times = &last, n
+	}
 	taken := map[string]string{}
 	for _, o := range others {
 		if o.ID == b.ID && b.ID != 0 {

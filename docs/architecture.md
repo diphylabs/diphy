@@ -2,11 +2,17 @@
 
 Each part runs as its own container. Tools reach the radios over **SoapyRemote** (TCP), so radios can be switched between tools from the Labs page without restarting anything.
 
-![Diphy Labs architecture: radio hosts stream IQ over SoapyRemote to the tool containers; tools check in with Labs for radios, leases and events; Labs proxies every tool to the browser; everything is stored in TimescaleDB](architecture.svg)
+![Diphy Labs architecture: radio hosts stream IQ over SoapyRemote to the Tools; Tools and Connectors check in with Labs, which holds the System pages (Logbook, Planner, Radios) and proxies every tool and connector to the browser; everything is stored in TimescaleDB](architecture.svg)
+
+The home page and the apps menu sort everything into three sections, and so does the diagram:
+
+- **System:** the Logbook, the Planner and the Radios. They are part of the `labs` service, with no container of their own.
+- **Tools:** Observatory, Aircraft, Vessels, Sensors, Drones, Receiver, Satellites, Wildlife, Science and Exposure, each its own service. All but Exposure take radios. Drones shows under Aircraft on the home page.
+- **Connectors:** Aircraft trackers, Vessel trackers and the Assistant, each its own service. They link the station to something outside it and use no radio.
 
 | service | what | address |
 |---|---|---|
-| `labs` | home page, **Radios** menu (radio hosts, which tool uses each radio, its settings), tool registry, events, proxy for tool pages | http://localhost:8080 |
+| `labs` | home page, **Logbook**, **Planner**, **Radios** menu (radio hosts, which tool uses each radio, its settings), Handbook, tool registry, events, proxy for tool pages | http://localhost:8080 |
 | `observatory` | the Observatory: sweeps the radios assigned to it, detects, identifies, stores | http://localhost:8080/tools/observatory/ |
 | `aircraft` | Aircraft: dump1090-fa on the radios assigned to it, live map, flight history | http://localhost:8080/tools/aircraft/ |
 | `vessels` | Vessels: AIS-catcher on the radios assigned to it, live map, passage history | http://localhost:8080/tools/vessels/ |

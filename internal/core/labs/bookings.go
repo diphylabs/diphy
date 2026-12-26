@@ -38,7 +38,7 @@ const (
 	bookingEvery = 2 * time.Second
 	// bookingGrace: after a booking's end, how long the Receiver has to say how it went.
 	bookingGrace = 90 * time.Second
-	// bookingKept: how long a single booking that is over stays listed, with how it went.
+	// bookingKept: how long a booking that is over stays listed, with how it went.
 	bookingKept = 14 * 24 * time.Hour
 	// runsKept: how long the runs of a repeating one are kept.
 	runsKept = 90 * 24 * time.Hour
@@ -97,7 +97,7 @@ func (s *Server) bookingPass(now time.Time) error {
 	for _, b := range bs {
 		slot, ok := b.Next(now)
 		if !ok {
-			if now.Sub(b.Start) > bookingKept {
+			if last, _, _ := b.Last(); now.Sub(last.End) > bookingKept {
 				if err := s.dropBooking(b.ID); err != nil {
 					return err
 				}
@@ -690,7 +690,7 @@ func (s *Server) addBooking(w http.ResponseWriter, r *http.Request) {
 }
 
 // changeBooking puts a booking in place of another (the whole of it, as addBooking takes
-// it). While it is on, only its name, its length, what comes after and its alerts change.
+// it). While it is on, only its name, its length, until when it repeats, what comes after and its alerts change.
 func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
 		writeErr(w, http.StatusForbidden, errors.New("tasks are changed in Labs"))
@@ -725,7 +725,7 @@ func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 			req.Radio = old.Radio
 		}
 		if !sameWork(old, req.Booking) {
-			writeErr(w, http.StatusConflict, errors.New("it is on now: only its length and what comes after can change. Stop it first to change the rest"))
+			writeErr(w, http.StatusConflict, errors.New("it is on now: only its length, until when it repeats and what comes after can change. Stop it first to change the rest"))
 			return
 		}
 	}
@@ -756,6 +756,7 @@ func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 }
 
 // sameWork says whether two bookings have the same radio do the same from the same time.
+// How long they repeat may differ: that does not touch the one that is on.
 func sameWork(a, b booking.Booking) bool {
 	return a.Tool == b.Tool && maps.Equal(a.Settings, b.Settings) && a.Start.Equal(b.Start) && a.Radio == b.Radio && a.Repeat == b.Repeat && a.Zone == b.Zone &&
 		a.FreqHz == b.FreqHz && a.Mode == b.Mode && a.Decoder == b.Decoder && a.LowHz == b.LowHz && a.HighHz == b.HighHz && a.PickHz == b.PickHz && a.Trigger == b.Trigger

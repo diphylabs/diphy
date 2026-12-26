@@ -86,6 +86,69 @@ func TestEvery(t *testing.T) {
 	}
 }
 
+// Until when a repeat goes on.
+func TestUntil(t *testing.T) {
+	now := at("2026-12-26 12:00")
+	for _, c := range []struct {
+		start, repeat, zone, until string
+		times                      int
+		last                       string
+	}{
+		{"2026-12-26 14:00", "20m", "UTC", "2026-12-26 15:00", 3, "2026-12-26 14:40"}, // not at 15:00
+		{"2026-12-26 14:00", "20m", "UTC", "2026-12-26 15:01", 4, "2026-12-26 15:00"}, // it began, so it ends
+		{"2026-12-26 14:00", "20m", "UTC", "2026-12-26 14:01", 1, "2026-12-26 14:00"},
+		{"2026-12-26 14:00", Daily, "UTC", "2027-01-02 14:00", 7, "2027-01-01 14:00"},
+		{"2026-12-26 14:00", Weekly, "UTC", "2027-01-02 23:59", 2, "2027-01-02 14:00"},
+		{"2027-03-26 19:00", Daily, "Europe/Brussels", "2027-03-28 18:30", 3, "2027-03-28 18:00"}, // the clock changed
+		{"2027-10-29 18:00", Daily, "Europe/Brussels", "2027-10-31 18:30", 2, "2027-10-30 18:00"}, // and back
+	} {
+		until := at(c.until)
+		b := Booking{Tool: "observatory", Start: at(c.start), Minutes: 10, Repeat: c.repeat, Zone: c.zone, Until: &until}
+		if err := b.Check(now); err != nil {
+			t.Fatal(c, err)
+		}
+		last, n, ok := b.Last()
+		if !ok || n != c.times || !last.Start.Equal(at(c.last)) {
+			t.Errorf("%v: %d times, the last %v", c, n, last)
+		}
+		all := b.Slots(now, now.AddDate(2, 0, 0), 1000)
+		if len(all) != n || all[n-1] != last {
+			t.Errorf("%v: %d slots, the last %v", c, len(all), all[len(all)-1])
+		}
+		if s, ok := b.Next(last.End.Add(-time.Second)); !ok || s != last {
+			t.Errorf("%v: during the last: %v %v", c, s, ok)
+		}
+		if s, ok := b.Next(last.End); ok {
+			t.Errorf("%v: goes on: %v", c, s)
+		}
+		// Its radio is free for others from then on.
+		if _, _, met := Meet(b, Booking{Start: last.Start.Add(b.step()), Minutes: 10}, now); met {
+			t.Errorf("%v: still has its radio", c)
+		}
+	}
+
+	b := Booking{Tool: "observatory", Start: at("2026-12-26 14:00"), Minutes: 10, Repeat: "1h"}
+	if _, _, ok := b.Last(); ok {
+		t.Error("one that goes on has a last time")
+	}
+	for until, ok := range map[string]bool{"2026-12-26 14:00": false, "2026-12-26 13:00": false, "2026-12-26 14:01": true, "2040-01-01 00:00": false} {
+		b, u := b, at(until)
+		b.Until = &u
+		if err := b.Check(now); (err == nil) != ok {
+			t.Errorf("until %s: %v", until, err)
+		}
+	}
+	u := at("2026-12-26 11:30") // it stopped
+	b.Start, b.Until = at("2026-12-26 09:00"), &u
+	if b.Check(now) == nil {
+		t.Error("one that is over: accepted")
+	}
+	b.Start, b.Repeat = at("2026-12-26 14:00"), Once
+	if err := b.Check(now); err != nil || b.Until != nil {
+		t.Errorf("once: %v until %v", err, b.Until)
+	}
+}
+
 func TestMeetEvery(t *testing.T) {
 	now := at("2026-12-25 12:00")
 	hourly := Booking{Start: at("2026-12-26 00:00"), Minutes: 10, Repeat: "1h"}
@@ -121,8 +184,15 @@ func TestMeetEveryMinute(t *testing.T) {
 		for i := range two {
 			b := Booking{Start: now.Add(time.Duration(rnd.IntN(300)) * time.Minute), Repeat: repeats[rnd.IntN(len(repeats))], Zone: "UTC"}
 			b.Minutes = 1 + rnd.IntN(max(4, b.every()/3))
+			if rnd.IntN(3) == 0 {
+				u := b.Start.Add(time.Duration(1+rnd.IntN(600)) * time.Minute)
+				b.Until = &u
+			}
 			for s, n := now, rnd.IntN(4); n > 0; n-- { // the first few are left out
-				x, _ := b.Next(s)
+				x, ok := b.Next(s)
+				if !ok {
+					break
+				}
 				b.Off, s = append(b.Off, x.Start), x.End
 			}
 			two[i] = b

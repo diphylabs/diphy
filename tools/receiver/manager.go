@@ -72,7 +72,7 @@ func (m *Manager) Sync(radios []owrx.Radio) {
 		}
 		if _, ok := m.held[r.Name]; !ok {
 			if m.leaving[r.Name] || m.Busy != nil && m.Busy(r.Name) {
-				waiting[r.Name] = "a watch is ending on it"
+				waiting[r.Name] = "a task is ending on it"
 				continue
 			}
 			if _, err := m.Leases.Acquire(r.Name, Holder, "receiver"); err != nil {

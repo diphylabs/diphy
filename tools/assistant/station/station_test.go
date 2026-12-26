@@ -14,13 +14,15 @@ import (
 
 func TestTopics(t *testing.T) {
 	for q, want := range map[string][]Topic{
+		"How many tasks are on the platform?":          {Watches},
+		"What is in the planner today?":                {Watches},
 		"How many watches are on the platform?":        {Watches},
 		"How many alerts were there in the past 24h?":  {Alerts, Watches},
 		"Which radios are connected right now?":        {Radios},
 		"What was heard today?":                        {Heard},
 		"Is Aircraft running?":                         {Heard, Tools},
 		"How do I give a radio to a tool?":             nil, // how to, not what is
-		"How do I add a watch?":                        nil,
+		"How do I add a task?":                         nil,
 		"Tune the Receiver":                            nil,
 		"How many aircraft did the station see today?": {Heard},
 		"what aircraft are on the air now?":            {OnAirOf("aircraft")},
@@ -34,7 +36,7 @@ func TestTopics(t *testing.T) {
 	if got := Topics("is anything wrong?", "What was heard today?"); !slices.Equal(got, []Topic{Tools, Radios}) {
 		t.Errorf("health after another question: %v", got)
 	}
-	if got := Topics("and the paused ones?", "How many watches are there?"); !slices.Equal(got, []Topic{Watches}) {
+	if got := Topics("and the paused ones?", "How many tasks are there?"); !slices.Equal(got, []Topic{Watches}) {
 		t.Errorf("follow-up: %v", got)
 	}
 }
@@ -71,10 +73,10 @@ func TestSections(t *testing.T) {
 	c := &Client{Labs: ts.URL, Now: func() time.Time { return now }}
 	got := c.Sections(context.Background(), []Topic{Watches, Alerts, Heard, Tools, Radios})
 	want := []string{
-		"The Watchlist has 2 watches. 1 of them is paused and 1 active. Together they raised 173 alerts in the last 24 hours.",
-		`Watch "Band 433" (active): 173 alerts in the last 24 hours, the last 6 minutes ago, 1 thing on the air now.`,
-		`Watch "PMR" (paused): 0 alerts in the last 24 hours.`,
-		"got 180 alerts in the last 24 hours: 2 exposure above the limits, 177 watched things that came on the air, 1 watched things that went quiet.",
+		"The Planner has 2 tasks. 1 of them is paused and 1 active. Together they raised 173 alerts in the last 24 hours.",
+		`Task "Band 433" (active): 173 alerts in the last 24 hours, the last 6 minutes ago, 1 thing on the air now.`,
+		`Task "PMR" (paused): 0 alerts in the last 24 hours.`,
+		"got 180 alerts in the last 24 hours: 2 exposure above the limits, 177 things a task looks for that came on the air, 1 things a task looks for that went quiet.",
 		"The Logbook has 18 things on record. 12 things were heard in the last 24 hours, and 3 of them for the first time.",
 		"In the last 24 hours: 26 aircraft seen.",
 		"2 tools and connectors are running: Aircraft (1 of 1 radio working), Logbook.",
@@ -195,7 +197,7 @@ func TestWatchesAtSetTimes(t *testing.T) {
 	}))
 	defer ts.Close()
 	got := (&Client{Labs: ts.URL}).Sections(context.Background(), []Topic{Watches})[0].Text
-	for _, want := range []string{"The Watchlist has 2 watches. 1 of them is paused and 1 active. Together they raised 2 alerts", "1 watch takes a radio at set times and raises no alerts."} {
+	for _, want := range []string{"The Planner has 2 tasks. 1 of them is paused and 1 active. Together they raised 2 alerts", "1 task takes a radio at set times and raises no alerts."} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q is not in:\n%s", want, got)
 		}

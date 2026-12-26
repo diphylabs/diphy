@@ -184,7 +184,7 @@ Diphy.view({ mount: $('view-mount'), keys: '<kbd>R</kbd> Radios<br><kbd>' + Diph
 Howto.button('labs', $('howto-mount'));
 
 // ---------------------------------------------------------------- launcher
-// The home page's sections: Labs itself (System: the Logbook, the Watchlist and the radios), then the tools, then the connectors
+// The home page's sections: Labs itself (System: the Logbook, the Planner and the radios), then the tools, then the connectors
 // (what links the station to something outside it). Each keeps its own order and cards per row.
 const SECTIONS = [
   { id: 'system', name: 'System', key: 'system', has: t => t.group === 'System', empty: 'Nothing here yet.' },
@@ -529,9 +529,9 @@ const LIVE_FETCH = {
   watch: async () => {
     const [{ watches = [] }, { bookings = [] }] = await Promise.all([getJSON('/api/labs/watches'), getJSON('/api/labs/bookings')]);
     const all = watches.filter(w => !w.booking).length + bookings.filter(b => b.next).length; // all the time, and at set times
-    if (!all) return 'Nothing watched yet';
+    if (!all) return 'No tasks yet';
     const n = watches.reduce((a, w) => a + w.alerts_24h, 0);
-    return `<b>${all}</b> ${all === 1 ? 'watch' : 'watches'} · ${n.toLocaleString()} ${n === 1 ? 'alert' : 'alerts'} today`;
+    return `<b>${all}</b> ${all === 1 ? 'task' : 'tasks'} · ${n.toLocaleString()} ${n === 1 ? 'alert' : 'alerts'} today`;
   },
   receiver: async p => {
     const { radios = [] } = await getJSON(p + 'api/radios');
@@ -650,7 +650,7 @@ const TOUR = [
     body: '<p>Every tool listens through a radio. Click here, or press <kbd>R</kbd> on any page, to see your radios and what each one is doing.</p>' +
       '<p>To give a radio to a tool, open the radio and pick the tool under <b>Used by</b>. It switches over in a few seconds. A radio on another computer is added under <b>Radio hosts</b>.</p>' },
   { at: 'section[data-sec="system"]', title: 'System',
-    body: '<p>Labs itself. The <b>Logbook</b> keeps everything every tool has heard, and you can search it. The <b>Watchlist</b> tells you when something you chose comes on the air. The <b>Radios</b> card opens the same radios menu.</p>' },
+    body: '<p>Labs itself. The <b>Logbook</b> keeps everything every tool has heard, and you can search it. The <b>Planner</b> says what each radio does and when, and tells you when something you chose comes on the air. The <b>Radios</b> card opens the same radios menu.</p>' },
   { at: 'section[data-sec="tools"]', title: 'Tools',
     body: '<p>One card per tool, with what it sees right now. Click a card to open the tool.</p>' +
       '<p>Working tools come first. A grey card says what it is missing, and when that is a radio, <b>Assign a radio</b> on the card fixes it from here.</p>' },

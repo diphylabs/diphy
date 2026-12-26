@@ -18,7 +18,7 @@ import (
 	"diphy/internal/core/events"
 )
 
-// The Watchlist's looks at the record, on PostgreSQL: events come in as the tools send
+// The Planner's looks at the record, on PostgreSQL: events come in as the tools send
 // them (through the event log), watches are made and changed through the API, and time
 // passes by moving the record back. DIPHY_TEST_DATABASE_URL names a database these tests
 // may empty, e.g. postgres://postgres:test@localhost:55439/watchtest?sslmode=disable.
@@ -32,7 +32,7 @@ type watchBench struct {
 func newWatchBench(t *testing.T) *watchBench {
 	dsn := os.Getenv("DIPHY_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DIPHY_TEST_DATABASE_URL not set: the Watchlist's looks need PostgreSQL")
+		t.Skip("DIPHY_TEST_DATABASE_URL not set: the Planner's looks need PostgreSQL")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -78,7 +78,7 @@ func (b *watchBench) entity(key string) events.Entity {
 	return e
 }
 
-// add makes a watch through the API, as the Watchlist's form does.
+// add makes a watch through the API, as the Planner's form does.
 func (b *watchBench) add(body map[string]any) *events.Watch {
 	j, _ := json.Marshal(body)
 	rec := httptest.NewRecorder()
@@ -104,7 +104,7 @@ func (b *watchBench) change(w *events.Watch, body map[string]any) {
 	}
 }
 
-// look runs the Watchlist's loop once, as RunWatch does, and returns the alerts it raised.
+// look runs the Planner's loop once, as RunWatch does, and returns the alerts it raised.
 func (b *watchBench) look() []events.Event {
 	b.s.watchPass()
 	b.s.Events.Flush()
@@ -179,7 +179,7 @@ func bandActive(at time.Time) events.Event {
 }
 
 // A band alerts on each signal coming on the air in it, and when it goes quiet, however the
-// Watchlist was given it: from its row in the Logbook (by id), from its own Logbook view
+// Planner was given it: from its row in the Logbook (by id), from its own Logbook view
 // (kind and range, as the Observatory's link opens it), or with every band.
 func TestWatchBandWays(t *testing.T) {
 	for _, way := range []string{"entity", "band view", "all bands"} {

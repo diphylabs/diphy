@@ -229,7 +229,7 @@
       const mine = radios.filter(d => d.assigned_to === t.id), lent = mine.filter(d => d.loan && d.loan.tool !== t.id);
       if (lent.length && lent.length === mine.length) {
         const l = lent[0].loan;
-        return ['idle', 'radio lent', `${lent[0].label || lent[0].name} is with the watch “${l.job.name}” and comes back at ${new Date(l.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`];
+        return ['idle', 'radio lent', `${lent[0].label || lent[0].name} is with the task “${l.job.name}” and comes back at ${new Date(l.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`];
       }
       if (mine.length) return ['warn', 'radio offline', `${mine.map(d => d.label || d.name).join(', ')}: not reachable (is its radio host running?).`];
       return ['warn', 'no radio', `No radio assigned: in the radios menu, set Used by → ${t.name}.`];
@@ -377,7 +377,7 @@
   // ---------------------------------------------------------------- the alerts bell
   // A bell in the header with what deserves attention in the last 24 hours: aircraft and drone
   // emergencies, vessels in distress, collars in mortality mode, exposure above the limits, and
-  // what the Watchlist saw. Its count is what came since this browser last opened it. Every
+  // what the Planner saw. Its count is what came since this browser last opened it. Every
   // page's View menu adds one; it stays hidden where Labs does not answer (a tool on its own).
   // Once someone turns them on in the bell, what arrives in it also shows as browser notifications,
   // from every open Labs page. Pages open side by side all look: a notification tagged with its
@@ -388,9 +388,9 @@
   const READ_KEY = 'diphy.alerts.read', NOTIFY_KEY = 'diphy.watch.notify', SEEN_KEY = 'diphy.watch.seen';
   const BELL = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" ' +
     'stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>';
-  const SOURCE = { watch: 'Watchlist' };
+  const SOURCE = { watch: 'Planner' };
   const sourceOf = v => SOURCE[v.source] || (v.source || '').replace(/^./, c => c.toUpperCase());
-  const hrefOf = v => v.entity_id ? `/logbook/?id=${v.entity_id}` : v.source === 'watch' ? '/watch/' : '';
+  const hrefOf = v => v.entity_id ? `/logbook/?id=${v.entity_id}` : v.source === 'watch' ? '/planner/' : '';
   const escHTML = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const since = t => {
     const s = (Date.now() - Date.parse(t)) / 1000;
@@ -431,7 +431,7 @@
         title="Alerts, last 24 hours${o.key ? ` (${o.key})` : ''}">${BELL}<span class="alerts-n" hidden></span></button>
       <div class="pop alerts-pop" role="dialog" aria-label="Alerts" hidden>
         <section><h2>Alerts <span class="h4-note">last 24 hours</span></h2><ul class="alerts-list"><li class="alerts-empty">Looking…</li></ul></section>
-        <section class="alerts-foot"><a href="/watch/">Open the Watchlist</a><button type="button" class="alerts-notify" hidden></button></section>
+        <section class="alerts-foot"><a href="/planner/">Open the Planner</a><button type="button" class="alerts-notify" hidden></button></section>
       </div>`;
     const button = wrap.querySelector('.alerts-btn'), pop = wrap.querySelector('.alerts-pop'), badge = wrap.querySelector('.alerts-n');
     const ul = wrap.querySelector('.alerts-list'), notify = wrap.querySelector('.alerts-notify');

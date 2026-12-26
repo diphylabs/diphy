@@ -175,7 +175,7 @@ svg { font-family: var(--text); }
       <text class="t-sub" x="826" y="434"><tspan class="t-mono">/ui/</tspan> · <tspan class="t-mono">/map/</tspan> · served offline</text>
       <rect class="inner" x="814" y="452" width="192" height="48" rx="5"/>
       <text class="t-row" x="826" y="471">Own pages</text>
-      <text class="t-sub" x="826" y="488">Logbook · Watchlist · Handbook</text>
+      <text class="t-sub" x="826" y="488">Logbook · Planner · Handbook</text>
 
       <!-- Browser side -->
       <rect class="box" x="1050" y="84" width="140" height="56" rx="7"/>

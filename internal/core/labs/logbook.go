@@ -47,7 +47,7 @@ const (
 		FROM (SELECT upper(coalesce(nullif(attrs->>'modulation', ''), nullif(attrs->>'mode', ''))) AS m) mm)`
 	bwSQL    = `nullif(CASE WHEN jsonb_typeof(attrs->'bandwidth_hz') = 'number' THEN (attrs->>'bandwidth_hz')::float8 END, 0)`
 	heardSQL = `(SELECT count(*) FROM events ev WHERE ev.entity_id = entities.id AND ` + heardOnly + `)`
-	// heardOnly leaves out the Watchlist's alerts and the Observatory's signal.logged,
+	// heardOnly leaves out the Planner's alerts and the Observatory's signal.logged,
 	// signal.named and band.logged (someone picking or naming a signal, or saving a band):
 	// they are on an entry's timeline but not times it was heard.
 	heardOnly = `source IS DISTINCT FROM '` + watchSource + `' AND coalesce(kind, '') NOT IN ('signal.logged', 'signal.named', 'band.logged')`

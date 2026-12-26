@@ -22,8 +22,8 @@ func TestDirect(t *testing.T) {
 	if got := Direct("What is Aircraft for?", book, nil); !strings.HasSuffix(got, "[1]") {
 		t.Fatalf("%q", got)
 	}
-	now := []station.Section{{Title: "Station now: the Watchlist", Text: "Read from the station at 05:30 UTC.\nThe Watchlist has 2 watches."}}
-	if got := Direct("how many watches?", book, now); got != "The Watchlist has 2 watches. [4]" {
+	now := []station.Section{{Title: "Station now: the Planner", Text: "Read from the station at 05:30 UTC.\nThe Planner has 2 tasks."}}
+	if got := Direct("how many tasks?", book, now); got != "The Planner has 2 tasks. [4]" {
 		t.Fatalf("%q", got)
 	}
 	if Direct("anything", nil, nil) != Unknown {

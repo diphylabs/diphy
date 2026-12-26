@@ -418,7 +418,7 @@ Howto.button('observatory', document.getElementById('howto-mount'));
           <h2 id="st-title"></h2>
           <button id="st-receiver" class="icon" aria-label="Play in the Receiver" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1 L9 5 L2 9 Z"/></svg></button>
           <button id="st-log" class="icon" aria-label="Log this band" aria-pressed="false"></button>
-          <button id="st-watch" class="icon" aria-label="Watch this band" aria-pressed="false"></button>
+          <button id="st-watch" class="icon" aria-label="Alert me to this band" aria-pressed="false"></button>
           <button id="st-zoom" class="icon" aria-label="Zoom to this band" title="Zoom the spiral to this band">⤢</button>
           <button id="st-unlock" class="icon" aria-label="Unlock this band" title="Unlock this band">✕</button>
         </div>
@@ -470,12 +470,12 @@ Howto.button('observatory', document.getElementById('howto-mount'));
 <script>
 "use strict";
 
-// Watch (see “Watch: alerts from the Watchlist”): the glasses, the Logbook keys of bands and
-// signals, and which of them have a watch on them.
+// Alert me (see “Alert me: tasks in the Planner”): the glasses, the Logbook keys of bands and
+// signals, and which of them have a task on them.
 const GLASSES = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.5" cy="15" r="3.5"/><circle cx="17.5" cy="15" r="3.5"/><path d="M10 15c1.3-1.2 2.7-1.2 4 0M3 15l2-8h2.5M21 15l-2-8h-2.5"/></svg>';
 const bandKey = L => `observatory/band/${Math.round(L.lo)}-${Math.round(L.hi)}`;
 const signalKey = id => `observatory/signal/${id}`;
-const watched = new Map(); // Logbook key of a band or signal → the id of a watch on it
+const watched = new Map(); // Logbook key of a band or signal → the id of a task on it
 
 // ---------------------------------------------------------------- constants
 const F_MIN = 500e3, F_MAX = 2e9;
@@ -944,7 +944,7 @@ function renderLatest() {
   document.getElementById('latest').innerHTML = rows.map(s => `
     <tr data-sig="${s.id}"><td><span class="dot ${s.active ? 'on' : ''}"></span></td>
       <td>${fmtF(s.fc, s.bw / 10)}</td><td>${fmtBW(s.bw)}</td><td>${fmtDb(s.cur, 0)}</td>
-      <td class="lbl" title="${esc(s.mod + (s.iq ? '\nIQ: ' + s.iq : ''))}"><span style="color:${svcOf(s).color}">■</span> ${esc(s.label)}${srcBadge(s.src, s.score)}${watched.has(signalKey(s.id)) ? '<span class="logged" title="In the Logbook, with a watch on it">watched</span>' : s.logged ? '<span class="logged" title="In the Logbook">logged</span>' : ''}</td><td class="ago">${ago(s.first)}</td></tr>`).join('')
+      <td class="lbl" title="${esc(s.mod + (s.iq ? '\nIQ: ' + s.iq : ''))}"><span style="color:${svcOf(s).color}">■</span> ${esc(s.label)}${srcBadge(s.src, s.score)}${watched.has(signalKey(s.id)) ? '<span class="logged" title="In the Logbook, with a task on it">task</span>' : s.logged ? '<span class="logged" title="In the Logbook">logged</span>' : ''}</td><td class="ago">${ago(s.first)}</td></tr>`).join('')
     || '<tr><td colspan="6" class="lbl">No signals detected yet.</td></tr>';
 }
 document.getElementById('latest').addEventListener('click', e => {
@@ -1923,7 +1923,7 @@ function receiverLink(L) {
 // Log: the open band as a Logbook entry (kind "band"), named after the allocation that
 // holds it, if one does, so the record keeps when it is busy. The Logbook's book icon, with
 // a plus; with a check once logged. Pressed again, it takes the band out of the Logbook,
-// with its record and the watches on it. Watch (the glasses, below) logs it too, and adds alerts.
+// with its record and the tasks on it. Alert me (the glasses, below) logs it too, and adds alerts.
 const BOOK = '<path d="M3 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H3zM19 11v6h-4a2 2 0 0 0-2 2V7a2 2 0 0 1 2-2h1"/>';
 const BOOK_ICON = {
   add: `<svg viewBox="0 0 24 24" aria-hidden="true">${BOOK}<path d="M20 2v6M17 5h6"/></svg>`,
@@ -1944,8 +1944,8 @@ function renderBandLog() {
   const wb = document.getElementById('st-watch'), wid = watched.get(bandKey(L));
   wb.innerHTML = GLASSES;
   wb.setAttribute('aria-pressed', String(!!wid));
-  wb.setAttribute('aria-label', wid ? 'Watched: stop watching this band' : 'Watch this band');
-  wb.title = wid ? 'Watched. Click to stop watching it (it stays in the Logbook)' : 'Watch this band: get an alert when a signal comes on the air in it, or when it goes quiet (it is logged too)';
+  wb.setAttribute('aria-label', wid ? 'On a task: stop alerts on this band' : 'Alert me to this band');
+  wb.title = wid ? 'On a task. Click to stop its alerts (it stays in the Logbook)' : 'Alert me to this band: a task that tells you when a signal comes on the air in it, or when it goes quiet (it is logged too)';
 }
 async function logBand(L) {
   if (L.logged) return;
@@ -1960,13 +1960,13 @@ async function unlogBand(L) {
   if (!r.ok) throw new Error((await r.json()).error);
   for (const x of state.locks) if (bandKey(x) === bandKey(L)) x.logged = false;
   renderBandLog();
-  setTimeout(loadWatched, 5000); // its watches go with it, once Labs has the news
+  setTimeout(loadWatched, 5000); // its tasks go with it, once Labs has the news
 }
 document.getElementById('st-log').addEventListener('click', async () => {
   const L = study.lock, b = document.getElementById('st-log');
   if (!L || b.disabled) return;
   if (L.logged && !confirm(`Take “${bandName(L)}” out of the Logbook?\n\nIts record of when it was busy goes with it${
-    watched.has(bandKey(L)) ? ', and so does the watch on it' : ''}. The band stays locked here.`)) return;
+    watched.has(bandKey(L)) ? ', and so does the task on it' : ''}. The band stays locked here.`)) return;
   b.disabled = true;
   try { await (L.logged ? unlogBand(L) : logBand(L)); } catch (err) { alert((L.logged ? 'Could not take the band out of the Logbook: ' : 'Could not log the band: ') + err.message); }
   b.disabled = false;
@@ -1983,11 +1983,11 @@ document.getElementById('st-watch').addEventListener('click', async () => {
   watchIt(bandKey(L), { kind: 'band', name: bandName(L), lo: Math.round(L.lo), hi: Math.round(L.hi), lock: L.sid || 0 });
 });
 
-// ---------------------------------------------------------------- Watch: alerts from the Watchlist
-// A band or a signal is watched by a watch on its Logbook entry. Watch opens the Watchlist's
-// form for it in the Watchlist's tab, with what it takes to log it: nothing is logged until
-// the watch is made there (Start watching logs it first, if it is not logged yet). Once it is
-// watched, the glasses are pressed, and pressing them again stops watching it.
+// ---------------------------------------------------------------- Alert me: tasks in the Planner
+// A band or a signal is watched by a task on its Logbook entry. Alert me opens the Planner's
+// form for it in the Planner's tab, with what it takes to log it: nothing is logged until
+// the task is made there (Start the task logs it first, if it is not logged yet). Once it is
+// watched, the glasses are pressed, and pressing them again stops its alerts.
 // GLASSES, bandKey, signalKey and watched are at the top of the script: the tables use them as they first draw.
 const getJSON = async url => { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); };
 async function loadWatched() {
@@ -2010,9 +2010,9 @@ async function loadWatched() {
 // what: { kind, name } and the band's lo, hi and lock, or the signal's id.
 function watchIt(key, what) {
   const id = watched.get(key);
-  window.open(id ? `/watch/?w=${id}` : '/watch/?' + new URLSearchParams({ key, ...what, name: what.name.slice(0, 64) }), 'diphy-watch');
+  window.open(id ? `/planner/?w=${id}` : '/planner/?' + new URLSearchParams({ key, ...what, name: what.name.slice(0, 64) }), 'diphy-planner');
 }
-// Takes the entry out of every watch on it: a watch on it alone is deleted, one on more
+// Takes the entry out of every task on it: a task on it alone is deleted, one on more
 // entries keeps the others. The entry stays in the Logbook.
 async function unwatchIt(key, name) {
   const send = async (method, url, body) => {
@@ -2025,19 +2025,19 @@ async function unwatchIt(key, name) {
     if (!e) return;
     const ws = ((await getJSON('/api/labs/watches')).watches || []).filter(w => !w.booking && (new URLSearchParams(w.query).get('entity') || '').split(',').includes(String(e.id)));
     if (!ws.length || !confirm(ws.length === 1 && ws[0].query === `entity=${e.id}`
-      ? `Stop watching “${name}”?\n\nIts watch “${ws[0].name}” is deleted. It stays in the Logbook.`
-      : `Stop watching “${name}”?\n\nIt is taken out of ${ws.length === 1 ? `the watch “${ws[0].name}”` : `${ws.length} watches`}. It stays in the Logbook.`)) return;
+      ? `Stop alerts on “${name}”?\n\nIts task “${ws[0].name}” is deleted. It stays in the Logbook.`
+      : `Stop alerts on “${name}”?\n\nIt is taken out of ${ws.length === 1 ? `the task “${ws[0].name}”` : `${ws.length} tasks`}. It stays in the Logbook.`)) return;
     for (const w of ws) {
       const q = new URLSearchParams(w.query), left = q.get('entity').split(',').filter(id => id && id !== String(e.id));
       if (!left.length) await send('DELETE', `/api/labs/watches/${w.id}`);
       else { q.set('entity', left.join(',')); await send('PATCH', `/api/labs/watches/${w.id}`, { query: q.toString() }); }
     }
-  } catch (err) { alert('Could not stop watching it: ' + err.message); }
+  } catch (err) { alert('Could not stop its alerts: ' + err.message); }
   await loadWatched();
 }
 loadWatched();
 setInterval(loadWatched, 30000);
-addEventListener('focus', () => { loadWatched(); loadLocks(); }); // back from the Watchlist, where a watch (and its log) was just made
+addEventListener('focus', () => { loadWatched(); loadLocks(); }); // back from the Planner, where a task (and its log) was just made
 
 function renderReceiver() {
   const b = document.getElementById('st-receiver'), L = study.lock;
@@ -2115,7 +2115,7 @@ async function loadSelSignals() {
 setInterval(() => { if (!state.paused) loadSelSignals(); }, 5000);
 setInterval(() => { if (sel.identifying.size) loadSelSignals(); }, 1500);
 
-// A signal's buttons: lock it, identify it (a fingerprint of its modulation), log it (the Logbook's book), watch it (the glasses).
+// A signal's buttons: lock it, identify it (a fingerprint of its modulation), log it (the Logbook's book), get alerts on it (the glasses).
 const ROW_ICON = {
   lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
   id: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 7.5A7.5 7.5 0 0 1 19.5 12v1M4.5 11a7.5 7.5 0 0 0-.3 2M8 13.5a4 4 0 0 1 8-.5v1.5a12 12 0 0 1-1 4.5M12 13v1.5a9 9 0 0 1-2.5 6M8 17.5a10 10 0 0 1-.8 2.5"/></svg>',
@@ -2133,8 +2133,8 @@ const sigRow = s => `
       <td class="ibs"><button class="ib" data-lock="${s.id}" aria-label="Lock" title="Lock exactly this emitter">${ROW_ICON.lock}</button>
         <button class="ib ${sel.identifying.has(s.id) ? 'busy' : ''}" data-ident="${s.id}" aria-label="Identify" title="Identify: record this signal for a moment and fingerprint its modulation (pauses that scanner's sweep briefly)">${sel.identifying.has(s.id) ? '…' : ROW_ICON.id}</button>
         ${`<button class="ib" data-log="${s.id}" aria-pressed="${!!s.logged}" aria-label="${s.logged ? 'Logged' : 'Log'}" title="${s.logged ? 'In the Logbook, kept up to date from here. Click to take it out of the Logbook.' : 'Log: put this signal in the Logbook and keep it up to date from here, without alerts'}">${BOOK_ICON[s.logged ? 'done' : 'add']}</button>`}
-        ${watched.has(signalKey(s.id)) ? `<button class="ib" data-watch="${s.id}" aria-pressed="true" aria-label="Watched: stop watching it" title="Watched. Click to stop watching it (it stays in the Logbook)">${GLASSES}</button>` :
-          `<button class="ib" data-watch="${s.id}" aria-pressed="false" aria-label="Watch" title="Watch: get an alert when it comes on the air, is identified or goes quiet (it is logged too)">${GLASSES}</button>`}</td>
+        ${watched.has(signalKey(s.id)) ? `<button class="ib" data-watch="${s.id}" aria-pressed="true" aria-label="On a task: stop its alerts" title="On a task. Click to stop its alerts (it stays in the Logbook)">${GLASSES}</button>` :
+          `<button class="ib" data-watch="${s.id}" aria-pressed="false" aria-label="Alert me" title="Alert me: a task that tells you when it comes on the air, is identified or goes quiet (it is logged too)">${GLASSES}</button>`}</td>
     </tr>`;
 function renderSelTable() {
   const rows = sel.rows, total = Math.max(sel.total, rows.length);
@@ -2170,7 +2170,7 @@ async function setSignalLogged(s, logged) {
   const ls = sigById.get(s.id);
   if (ls) ls.logged = upd.logged;
   renderSigTables(); renderLatest();
-  if (!logged) setTimeout(loadWatched, 5000); // its watches go with it, once Labs has the news
+  if (!logged) setTimeout(loadWatched, 5000); // its tasks go with it, once Labs has the news
 }
 function refreshSelDots() {
   for (const el of document.querySelectorAll('#st-table .dot, #st-sigs .dot')) {
@@ -2393,7 +2393,7 @@ function onSigClick(e) {
     const s = sigOf(+logBtn.dataset.log);
     if (!s || logBtn.disabled) return;
     if (s.logged && !confirm(`Take “${s.label || fmtF(s.center_hz, s.bandwidth_hz / 10)}” out of the Logbook?\n\nWhat it logged goes with it${
-      watched.has(signalKey(s.id)) ? ', and so does the watch on it' : ''}.`)) return;
+      watched.has(signalKey(s.id)) ? ', and so does the task on it' : ''}.`)) return;
     logBtn.disabled = true;
     setSignalLogged(s, !s.logged).catch(err => { logBtn.disabled = false; alert((s.logged ? 'Could not stop logging it: ' : 'Could not log it: ') + err.message); });
     return;

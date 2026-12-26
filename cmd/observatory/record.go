@@ -15,7 +15,7 @@ import (
 	"diphy/tools/observatory/model"
 )
 
-// Recording for the Watchlist: a watch with Record makes the Observatory record the
+// Recording for the Planner: a watch with Record makes the Observatory record the
 // IQ of the signals it covers the moment they come on the air (signal.new, or
 // signal.active after going quiet), and of every signal coming on the air in a
 // band it watches. What a watch starts to cover while it is already on the air (a
@@ -133,7 +133,7 @@ func (w *watchRecorder) onAirNow(r labs.RecordRule, newSigs []uint, newBands [][
 		if !w.take(r.Watch, r.PerHour) {
 			return
 		}
-		w.queue(r.Watch, r.Name, s.ID, s.Fc, band, "on the air when the watch started recording it")
+		w.queue(r.Watch, r.Name, s.ID, s.Fc, band, "on the air when the task started recording it")
 	}
 }
 
@@ -169,10 +169,10 @@ func (w *watchRecorder) queue(watch uint, name string, id uint, fc float64, band
 			w.taken[watch] = t[:len(t)-1]
 		}
 		w.mu.Unlock()
-		slog.Warn("IQ recording for a watch not queued", "watch", name, "signal", id, "err", err)
+		slog.Warn("IQ recording for a task not queued", "task", name, "signal", id, "err", err)
 		return
 	}
-	slog.Info("IQ recording for a watch", "watch", name, "signal", id, "fc_hz", int64(fc), "why", why)
+	slog.Info("IQ recording for a task", "task", name, "signal", id, "fc_hz", int64(fc), "why", why)
 }
 
 // signal is a signal coming on the air: it is recorded once for the first watch

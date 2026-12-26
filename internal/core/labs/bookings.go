@@ -565,7 +565,7 @@ func clash(b booking.Booking, others []booking.Booking) string {
 func (s *Server) bookingByID(id uint) (b booking.Booking, code int, err error) {
 	err = s.DB.First(&b, id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return b, http.StatusNotFound, errors.New("that watch was deleted")
+		return b, http.StatusNotFound, errors.New("that task was deleted")
 	}
 	return b, 500, err
 }
@@ -623,7 +623,7 @@ func (s *Server) agree(w http.ResponseWriter, req bookingReq, was *booking.Booki
 // once each of them is in "accept"; until then the answer is 409 with the plan.
 func (s *Server) addBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are made in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are made in Labs"))
 		return
 	}
 	req, err := s.readBooking(w, r)
@@ -656,7 +656,7 @@ func (s *Server) addBooking(w http.ResponseWriter, r *http.Request) {
 // it). While it is on, only its name, its length, what comes after and its alerts change.
 func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are changed in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are changed in Labs"))
 		return
 	}
 	id, err := pathID(r)
@@ -728,7 +728,7 @@ func sameWork(a, b booking.Booking) bool {
 // stops, and what it made is kept. With "undo", a time left out is on again.
 func (s *Server) skipBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are changed in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are changed in Labs"))
 		return
 	}
 	id, err := pathID(r)
@@ -764,7 +764,7 @@ func (s *Server) skip(id uint, start time.Time, undo bool) (code int, err error)
 	}
 	slot, ok := b.Next(start)
 	if !ok || !slot.Start.Equal(start) || !slot.End.After(time.Now()) {
-		return http.StatusBadRequest, errors.New("the watch is not on at that time")
+		return http.StatusBadRequest, errors.New("the task is not on at that time")
 	}
 	at := s.DB.Where("booking_id = ? AND start = ?", id, slot.Start)
 	if undo {
@@ -864,7 +864,7 @@ func (s *Server) logBands(b booking.Booking) ([]uint, error) {
 // what was recorded so far is kept.
 func (s *Server) deleteBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are deleted in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are deleted in Labs"))
 		return
 	}
 	id, err := pathID(r)
@@ -892,7 +892,7 @@ func (s *Server) removeBooking(id uint) error {
 // pauseBooking pauses or resumes a booking: {"paused": true}.
 func (s *Server) pauseBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
-		writeErr(w, http.StatusForbidden, errors.New("watches are changed in Labs"))
+		writeErr(w, http.StatusForbidden, errors.New("tasks are changed in Labs"))
 		return
 	}
 	id, err := pathID(r)
@@ -968,7 +968,7 @@ func (s *Server) setPaused(id uint, paused bool) (code int, err error) {
 // reportRun takes the Receiver's word on how a run is going. Its counts are added.
 func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 	if UserOf(r) != "" {
-		writeErr(w, http.StatusForbidden, errors.New("the Receiver says how a watch goes"))
+		writeErr(w, http.StatusForbidden, errors.New("the Receiver says how a task goes"))
 		return
 	}
 	id, err := pathID(r)
@@ -1004,7 +1004,7 @@ func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 	case res.Error != nil:
 		writeErr(w, 500, res.Error)
 	case res.RowsAffected == 0:
-		writeErr(w, http.StatusNotFound, errors.New("that watch was deleted"))
+		writeErr(w, http.StatusNotFound, errors.New("that task was deleted"))
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}

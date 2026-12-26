@@ -525,15 +525,23 @@ const Schedule = (() => {
       <button type="button" class="x" data-k="d-x" data-do="close" aria-label="Close">${X}</button></div>
       <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><div class="bk-acts">${acts.join('')}</div></section>`;
   }
+  // What one time of a task was, for the activity: [[label, HTML]].
+  function facts(x) {
+    const a = at(x.start), z = at(x.end), b = bookingOf(x.booking), d = radioOf(x.radio), long = Math.round((z - a) / MIN);
+    return [['When', `${esc(range(a, z))}<small>${[long >= 1 ? length(long) : '', b?.repeat ? repeats(b.repeat) : ''].filter(Boolean).join(', ')}</small>`],
+      x.radio && ['Radio', `${esc(radioName(x.radio))}${antennaOf(d) ? `<small>${esc(antennaOf(d))}</small>` : ''}`],
+      b && what(b) && [b.tool === 'receiver' ? 'Frequency' : 'Listened on', esc(what(b)) + (b.trigger === 'signal' ? '<small>only while there is a signal</small>' : '')]].filter(Boolean);
+  }
   // Whether what is being filled in, here or in the page's form, can be left; it is closed then.
   function leave() { if (F && !leaveForm() || !leaveEdit()) return false; F = null; PLAN = null; ASK = false; return true; }
   // Shows a task from the list or another page: { watch } or { booking }, or null for none.
   function pick(x) {
     if (!leave()) return;
+    Activity.close();
     SEL = x; render();
     if (x) { $('side').scrollTop = 0; if (innerWidth <= 1080) $('side').scrollIntoView({ block: 'nearest' }); }
   }
-  function select(s) { if (!leave()) return; SEL = { booking: s.booking, start: at(s.start) }; show(at(s.start)); render(); $('side').scrollTop = 0; if (innerWidth <= 1080) $('side').scrollIntoView({ block: 'nearest' }); }
+  function select(s) { if (!leave()) return; Activity.close(); SEL = { booking: s.booking, start: at(s.start) }; show(at(s.start)); render(); $('side').scrollTop = 0; if (innerWidth <= 1080) $('side').scrollIntoView({ block: 'nearest' }); }
   function show(a) { // moves the window when a time is outside it
     if (a >= from() && a < to() - SPAN * HOUR / 24) return;
     FROM = Math.floor((a - SPAN * HOUR / 4) / HOUR) * HOUR; load();
@@ -575,6 +583,7 @@ const Schedule = (() => {
   const nextQuarter = () => Math.ceil((Date.now() + 2 * MIN) / (15 * MIN)) * 15 * MIN;
   function openForm(o = {}) {
     if (!leaveEdit()) return;
+    Activity.close();
     F = { id: 0, tool: '', settings: {}, freq: '', as: '', from: null, trigger: 'time', start: nextQuarter(), minutes: 60, repeat: '', radio: '', then: '', alert: false, name: '', lo: 0, hi: 0, pass: null, group: '', passes: null, more: false, own: false, about: null, ...o };
     F.lane = F.radio; F.first = JSON.stringify(plain()); PLAN = null; SEL = null;
     show(F.start); renderBar(); renderForm(); whenChanged();
@@ -926,5 +935,5 @@ const Schedule = (() => {
     if (p.get('name')) o.name = p.get('name').slice(0, 64);
     openForm(o);
   }
-  return { open, select: pick, openAt: select, plan: planFor, about: () => !!F?.about, stateOf, made, range, hm, radioName, icon, logbook: id => { const b = bookingOf(id); return b ? whereTo(b, ' class="act"') : ''; }, bookings: () => BOOKINGS, refresh() { if (LOADED && !DRAG) { renderLanes(); renderSide(); } } };
+  return { open, select: pick, openAt: select, plan: planFor, about: () => !!F?.about, stateOf, made, facts, range, hm, radioName, icon, logbook: id => { const b = bookingOf(id); return b ? whereTo(b, ' class="act"') : ''; }, bookings: () => BOOKINGS, refresh() { if (LOADED && !DRAG) { renderLanes(); renderSide(); } } };
 })();

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* The Planner's activity: each time a task was on, with what it captured under it. */
 ol.activity { list-style: none; margin: 0; padding: 0; }
-ol.activity > li { padding: 12px 0; border-top: 1px solid var(--row-line); } ol.activity > li:first-child { border-top: 0; padding-top: 6px; } ol.activity > li.empty { color: var(--muted); }
+ol.activity > li { padding: 12px 0; border-top: 1px solid var(--row-line); } ol.activity > li:first-child { border-top: 0; padding-top: 6px; } ol.activity > li.ac { cursor: pointer; margin: 0 -8px; padding-left: 8px; padding-right: 8px; } ol.activity > li.ac:hover { background: var(--row-hover); } ol.activity > li.ac.sel { background: var(--sel-bg); } ol.activity .snds, ol.activity .pics { cursor: auto; }
+ol.activity > li.empty { color: var(--muted); }
 .ac-h { display: grid; grid-template-columns: 17px auto minmax(0, 1fr) auto; align-items: center; gap: 2px 9px; }
 .ac-h svg { color: var(--muted); }
 .ac-h .nm { all: unset; cursor: pointer; font-weight: 600; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 24px; line-height: 24px; max-width: 34ch; }
@@ -17,6 +18,15 @@ ol.activity > li { padding: 12px 0; border-top: 1px solid var(--row-line); } ol.
 .snd audio { flex: 0 1 340px; min-width: 200px; height: 32px; }
 .snd .ab { min-width: 0; font-variant-numeric: tabular-nums; } .snd .ab b { font-weight: 400; color: var(--text); } .snd .ab small { font-size: 12px; color: var(--muted); margin-left: 8px; }
 .ac-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 6px 0 0 26px; } ol.activity p.hint { padding: 4px 0 0 26px; }
+
+/* The details of one: a bar at the side, over the tasks and alerts; beside them where the page is wide enough. */
+.ac-bar { position: fixed; top: 61px; right: 16px; bottom: 14px; width: var(--bar, 348px); max-width: calc(100vw - 24px); z-index: 9; } .ac-bar[hidden] { display: none; }
+.ac-bar .side { height: 100%; box-shadow: 0 10px 30px var(--shadow); } .ac-bar .side:focus { outline: none; }
+.ac-bar .pics, .ac-bar .snds { padding-left: 0; margin-top: 14px; } .ac-bar .snd audio { flex: 1 1 100%; } .ac-bar .snd .ab { flex: 1; } .ac-bar p.hint { margin: 10px 0 0; }
+#ac-size { position: absolute; left: -7px; top: 0; bottom: 0; width: 10px; cursor: col-resize; touch-action: none; z-index: 1; } #ac-size::after { content: ''; position: absolute; top: 8px; bottom: 8px; left: 6px; width: 2px; border-radius: 1px; }
+#ac-size:hover::after, #ac-size:focus-visible::after, #ac-size.dragging::after { background: var(--primary); } #ac-size:focus-visible { outline: none; }
+@media (min-width: 1600px) { .with-bar #watches { padding-right: calc(var(--bar, 348px) + 30px); } .ac-bar .side { box-shadow: none; } }
+@media (max-width: 640px) { .ac-bar { left: 12px; right: 12px; width: auto; } #ac-size { display: none; } }
 
 #pic-dlg { border: 1px solid var(--line-hi); border-radius: 10px; background: var(--panel); color: var(--text); padding: 0; box-shadow: 0 12px 32px var(--shadow); max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); }
 #pic-dlg::backdrop { background: var(--overlay); }

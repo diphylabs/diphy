@@ -42,9 +42,9 @@ const (
 	bookingKept = 14 * 24 * time.Hour
 	// runsKept: how long the runs of a repeating one are kept.
 	runsKept = 90 * 24 * time.Hour
-	// slotsMax: the most slots of one booking, and the longest stretch, a timeline shows.
-	slotsMax     = 64
+	// timelineDays: the longest stretch a timeline shows, with every slot in it.
 	timelineDays = 32
+	slotsMax     = timelineDays * 24 * 60 / booking.MinEvery
 	// passDecode: a satellite's pictures come when the pass is over and decoded.
 	passDecode = time.Hour
 )

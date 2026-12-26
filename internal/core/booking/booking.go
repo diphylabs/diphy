@@ -14,6 +14,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,11 +41,19 @@ const (
 	MaxRecordMins = 4 * 60
 )
 
-// How often a booking repeats.
+// How often a booking repeats: one of these, or every so many minutes or hours ("90m",
+// "6h"), from its first start on.
 const (
 	Once   = ""
 	Daily  = "daily"
 	Weekly = "weekly"
+)
+
+// The shortest and the longest time from one start to the next, in minutes, of a booking
+// that repeats every so many minutes or hours.
+const (
+	MinEvery = 5
+	MaxEvery = 7 * 24 * 60
 )
 
 // What starts a booking's recording.
@@ -76,7 +85,7 @@ type Booking struct {
 	PickHz    int       `json:"pick_hz"`                              // where in the passband a text decoder listens (0: its default)
 	Start     time.Time `gorm:"not null" json:"start"`                // the first (or only) time
 	Minutes   int       `gorm:"not null" json:"minutes"`              //
-	Repeat    string    `gorm:"size:8" json:"repeat"`                 // "", daily, weekly
+	Repeat    string    `gorm:"size:8" json:"repeat"`                 // "", daily, weekly, 90m, 6h …
 	Zone      string    `gorm:"size:64" json:"zone"`                  // the clock a repeat follows: UTC, Europe/Brussels …
 	Trigger   string    `gorm:"size:8;not null" json:"trigger"`       // time | signal
 	Radio     string    `gorm:"size:64;not null" json:"radio"`        // the radio it has
@@ -183,13 +192,14 @@ func (b *Booking) Check(now time.Time) error {
 		b.FreqHz, b.Mode, b.Decoder, b.LowHz, b.HighHz, b.PickHz, b.Trigger = 0, "", "", 0, 0, 0, AtTime
 	}
 	_, zoneErr := time.LoadLocation(b.Zone)
+	repeatErr := b.checkRepeat()
 	switch {
 	case utf8.RuneCountInString(b.Name) > 64:
 		return errors.New("a name: at most 64 characters")
 	case b.Minutes < 1 || b.Minutes > longest:
 		return fmt.Errorf("this lasts from 1 minute to %d hours", longest/60)
-	case b.Repeat != Once && b.Repeat != Daily && b.Repeat != Weekly:
-		return errors.New("a task repeats daily, weekly or not at all")
+	case repeatErr != nil:
+		return repeatErr
 	case zoneErr != nil || b.Zone == "Local":
 		return fmt.Errorf("unknown time zone %q", b.Zone)
 	case b.Start.After(now.AddDate(1, 0, 0)):
@@ -197,6 +207,43 @@ func (b *Booking) Check(now time.Time) error {
 	}
 	if _, ok := b.Next(now); !ok {
 		return errors.New("that time has passed")
+	}
+	return nil
+}
+
+// everyText is a repeat of so many minutes or hours.
+var everyText = regexp.MustCompile(`^([0-9]{1,5})([mh])$`)
+
+// every is the minutes from one start to the next of a booking that repeats every so many
+// minutes or hours, and 0 for the others.
+func (b *Booking) every() int {
+	m := everyText.FindStringSubmatch(b.Repeat)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[1])
+	if m[2] == "h" {
+		n *= 60
+	}
+	return n
+}
+
+// checkRepeat checks how often a booking repeats, and writes whole hours as hours.
+func (b *Booking) checkRepeat() error {
+	if b.Repeat == Once || b.Repeat == Daily || b.Repeat == Weekly {
+		return nil
+	}
+	n := b.every()
+	switch {
+	case !everyText.MatchString(b.Repeat):
+		return errors.New("a task repeats daily, weekly, every so many minutes or hours (90m, 6h), or not at all")
+	case n < MinEvery || n > MaxEvery:
+		return fmt.Errorf("a task repeats every %d minutes to %d days", MinEvery, MaxEvery/60/24)
+	case n <= b.Minutes:
+		return errors.New("it must end before it starts again: make it shorter, or repeat it less often")
+	}
+	if b.Repeat = fmt.Sprintf("%dm", n); n%60 == 0 {
+		b.Repeat = fmt.Sprintf("%dh", n/60)
 	}
 	return nil
 }
@@ -244,12 +291,17 @@ func zone(name string) *time.Location {
 }
 
 // Next is the booking's first slot that ends after t: the one going on then, or
-// the next. A repeat keeps the clock time of its zone, summer and winter.
+// the next. Daily and weekly keep the clock time of the booking's zone, summer and winter;
+// every so many minutes or hours is counted from the first start, whatever the clock does.
 func (b Booking) Next(t time.Time) (Slot, bool) {
 	length := time.Duration(b.Minutes) * time.Minute
 	first := Slot{b.Start.UTC(), b.Start.UTC().Add(length)}
 	if first.End.After(t) {
 		return first, true
+	}
+	if step := time.Duration(b.every()) * time.Minute; step > 0 {
+		start := first.Start.Add((t.Sub(first.End)/step + 1) * step)
+		return Slot{start, start.Add(length)}, true
 	}
 	days := map[string]int{Daily: 1, Weekly: 7}[b.Repeat]
 	if days == 0 {
@@ -300,15 +352,42 @@ func Meet(a, b Booking, t time.Time) (sa, sb Slot, ok bool) {
 	}
 	sa, okA := a.nextOn(t)
 	sb, okB := b.nextOn(t)
+	// Two that ignore the clock meet in the first round of both, or never.
+	if x, y := a.every(), b.every(); x > 0 && y > 0 && okA && okB {
+		from := later(sa.Start, sb.Start)
+		for _, z := range []Booking{a, b} { // a round in which none is left out
+			for _, off := range z.Off {
+				from = later(from, off.Add(time.Duration(z.Minutes)*time.Minute))
+			}
+		}
+		if end := from.Add(time.Duration(x/gcd(x, y)*y) * time.Minute); end.Before(limit) {
+			limit = end
+		}
+	}
 	for okA && okB && sa.Start.Before(limit) && sb.Start.Before(limit) {
 		if sa.Start.Before(sb.End) && sb.Start.Before(sa.End) {
 			return sa, sb, true
 		}
-		if sa.End.Before(sb.End) {
-			sa, okA = a.nextOn(sa.End)
+		// The one that is over goes on to its first slot that the other can still meet.
+		if !sa.End.After(sb.Start) {
+			sa, okA = a.nextOn(sb.Start)
 		} else {
-			sb, okB = b.nextOn(sb.End)
+			sb, okB = b.nextOn(sa.Start)
 		}
 	}
 	return Slot{}, Slot{}, false
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+func gcd(a, b int) int {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	return a
 }

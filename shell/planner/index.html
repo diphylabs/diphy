@@ -172,6 +172,8 @@
     <section class="panel alerts-p" id="alerts-pane" aria-label="Alerts" aria-live="polite"></section>
   </div>
 </main>
+<div class="ac-bar" id="ac-bar" hidden><div id="ac-size" role="separator" aria-orientation="vertical" aria-controls="ac-side" aria-valuemin="320" tabindex="0" aria-label="Width of the details" title="Drag to resize, double-click to reset"></div>
+  <aside class="det" id="ac-side" tabindex="-1" aria-labelledby="ab-h"></aside></div>
 <dialog id="pic-dlg" aria-labelledby="pic-name"><img id="pic-img" alt="">
   <div class="pic-bar"><b id="pic-name"></b><span id="pic-n"></span><button type="button" id="pic-prev" aria-label="The picture before">‹</button><button type="button" id="pic-next" aria-label="The next picture">›</button>
     <a class="act" id="pic-save">Download</a><button type="button" data-close>Close</button></div></dialog>
@@ -395,6 +397,7 @@ const QUICK = ['kind', 'q', 'lo', 'hi', 'tag'];
 let BASE = new URLSearchParams(), FACETS = null, START = '', PREVIEW_SEQ = 0, SIMPLE = { kind: true, tag: true };
 const formEl = () => $('form');
 function openForm(w, preset = {}) {
+  Activity.close();
   MODE = 'edit'; EDIT = w || null; PENDING = preset.pending || null; document.body.classList.add('editing');
   BASE = new URLSearchParams(w ? w.query : preset.query || '');
   const kinds = list(BASE.get('kind')), tags = list(BASE.get('tag'));

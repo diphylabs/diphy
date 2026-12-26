@@ -141,6 +141,7 @@ Labs:
 | `PATCH /api/labs/bookings/{id}` `{"paused"}` | pause or resume a booking, and the watch that alerts on it. Paused, it takes no radio, and one that is on stops. `409` when its radio is booked for something else by then. Same origin only |
 | `DELETE /api/labs/bookings/{id}` | delete a booking; one that is on stops, and what it recorded is kept (same origin only) |
 | `POST /api/labs/runs/{id}` `{"state","note","recordings","pictures","decodes","file"}` | the Receiver says how a booking is going; the counts are added |
+| `GET /api/labs/activity?limit=&booking=&watch=` | what the tasks did, the latest first (30, at most 200), of every one or of one booking or watch: each time a booking was on, with its `run`, and each stretch in which a watch had the Observatory record. `files` is what it captured (`kind` is recording, picture, iq or pass; `url`; for a pass the id to ask Satellites for), at most the latest 60 of `total`. `more` says there are earlier ones |
 | `POST /api/labs/tools/{id}/heartbeat` | a tool checks in (its page URL, radio settings it needs, radio statuses) and gets the radios assigned to it, or lent to it for a booking (with the booking's settings; `booking` holds the Receiver's job) |
 | `POST /api/labs/devices/register` | a tool registers a device it attaches itself (simulator, agent scanners) |
 | `POST /api/labs/events` | a tool sends events |

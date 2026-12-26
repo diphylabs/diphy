@@ -142,12 +142,12 @@ func (b *bandActivity) entity(l model.Lock, at time.Time) *events.Entity {
 
 // recording puts an IQ recording of signal s, made for a watch on the band lo–hi,
 // on that band's Logbook entry (when the band is still in the Logbook).
-func (b *bandActivity) recording(s model.Signal, in recordings.Info, band [2]float64) (events.Event, bool) {
+func (b *bandActivity) recording(s model.Signal, in recordings.Info, watch uint, band [2]float64) (events.Event, bool) {
 	for _, l := range b.logged() {
 		if math.Round(l.Lo) != math.Round(band[0]) || math.Round(l.Hi) != math.Round(band[1]) {
 			continue
 		}
-		ev := recordingEvent(s, in)
+		ev := recordingEvent(s, in, watch)
 		sig := fmt.Sprintf("%.4f MHz", s.CenterHz/1e6)
 		if s.Label != "" {
 			sig = s.Label + " on " + sig

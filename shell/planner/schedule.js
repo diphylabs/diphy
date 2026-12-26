@@ -150,7 +150,7 @@ const Schedule = (() => {
       <div class="tl-body" id="tl-body"></div>
       <div class="tl-foot" id="tl-foot"></div>`;
   }
-  function render() { renderBar(); renderLanes(); renderSide(); renderStat(); }
+  function render() { renderBar(); renderLanes(); renderSide(); renderStat(); Activity.render(); }
   function renderBar() {
     const a = from(), b = to(), d = shortDay;
     $('tl-title').textContent = SPAN > 24 || dayKey(a) !== dayKey(b - 1) ? `${d(a)} – ${d(b - 1)}` : dayName(a, true);
@@ -385,7 +385,6 @@ const Schedule = (() => {
     const going = all.filter(s => stateOf(s)[0] === 'on'), once = new Set();
     // Of a repeat, the next time: the timeline has them all.
     const coming = all.filter(s => stateOf(s)[0] === 'next' && at(s.end) > now && !once.has(s.booking) && once.add(s.booking));
-    const past = all.filter(s => ['done', 'bad'].includes(stateOf(s)[0]) && at(s.end) > now - 2 * DAY).reverse();
     const row = s => {
       const b = bookingOf(s.booking), [cls, dot, words] = stateOf(s), m = made(s), k = keyOf(s);
       return `<button type="button" class="item" data-t="${esc(s.tool)}" data-k="i-${k}" data-open="${k}"><time>${hm(s.start)}</time>${icon(s.tool, 17)}<span><b>${esc(b.name)}</b>
@@ -406,10 +405,10 @@ const Schedule = (() => {
     const standing = always().filter(w => has(w.name, describe(w.query)));
     const off = [...standing.filter(w => w.paused).map(alwaysRow), ...BOOKINGS.filter(b => b.paused && b.next && has(b.name, what(b))).map(pausedRow)];
     const total = always().length + BOOKINGS.filter(b => b.next).length, group = (l, html) => (html ? `<div class="grp"><h2>${l}</h2>${html}</div>` : '');
-    if (!total && !past.length) return `<section class="agenda"><h2>Nothing is planned yet</h2><p class="lead">A task looks for something so that you don't have to. It can look all the time and tell you when something comes on the air, or take a radio at set times: record a concert, catch a satellite passing over, watch a band while you sleep.</p>${free}</section>`;
+    if (!total) return `<section class="agenda"><h2>Nothing is planned yet</h2><p class="lead">A task looks for something so that you don't have to. It can look all the time and tell you when something comes on the air, or take a radio at set times: record a concert, catch a satellite passing over, watch a band while you sleep.</p>${free}</section>`;
     const lists = group('On now', going.map(row).join(''))
       + group('Coming up', [...days].map(([d, ss]) => `<h3>${esc(d)}</h3>${ss.map(row).join('')}`).join('') + (coming.length > first.length ? `<button type="button" class="act" data-k="more" data-more>and ${coming.length - first.length} more</button>` : ''))
-      + group('All the time', standing.filter(w => !w.paused).map(alwaysRow).join('')) + group('Paused', off.join('')) + (f ? '' : free) + group('Lately', past.slice(0, 6).map(row).join(''));
+      + group('All the time', standing.filter(w => !w.paused).map(alwaysRow).join('')) + group('Paused', off.join('')) + (f ? '' : free);
     return `<section class="agenda" style="--at:${hm(now).length > 5 ? 62 : 46}px">${total >= 8 || f ? `<input type="search" class="find" data-k="find" id="bk-find" value="${esc(FIND)}" placeholder="Find a task" aria-label="Find a task by name or what it looks for" autocomplete="off" spellcheck="false">` : ''}
       ${lists || '<p class="lead">No task is like that.</p>'}</section>`;
   }
@@ -451,20 +450,20 @@ const Schedule = (() => {
     if (b.next) return SLOTS.find(x => x.booking === b.id && at(x.start) === at(b.next.start)) || { booking: b.id, tool: b.tool, radio: b.radio, start: b.next.start, end: b.next.end, paused: b.paused };
     return b.last ? { booking: b.id, tool: b.tool, radio: b.last.radio, start: b.last.start, end: b.last.end, run: b.last } : null;
   }
+  // Where what a booking heard is kept.
+  const whereTo = (b, c = '') => (b.tool === 'receiver' ? `<a${c} href="/logbook/?source=receiver&f=${b.freq_hz - 5e3}-${b.freq_hz + 5e3}">In the Logbook</a>` : b.tool === 'satellites' ? `<a${c} href="/tools/satellites/">In Satellites</a>`
+    : `<a${c} href="/logbook/?source=${esc(b.tool)}">In the Logbook</a>`);
   function detailsHTML() {
     if (!LOADED) return '';
     const s = shownSlot(), b = bookingOf(SEL.booking);
     if (!s) { SEL = null; return ''; }
     const [cls, dot, words] = stateOf(s), a = at(s.start), z = at(s.end), m = made(s), d = radioOf(s.radio), going = cls === 'on', next = cls === 'next', paused = cls === 'pause';
     const other = z0 => (ZONE === 'UTC' ? `${new Date(z0).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} my time` : `${new Date(z0).toLocaleTimeString([], { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' })} UTC`);
-    const link = s.tool === 'receiver' ? `<a href="/logbook/?source=receiver&f=${b.freq_hz - 5e3}-${b.freq_hz + 5e3}">In the Logbook</a>` : s.tool === 'satellites' ? '<a href="/tools/satellites/">In Satellites</a>'
-      : `<a href="/logbook/?source=${esc(s.tool)}">In the Logbook</a>`;
-    const file = s.run?.file && /^\/tools\/[\w./-]+$/.test(s.run.file) ? `<a href="${esc(s.run.file)}">The latest file</a>, ` : '';
     const rows = [['When', `${esc(range(a, z))}<small>${length(Math.round((z - a) / MIN))}, from ${other(a)}${b.repeat ? `, ${REPEAT[b.repeat]}` : ''}</small>`],
       ['Radio', `${esc(radioName(s.radio))}${antennaOf(d) ? `<small>${esc(antennaOf(d))}</small>` : ''}`],
       what(b) && [s.tool === 'receiver' ? 'Frequency' : 'Listens on', esc(what(b)) + (b.trigger === 'signal' ? '<small>only while there is a signal</small>' : '')],
       ['Afterwards', esc(b.then === 'free' ? 'the radio is left free' : b.then ? `the radio stays with ${toolName(b.then)}` : d?.assigned_to ? `back to ${toolName(d.assigned_to)}` : 'the radio is free')],
-      ['Alerts', b.watch ? 'On, to what it hears' : 'Off'], s.run && !next && cls !== 'skip' && ['Made', `${esc(m || (going ? 'nothing yet' : 'nothing'))}<small>${file}${link}</small>`]].filter(Boolean);
+      ['Alerts', b.watch ? 'On, to what it hears' : 'Off'], s.run && !next && cls !== 'skip' && ['Made', `${esc(m || (going ? 'nothing yet' : 'nothing'))}<small>${whereTo(b)}</small>`]].filter(Boolean);
     const btn = (id, l, c = '') => `<button type="button" class="${c}" data-k="d-${id}" data-do="${id}">${l}</button>`;
     const acts = going ? [btn('stop', 'Stop now'), b.tool === 'satellites' ? '' : btn('more', '30 min longer'), btn('after', 'Schedule what comes after', 'act')]
       : paused ? [btn('resume', 'Resume'), btn('edit', 'Change'), btn('del', 'Delete', 'act del')]
@@ -737,7 +736,7 @@ const Schedule = (() => {
     let wheel = null, drawn = 0; // drawn: once a frame, however many events a trackpad sends
     body.addEventListener('wheel', e => { if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || DRAG) return; e.preventDefault(); FROM = from() + e.deltaX / Math.max(200, body.clientWidth - 196) * SPAN * HOUR; drawn ||= requestAnimationFrame(() => { drawn = 0; renderBar(); renderLanes(); }); clearTimeout(wheel); wheel = setTimeout(load, 250); }, { passive: false });
     addEventListener('resize', () => { renderLanes(); });
-    addEventListener('keydown', e => { if (e.key !== 'Escape' || e.target.closest?.('#pane')) return; if (DRAG) return cancel(); if (e.defaultPrevented || document.querySelector('dialog[open], .radios-sheet:not([hidden])')) return; if (MODE === 'edit') { leaveEdit(); return; } if (F) { if (leaveForm()) closeForm(); } else if (SEL) { SEL = null; render(); } });
+    addEventListener('keydown', e => { if (e.key !== 'Escape' || MODE === 'edit' && e.target.closest?.('#pane')) return; if (DRAG) return cancel(); if (e.defaultPrevented || document.querySelector('dialog[open], .radios-sheet:not([hidden])')) return; if (MODE === 'edit') { leaveEdit(); return; } if (F) { if (leaveForm()) closeForm(); } else if (SEL) { SEL = null; render(); } });
     addEventListener('beforeunload', e => { if (F && dirty()) e.preventDefault(); });
 
     side.addEventListener('click', e => {
@@ -817,5 +816,5 @@ const Schedule = (() => {
     if (p.get('name')) o.name = p.get('name').slice(0, 64);
     openForm(o);
   }
-  return { open, select: pick, schedule, bookings: () => BOOKINGS, refresh() { if (LOADED && !DRAG) { renderLanes(); renderSide(); } } };
+  return { open, select: pick, openAt: select, schedule, stateOf, made, range, hm, radioName, icon, logbook: id => { const b = bookingOf(id); return b ? whereTo(b, ' class="act"') : ''; }, bookings: () => BOOKINGS, refresh() { if (LOADED && !DRAG) { renderLanes(); renderSide(); } } };
 })();

@@ -13,6 +13,7 @@ import (
 	"diphy/internal/core/labs"
 	"diphy/tools/observatory/detect"
 	"diphy/tools/observatory/model"
+	"diphy/tools/observatory/scan"
 )
 
 // Recording for the Planner: a watch with Record makes the Observatory record the
@@ -27,7 +28,7 @@ const rulesEvery = 15 * time.Second // the rules are read again from Labs this o
 
 type watchRecorder struct {
 	rules  func(context.Context) ([]labs.RecordRule, error)
-	record func(id uint, band *[2]float64) error
+	record func(id uint, what scan.Ask) error
 	live   func() []detect.LiveSignal // the signals tracked now
 
 	mu      sync.Mutex
@@ -44,7 +45,7 @@ type coverage struct {
 	bands map[[2]float64]bool
 }
 
-func newWatchRecorder(rules func(context.Context) ([]labs.RecordRule, error), record func(uint, *[2]float64) error,
+func newWatchRecorder(rules func(context.Context) ([]labs.RecordRule, error), record func(uint, scan.Ask) error,
 	live func() []detect.LiveSignal) *watchRecorder {
 	return &watchRecorder{rules: rules, record: record, live: live, sigs: map[uint][]int{}, covered: map[uint]coverage{},
 		taken: map[uint][]time.Time{}, now: time.Now}
@@ -163,7 +164,7 @@ func (w *watchRecorder) room(id uint, perHour int) bool {
 
 // queue asks for the recording that take counted; one that cannot be queued does not count.
 func (w *watchRecorder) queue(watch uint, name string, id uint, fc float64, band *[2]float64, why string) {
-	if err := w.record(id, band); err != nil {
+	if err := w.record(id, scan.Ask{Watch: watch, Band: band}); err != nil {
 		w.mu.Lock()
 		if t := w.taken[watch]; len(t) > 0 {
 			w.taken[watch] = t[:len(t)-1]

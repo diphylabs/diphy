@@ -6,6 +6,7 @@
 <title>Planner · Diphy Labs</title>
 <link rel="stylesheet" href="/ui/diphy.css" />
 <link rel="stylesheet" href="/planner/schedule.css" />
+<link rel="stylesheet" href="/planner/activity.css" />
 <script src="/ui/diphy.js"></script>
 <script src="/ui/heard.js"></script>
 <script src="/ui/howto.js"></script>
@@ -64,7 +65,7 @@
   .sdot.paused { background: transparent; border: 1.5px solid var(--dot-off); }
   .row .sub.warn { color: var(--warn); }
 
-  /* ---------------------------------------------------------------- under the timeline: alerts, or the form of a task that looks all the time */
+  /* ---------------------------------------------------------------- under the timeline: the activity, or the form of a task that looks all the time */
   .pane { padding: 16px 18px 18px; }
   .pane-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
   .pane-head .t { flex: 1; min-width: 0; }
@@ -164,14 +165,21 @@
 <main id="watches">
   <div class="col">
     <section class="panel tl" id="tl" aria-label="What the radios do"></section>
-    <section class="panel pane" id="pane" aria-live="polite"></section>
+    <section class="panel pane" id="pane" aria-label="Activity"></section>
   </div>
-  <aside class="panel side" id="side" aria-label="Tasks"></aside>
+  <div class="rail">
+    <aside class="panel side" id="side" aria-label="Tasks"></aside>
+    <section class="panel alerts-p" id="alerts-pane" aria-label="Alerts" aria-live="polite"></section>
+  </div>
 </main>
+<dialog id="pic-dlg" aria-labelledby="pic-name"><img id="pic-img" alt="">
+  <div class="pic-bar"><b id="pic-name"></b><span id="pic-n"></span><button type="button" id="pic-prev" aria-label="The picture before">‹</button><button type="button" id="pic-next" aria-label="The next picture">›</button>
+    <a class="act" id="pic-save">Download</a><button type="button" data-close>Close</button></div></dialog>
 <div id="bk-tip" hidden></div>
 <div id="bk-toast" class="toast" role="status" hidden></div>
 
 <script src="/planner/schedule.js"></script>
+<script src="/planner/activity.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -289,8 +297,9 @@ const picked = () => WATCHES.find(w => w.id === PICK);
 function onSelect(sel, watch) {
   if (sel?.booking === PICKED?.booking && sel?.watch === PICKED?.watch && (watch || 'all') === PICK) return;
   PICKED = sel && { booking: sel.booking, watch: sel.watch }; PICK = watch || 'all'; KINDF = ''; NOTE = '';
+  renderAlertsPane(); loadAlerts();
   if (MODE !== 'view') return;
-  remember(); renderView(); loadAlerts();
+  remember(); renderView();
 }
 
 async function loadWatches() {
@@ -312,15 +321,22 @@ function renderStat() { // with those at set times, whether they alert or not
   $('stat').innerHTML = n ? `<b>${n}</b> ${n === 1 ? 'task' : 'tasks'}, <b>${today.toLocaleString()}</b> ${today === 1 ? 'alert' : 'alerts'} today` : '';
 }
 
-// ---------------------------------------------------------------- under the timeline: the alerts
+// ---------------------------------------------------------------- under the timeline: the activity (activity.js)
 function renderView() {
+  const name = PICKED && (PICKED.booking ? Schedule.bookings().find(b => b.id === PICKED.booking) : WATCHES.find(w => w.id === PICKED.watch))?.name;
+  $('pane').innerHTML = `<div class="a-head"><h2 class="title" id="ac-h">${name ? `Activity of “${esc(name)}”` : 'Activity'}</h2>${name ? '<button type="button" class="act" data-all>Show all</button>' : ''}</div>
+    <ol class="activity" id="activity" aria-labelledby="ac-h"></ol><button type="button" class="act" id="ac-earlier" hidden>Show earlier</button>`;
+  Activity.of(PICKED);
+}
+// Beside it, under the tasks: the alerts.
+function renderAlertsPane() {
   const w = picked();
-  $('pane').innerHTML = `<div class="a-head"><h2 class="title" id="a-h">${w ? `Alerts from “${esc(w.name)}”` : 'Alerts'}</h2>${w ? '<button type="button" class="act" data-all>Show all</button>' : ''}<span class="note" id="a-note"></span></div>
+  $('alerts-pane').innerHTML = `<div class="a-head"><h2 class="title" id="a-h">${w ? `Alerts from “${esc(w.name)}”` : 'Alerts'}</h2>${w ? '<button type="button" class="act" data-all>Show all</button>' : ''}<span class="note" id="a-note"></span></div>
     <div class="chips" id="a-chips" role="group" aria-label="Show alerts of one kind" style="margin-bottom:6px"></div>
     <ol class="alerts" id="alerts" aria-labelledby="a-h"></ol>`;
 }
-$('pane').addEventListener('click', e => {
-  if (MODE !== 'view') return;
+$('pane').addEventListener('click', e => { if (e.target.closest('[data-all]')) Schedule.select(null); });
+$('alerts-pane').addEventListener('click', e => {
   const chip = e.target.closest('[data-kf]');
   if (chip) { KINDF = chip.dataset.kf; renderAlerts(); }
   if (e.target.closest('[data-all]')) Schedule.select(null);
@@ -332,12 +348,11 @@ let TOOLS = [], SEEN_TOP = 0, NOTE = '', EVS = [], BEFORE = 0;
 const running = id => TOOLS.find(t => t.id === id)?.status === 'available';
 function alertNote(m) { NOTE = m; const n = $('a-note'); if (n) n.textContent = m; }
 async function loadAlerts() {
-  if (MODE !== 'view') return;
   const pick = PICK;
   let evs;
   try { evs = (await getJSON(`/api/labs/events?source=watch&limit=200${pick !== 'all' ? '&watch=' + pick : ''}`)).events || []; }
   catch (err) { if ($('alerts')) $('alerts').innerHTML = `<li class="empty">Could not load the alerts: ${esc(err.message)}</li>`; return; }
-  if (pick !== PICK || MODE !== 'view') return;
+  if (pick !== PICK) return;
   const top = evs[0]?.id || 0;
   BEFORE = SEEN_TOP;
   if (pick === 'all') SEEN_TOP = Math.max(SEEN_TOP, top);
@@ -463,7 +478,7 @@ function closeForm() {
   const back = EDIT?.id;
   MODE = 'view'; EDIT = null; document.body.classList.remove('editing');
   if (back) Schedule.select({ watch: back });
-  remember(); renderView(); loadAlerts();
+  remember(); renderView();
 }
 // Whether the form can be left for something else; it is closed then.
 function leaveEdit() {
@@ -711,7 +726,7 @@ Diphy.view({ mount: $('view-mount') });
 Howto.button('watch', $('howto-mount'));
 getJSON('/api/labs/tools').then(j => { TOOLS = j.tools; }).catch(() => {});
 const ASKED = new URLSearchParams(location.search);
-renderView();
+Activity.wire(); renderAlertsPane(); renderView();
 Promise.all([loadWatches(), Schedule.open(ASKED)]).then(() => {
   renderStat();
   // From the Logbook: /planner/?new=<filters>&name=<a name>[&identified=1]
@@ -732,7 +747,7 @@ Promise.all([loadWatches(), Schedule.open(ASKED)]).then(() => {
   else if (w) Schedule.select({ watch: w.id });
   else if (ASKED.has('b')) Schedule.select({ booking: +ASKED.get('b') });
 });
-setInterval(() => { if (!document.hidden) loadWatches(); loadAlerts(); }, 10000); // the alerts also show in a hidden tab's title
+setInterval(() => { if (!document.hidden) { loadWatches(); Activity.load(); } loadAlerts(); }, 10000); // the alerts also show in a hidden tab's title
 </script>
 </body>
 </html>

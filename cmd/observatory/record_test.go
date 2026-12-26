@@ -11,20 +11,22 @@ import (
 	"diphy/internal/core/labs"
 	"diphy/tools/observatory/detect"
 	"diphy/tools/observatory/model"
+	"diphy/tools/observatory/scan"
 )
 
 func TestWatchRecorder(t *testing.T) {
 	type call struct {
-		id   uint
-		band *[2]float64
+		id    uint
+		band  *[2]float64
+		watch uint
 	}
 	var calls []call
 	fail := false
-	w := newWatchRecorder(nil, func(id uint, band *[2]float64) error {
+	w := newWatchRecorder(nil, func(id uint, what scan.Ask) error {
 		if fail {
 			return errors.New("not tracked")
 		}
-		calls = append(calls, call{id, band})
+		calls = append(calls, call{id, what.Band, what.Watch})
 		return nil
 	}, nil)
 	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
@@ -38,13 +40,13 @@ func TestWatchRecorder(t *testing.T) {
 	w.signal("signal.idle", sig, now) // going quiet records nothing
 	w.signal("signal.new", sig, now)
 	w.signal("signal.active", sig, now)
-	if len(calls) != 2 || calls[0].band != nil || calls[1].band != nil {
+	if len(calls) != 2 || calls[0].band != nil || calls[1].band != nil || calls[1].watch != 1 {
 		t.Fatalf("for the watch on the signal: %+v", calls)
 	}
 	// The signal's watch is full for the hour: the band's watch takes it, once.
 	w.signal("signal.active", sig, now)
 	w.signal("signal.active", sig, now)
-	if len(calls) != 3 || calls[2].band == nil || calls[2].band[0] != 169.4e6 {
+	if len(calls) != 3 || calls[2].band == nil || calls[2].band[0] != 169.4e6 || calls[2].watch != 2 {
 		t.Fatalf("for the watch on the band: %+v", calls)
 	}
 	// Outside the band and not watched itself: nothing.
@@ -75,9 +77,9 @@ func TestWatchRecorderOnAirNow(t *testing.T) {
 		{ID: 4, Fc: 101.0e6, SNR: 40, Active: true}, // outside the band
 		{ID: 5, Fc: 92.0e6, SNR: 5, Active: true},
 	}
-	w := newWatchRecorder(nil, func(id uint, band *[2]float64) error {
-		if band == nil || band[0] != 87.6e6 {
-			t.Errorf("signal %d recorded for band %v", id, band)
+	w := newWatchRecorder(nil, func(id uint, what scan.Ask) error {
+		if band := what.Band; band == nil || band[0] != 87.6e6 {
+			t.Errorf("signal %d recorded for %+v", id, what)
 		}
 		calls = append(calls, id)
 		return nil

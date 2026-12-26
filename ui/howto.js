@@ -386,10 +386,11 @@
       ],
       screen: [
         ['The timeline', 'What every radio does, now and later: one row for each, with the tasks at set times on it. <b>Default</b> is what the radio does when no task has it. Tasks that look all the time take no radio, so they are not on it.'],
-        ['The list, on the right', 'Every task: what is <b>On now</b>, what is <b>Coming up</b>, those that look <b>All the time</b> with their alerts today, the <b>Paused</b> ones, and what came of the last ones. A green dot means something it looks for is on the air. With many tasks, a search field finds one by name or by what it looks for.'],
+        ['The list, on the right', 'Every task: what is <b>On now</b>, what is <b>Coming up</b>, those that look <b>All the time</b> with their alerts today, and the <b>Paused</b> ones. A green dot means something it looks for is on the air. With many tasks, a search field finds one by name or by what it looks for.'],
         ['One task', 'Press it in the list or on the timeline: what it does, and buttons to change, pause or delete it. For one that looks all the time, the radios that can hear it stand out on the timeline.'],
         ['No radio listens here', 'Nothing is tuned to what this task waits for, so it stays silent. <b>Schedule it</b> fills in a task that has a radio listen there at a set time.'],
-        ['Alerts, under the timeline', 'What the tasks saw, newest first, or only what the one you picked saw: a green dot came on the air, a blue dot was identified, an orange dot changed, a grey dot went quiet. The chips above show one kind of alert at a time. Each alert links to the entry in the Logbook, and to the Receiver or the map when there is one.'],
+        ['Activity, under the timeline', 'Each time a task was on, the latest first, or only those of the task you picked, with what it captured: recordings to play, pictures to open, and files to download. A task that looks all the time is there when it records IQ. The oldest files are deleted when there is no more room, and then no longer appear.'],
+        ['Alerts, under the list', 'What the tasks saw, newest first, or only what the one you picked saw: a green dot came on the air, a blue dot was identified, an orange dot changed, a grey dot went quiet. The chips above show one kind of alert at a time. Each alert links to the entry in the Logbook, and to the Receiver or the map when there is one.'],
       ],
       try: [
         ['Get alerts on one aircraft, ship or station', 'Find it in the Logbook and press the glasses on its row. Tick several and press <b>Alert me to these</b> for one task on all of them.'],
@@ -399,7 +400,8 @@
         ['Use one radio for several things', 'Set <b>And then the radio</b> to the tool it goes on to: record a concert on FM, then stay with Vessels. Or press <b>Schedule what comes after</b> on a task.'],
         ['Move a task', 'Drag it along the timeline, or onto another radio’s row. Drag its edge to change its length.'],
         ['Be told what a task at a set time hears', 'Tick <b>Alert me</b> in its form.'],
-        ['See only one task’s alerts', 'Press it in the list. <b>Show all</b> above the alerts goes back. The address keeps the task, so a reload or a shared link opens it again.'],
+        ['Look through the pictures of a task', 'Press one to see it large. ' + k('←') + ' and ' + k('→') + ' go to the others.'],
+        ['See only one task’s activity and alerts', 'Press it in the list. <b>Show all</b> goes back. The address keeps the task, so a reload or a shared link opens it again.'],
         ['Stop a task for a while', '<b>Pause</b> on the task. One that looks all the time raises no alerts until you resume it, and none for what happened meanwhile. One at set times also leaves its radio free. <b>Skip this one</b> leaves out one day of a repeat.'],
         ['Check what a task lets through', '<b>In the Logbook</b> opens the Logbook with its filters.'],
       ],

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* The Planner: what every radio does over time, one row each, with the list of tasks, one
-   task's details or the form beside it. The alerts are the page's own (index.html). */
+   task's details or the form beside it. The activity is in activity.css, the alerts are the page's own (index.html). */
 
 /* A block takes its tool's colour: three hues that stay apart for every kind of colour
    vision, for the tools booked most; the others are neutral. Every block also has the
@@ -95,7 +95,7 @@
 #bk-tip b { display: block; color: var(--strong); font-size: 12.5px; } #bk-tip[hidden] { display: none; }
 
 /* ---------------------------------------------------------------- beside it: the list, the details, the form */
-.side { position: sticky; top: 61px; max-height: calc(100vh - 75px); overflow-y: auto; }
+.side { overflow-y: auto; }
 .side > section { padding: 14px 16px 16px; }
 .side h2 { margin: 0; font: 600 15px/1.35 var(--font-display); color: var(--strong); overflow-wrap: anywhere; }
 .side .top { display: flex; align-items: flex-start; gap: 10px; } .side .top > :first-child { flex: 1; min-width: 0; }
@@ -153,7 +153,7 @@
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 14px; background: var(--ov-bg); border: 1px solid var(--line-hi); border-radius: 10px; padding: 9px 14px;
   box-shadow: 0 10px 30px var(--shadow); color: var(--text); max-width: min(560px, calc(100vw - 32px)); } .toast[hidden] { display: none; } .toast.bad { border-color: var(--err); }
 
-@media (max-width: 1080px) { #watches { grid-template-columns: minmax(0, 1fr); } #watches .col { display: contents; } .side { position: static; max-height: none; order: 1; } .pane { order: 2; } .editing .pane { order: 0; } }
+@media (max-width: 1080px) { #watches { grid-template-columns: minmax(0, 1fr); } #watches .col { display: contents; } .side { order: 1; } }
 /* On a phone a day is too narrow to read as a line: the list has it all, by day. */
 @media (max-width: 640px) {
   #watches { padding: 12px; }

@@ -265,7 +265,9 @@ The **Planner** (http://localhost:8080/planner/) holds every task, shared by eve
 - **All the time:** a set of Logbook filters. It alerts when something they let through comes on the air, is identified, changes, stays on the air or goes quiet. It looks at what every tool hears, and takes no radio.
 - **At set times:** it gives a radio to a tool for a time, to record or decode one frequency (Receiver), watch a band (Observatory), record a satellite pass, or run any other tool that uses a radio. When it ends the radio goes back, or on to another tool, so a few radios can do many things in a day: record a concert on FM, then follow vessels.
 
-**The timeline** is the main part of the page: one row for each radio, with the tasks at set times on it, and what it does the rest of the time (its **Default**, which you can change there). Beside it is the list of all the tasks: on now, coming up, all the time, paused, and what came of the last ones. The alerts are under it, of every task or of the one selected.
+**The timeline** is the main part of the page: one row for each radio, with the tasks at set times on it, and what it does the rest of the time (its **Default**, which you can change there). Beside it is the list of all the tasks: on now, coming up, all the time and paused. Under the list are the alerts, of every task or of the one selected.
+
+**Activity**, under the timeline, is each time a task was on, the latest first, with what it captured to play and look at there: the Receiver's recordings and pictures, the pictures of a satellite pass, and the Observatory's IQ recordings (played when the signal's modulation can be heard, and as SigMF to download). It is of every task or of the one selected. A task that looks all the time appears when it records IQ; recordings less than an hour apart are listed together. Files that were deleted to make room no longer appear.
 
 **What hears a task.** Selecting a task that looks all the time shows which radios can hear it, now and at set times. When there is none it says **No radio listens here**, and **Schedule it** fills in a task at set times for it. Labs works this out from the frequencies or the tool in its filters and from where each radio's tool listens; a task on a name or a tag alone says neither, so nothing is shown. The Receiver counts only at set times, as it otherwise hears what someone tunes to. That a radio is on a frequency does not mean its antenna is good for it.
 
@@ -280,7 +282,7 @@ The **Planner** (http://localhost:8080/planner/) holds every task, shared by eve
 - **Alert me** tells what it hears while it is on. For a satellite pass it says when the pictures are ready, or that nothing came of it.
 - **Change them** on the timeline: drag one to move it, onto another row for another radio, or by its edge to change its length. Click it for the rest: skip one day of a repeat, pause it, stop it, make it 30 minutes longer, schedule what comes after it, or delete it. Most of these can be undone.
 
-What comes of one is in the Logbook, as when its tool has the radio all day.
+What comes of one is under **Activity**, and in the Logbook, as when its tool has the radio all day.
 
 **On the Receiver** they record, and decode while they do:
 

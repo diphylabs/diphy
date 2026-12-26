@@ -15,6 +15,13 @@ import (
 	"diphy/tools/observatory/recordings"
 )
 
+// Ask is what a recording is asked for: the watch that wants it (0: someone by hand),
+// and the band it is for, when it is for one.
+type Ask struct {
+	Watch uint
+	Band  *[2]float64
+}
+
 // Identifier runs IQ captures: on request (API) and, for scanners with
 // iq_identify, automatically for active signals that are not yet identified.
 // The IQ of a signal in the Logbook is kept in Recordings, when it keeps any, and
@@ -24,9 +31,9 @@ type Identifier struct {
 	Tracker  *detect.Tracker
 	Interval time.Duration // at most one automatic capture per scanner per interval
 	// Recordings keeps the IQ of signals in the Logbook (nil or without a Dir: none kept),
-	// and Recorded hears of each one kept, with the band it was recorded for (or nil).
+	// and Recorded hears of each one kept, with what it was asked for.
 	Recordings *recordings.Store
-	Recorded   func(model.Signal, recordings.Info, *[2]float64)
+	Recorded   func(model.Signal, recordings.Info, Ask)
 
 	mu       sync.Mutex
 	queue    []uint
@@ -34,7 +41,7 @@ type Identifier struct {
 	busy     map[uint]bool
 	lastAuto map[string]time.Time
 	tried    map[uint]time.Time
-	bands    map[uint][2]float64 // signals to record for a band: its range
+	asked    map[uint]Ask // signals to record, and what for
 	kick     chan struct{}
 }
 
@@ -46,7 +53,7 @@ type IdentifyStatus struct {
 
 func NewIdentifier(m *Manager, t *detect.Tracker, interval time.Duration) *Identifier {
 	return &Identifier{Mgr: m, Tracker: t, Interval: interval, queued: map[uint]bool{}, busy: map[uint]bool{},
-		lastAuto: map[string]time.Time{}, tried: map[uint]time.Time{}, bands: map[uint][2]float64{}, kick: make(chan struct{}, 1)}
+		lastAuto: map[string]time.Time{}, tried: map[uint]time.Time{}, asked: map[uint]Ask{}, kick: make(chan struct{}, 1)}
 }
 
 var ErrUnknownSignal = errors.New("signal is not currently tracked")
@@ -70,18 +77,16 @@ func (d *Identifier) Request(id uint) error {
 }
 
 // Record queues a capture of signal id that is kept, ahead of automatic ones: for a
-// watch on the signal (it is in the Logbook), or with band, for a watch on a band
+// watch on the signal (it is in the Logbook), or with a band, for a watch on a band
 // it is in (the signal itself need not be in the Logbook).
-func (d *Identifier) Record(id uint, band *[2]float64) error {
-	if band != nil {
-		d.mu.Lock()
-		d.bands[id] = *band
-		d.mu.Unlock()
-	}
+func (d *Identifier) Record(id uint, what Ask) error {
+	d.mu.Lock()
+	d.asked[id] = what
+	d.mu.Unlock()
 	err := d.Request(id)
-	if err != nil && band != nil {
+	if err != nil {
 		d.mu.Lock()
-		delete(d.bands, id)
+		delete(d.asked, id)
 		d.mu.Unlock()
 	}
 	return err
@@ -177,10 +182,10 @@ func (d *Identifier) process(ctx context.Context, id uint) {
 	}
 	sig, _ := d.Tracker.Snapshot(id)
 	d.mu.Lock()
-	band, forBand := d.bands[id]
-	delete(d.bands, id)
+	what := d.asked[id]
+	delete(d.asked, id)
 	d.mu.Unlock()
-	keep := d.Recordings.Enabled() && (sig.Logged || forBand)
+	keep := d.Recordings.Enabled() && (sig.Logged || what.Band != nil)
 	cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	f, rec, scanner, err := d.Mgr.Capture(cctx, t.DeviceID, t.CenterHz, t.Bw, keep)
@@ -197,7 +202,7 @@ func (d *Identifier) process(ctx context.Context, id uint) {
 		return
 	}
 	// Kept with what the capture told of the signal, unless it left the Logbook meanwhile.
-	if sig, ok := d.Tracker.Snapshot(id); ok && (sig.Logged || forBand) {
+	if sig, ok := d.Tracker.Snapshot(id); ok && (sig.Logged || what.Band != nil) {
 		in, err := d.Recordings.Save(rec, sig, scanner)
 		if err != nil {
 			slog.Warn("IQ recording not kept", "signal", id, "err", err)
@@ -205,11 +210,7 @@ func (d *Identifier) process(ctx context.Context, id uint) {
 		}
 		slog.Info("IQ recording kept", "signal", id, "name", in.Name, "bytes", in.Bytes)
 		if d.Recorded != nil {
-			var b *[2]float64
-			if forBand {
-				b = &band
-			}
-			d.Recorded(sig, in, b)
+			d.Recorded(sig, in, what)
 		}
 	}
 }

@@ -526,7 +526,7 @@ func (t *take) keep() {
 	}
 	_, url, err := t.r.b.Channels.keepFile(t.ch, "/tools/"+Holder, path, ".wav", t.r.job.FreqHz, w.started,
 		fmt.Sprintf("Recording, %s, at %.4f MHz (task: %s)", duration(seconds), t.r.job.FreqHz/1e6, t.r.job.Name),
-		map[string]any{"seconds": math.Round(seconds*10) / 10, "bytes": n, "booking": t.r.job.Name})
+		map[string]any{"seconds": math.Round(seconds*10) / 10, "bytes": n, "booking": t.r.job.Name, "run": t.r.job.Run})
 	if err != nil {
 		slog.Error("booking: keep the recording", "booking", t.r.job.Name, "err", err)
 		return
@@ -581,7 +581,7 @@ func (t *take) keepPicture() {
 	if err == nil {
 		_, url, err = c.keepFile(t.ch, "/tools/"+Holder, f.Name(), ".png", t.r.job.FreqHz, time.Now(),
 			fmt.Sprintf("%s picture, %d×%d, at %.4f MHz (task: %s)", strings.ToUpper(p.mode), p.width, len(p.lines), t.r.job.FreqHz/1e6, t.r.job.Name),
-			map[string]any{"width": p.width, "height": len(p.lines), "mode": strings.ToUpper(p.mode), "booking": t.r.job.Name})
+			map[string]any{"width": p.width, "height": len(p.lines), "mode": strings.ToUpper(p.mode), "booking": t.r.job.Name, "run": t.r.job.Run})
 	}
 	if err != nil {
 		_ = os.Remove(f.Name())

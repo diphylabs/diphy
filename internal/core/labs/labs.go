@@ -277,6 +277,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/labs/bookings/{id}", s.deleteBooking)
 	mux.HandleFunc("POST /api/labs/bookings/{id}/skip", s.skipBooking)
 	mux.HandleFunc("POST /api/labs/runs/{id}", s.reportRun)
+	mux.HandleFunc("GET /api/labs/activity", s.activity)
 	mux.HandleFunc("/tools/{id}/", s.proxy)
 	// Listen was renamed the Receiver: old links and bookmarks still arrive.
 	mux.HandleFunc("GET /tools/listen/", func(w http.ResponseWriter, r *http.Request) {

@@ -5,8 +5,9 @@
 // "A.json" holding the addresses under A (keyed by the rest of the address) and
 // naming its children ("A0" ... "AF") split into files of their own.
 //
-// Virtual Radar Server's airline list (standing-data, CC0) is added next to it at
-// build time, for the operator behind a callsign. ICAO's aircraft type designators
+// Virtual Radar Server's standing data (CC0) is added next to it at build time: its
+// airlines, for the operator behind a callsign, and its routes, airports and military
+// address blocks (routes.go). ICAO's aircraft type designators
 // (Doc 8643, as doc8643.icao.int serves them), for the type's full name, are not
 // shipped: the station fetches them itself (types.go). The country comes from
 // ICAO's address blocks (country.go).
@@ -71,6 +72,7 @@ type DB struct {
 	typeNames map[string]string // designator -> manufacturer and model
 	airlines  map[string]Operator
 	cache     map[string]Info
+	ref       *reference
 }
 
 // Open uses the database in dir; an empty or missing dir gives an empty database.

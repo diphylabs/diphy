@@ -62,7 +62,7 @@ The images build this list from go.mod and fail on a module without a license fi
 | Data | License | Where |
 |---|---|---|
 | Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, in Protomaps' build | ODbL-1.0 | labs (`/app/map/`), credited on every map |
-| Airlines, from Virtual Radar Server's [standing-data](https://github.com/vradarserver/standing-data) | CC0-1.0 | aircraft |
+| Airlines, airports, routes and military address blocks, from Virtual Radar Server's [standing-data](https://github.com/vradarserver/standing-data) | CC0-1.0 | aircraft |
 | Orbital elements from [CelesTrak](https://celestrak.org/), fetched while the image is built | CelesTrak's terms | satellites |
 
 ## Not in the images

@@ -207,6 +207,19 @@ func score(p *Profile, in Input, shape string, useIQ bool) (float64, []string) {
 	return math.Max(0, math.Min(100, sc)), why
 }
 
+// WideCarrier reports whether an emission bw wide around fc can be one wide carrier
+// that fades in parts (LTE, DVB-T). Not in Band III, where DAB+ blocks stand so close
+// that a few of them look like one DVB-T channel.
+func WideCarrier(fc, bw float64) bool {
+	for i := range Profiles {
+		p := &Profiles[i]
+		if p.Fades && fc > 240*MHz && bw >= 0.9*p.BwMin && bw <= p.BwMax && inside(fc, p.Where, 0) {
+			return true
+		}
+	}
+	return false
+}
+
 func inside(f float64, ws []window, margin float64) bool {
 	if len(ws) == 0 {
 		return true

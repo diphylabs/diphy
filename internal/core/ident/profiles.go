@@ -57,6 +57,7 @@ type Profile struct {
 	BwMin, BwMax float64 // plausible -26 dB width
 	Shape        string
 	Duty         int
+	Fades        bool    // wide enough for reflections to fade parts of it (WideCarrier)
 	Raster       float64 // channel spacing (0 none)
 	RasterOff    float64 // a channel centre: centres sit at RasterOff + k*Raster
 
@@ -124,7 +125,7 @@ var Profiles = []Profile{
 		BwMax: 1.8 * MHz, Shape: ShapeFlat, Duty: DutyContinuous, Raster: 1.712 * MHz, RasterOff: 174.928 * MHz,
 		IQMods: []string{"OFDM"}, OFDMTu: []float64{1e-3}},
 	{Name: "DVB-T / T2", Svc: "broadcast", Mod: "DVB-T OFDM", Where: w(174*MHz, 230*MHz, 470*MHz, 862*MHz), BwMin: 5.5 * MHz,
-		BwMax: 8.2 * MHz, Shape: ShapeFlat, Duty: DutyContinuous, Raster: 8 * MHz, RasterOff: 474 * MHz,
+		BwMax: 8.2 * MHz, Shape: ShapeFlat, Fades: true, Duty: DutyContinuous, Raster: 8 * MHz, RasterOff: 474 * MHz,
 		IQMods: []string{"OFDM"}, OFDMTu: []float64{224e-6, 896e-6, 448e-6, 1792e-6, 112e-6}},
 	{Name: "Airband ACARS", Svc: "aero", Mod: "AM-MSK 2400 bit/s", Where: dials(-5*kHz, 5*kHz, 129.125*MHz, 130.025*MHz, 130.425*MHz,
 		130.450*MHz, 131.125*MHz, 131.525*MHz, 131.550*MHz, 131.725*MHz, 131.825*MHz, 136.750*MHz, 136.900*MHz), Exact: true,
@@ -162,7 +163,7 @@ var Profiles = []Profile{
 	{Name: "GSM", Svc: "mobile", Mod: "GMSK 270.833 kBd", Where: w(880*MHz, 960*MHz, 1710*MHz, 1880*MHz), BwMin: 100 * kHz,
 		BwMax: 320 * kHz, Raster: 200 * kHz, IQMods: []string{"GMSK"}, SymRates: []float64{270833}},
 	{Name: "LTE downlink", Svc: "mobile", Mod: "LTE OFDM", Where: w(758*MHz, 821*MHz, 925*MHz, 960*MHz, 1452*MHz, 1492*MHz,
-		1805*MHz, 1880*MHz), BwMin: 1.2 * MHz, BwMax: 20 * MHz, Shape: ShapeFlat, Duty: DutyContinuous,
+		1805*MHz, 1880*MHz), BwMin: 1.2 * MHz, BwMax: 20 * MHz, Shape: ShapeFlat, Fades: true, Duty: DutyContinuous,
 		IQMods: []string{"OFDM"}, OFDMTu: []float64{66.667e-6}},
 	{Name: "LTE / UMTS uplink", Svc: "mobile", Mod: "SC-FDMA / WCDMA", Where: w(832*MHz, 862*MHz, 880*MHz, 915*MHz, 1710*MHz,
 		1785*MHz, 1920*MHz, 1980*MHz), BwMin: 150 * kHz, BwMax: 20 * MHz, Duty: DutyBursty},

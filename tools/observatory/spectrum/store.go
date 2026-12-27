@@ -204,7 +204,7 @@ func (s *Store) closeFrame(tr *trace) *detect.Frame {
 		}
 	}
 
-	dets := detect.Find(&sw, floor, thrMean)
+	dets := detect.Join(&sw, floor, detect.Find(&sw, floor, thrMean), thrMean, tr.frames)
 
 	// The max detector: a burst taking a small part of the look is diluted in
 	// the mean but keeps its level here, over a higher but steadier floor.

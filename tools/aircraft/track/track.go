@@ -76,6 +76,9 @@ type Live struct {
 	LastSeen     time.Time `json:"last_seen"`
 	Radios       []string  `json:"radios"`
 	FlightID     uint      `json:"flight_id,omitempty"`
+	Military     bool      `json:"military,omitempty"`
+	Route        *Route    `json:"route,omitempty"`   // where its callsign usually goes
+	Notable      *Notable  `json:"notable,omitempty"` // why it is worth a look
 }
 
 // Stats sums up the live picture.
@@ -108,6 +111,8 @@ type entry struct {
 	announced   bool      // aircraft.seen emitted
 	heardAt     time.Time // last told Labs it is still on the air (events.Heard)
 	emergency   bool      // aircraft.emergency emitted
+	stops       []acdb.Airport
+	turns       []turn // how it turned lately
 }
 
 type radioState struct {
@@ -129,6 +134,7 @@ type Tracker struct {
 	live    map[string]*entry
 	radios  map[string]*radioState
 	pending []pendingPos
+	record  record
 }
 
 type pendingPos struct {
@@ -247,6 +253,7 @@ func (t *Tracker) merge(cfg decoder.Config, at time.Time, a *decoder.Aircraft) {
 		}
 		if a.Track != nil {
 			e.Track = a.Track
+			e.noteTurn(seen)
 		}
 		if a.BaroRate != nil {
 			e.VRate = a.BaroRate
@@ -276,12 +283,14 @@ func (t *Tracker) identify(e *entry) {
 	in, _ := t.acdb.Lookup(e.Hex)
 	e.Registration, e.TypeCode, e.TypeDesc, e.WTC = in.Registration, in.TypeCode, in.TypeDesc, in.WTC
 	e.TypeName, e.Country = in.TypeName, in.Country
+	e.Military = t.acdb.Military(e.Hex)
 }
 
-// setOperator names the airline behind the callsign, if it is an airline's.
+// setOperator names the airline behind the callsign, if it is an airline's, and
+// where that callsign goes.
 func (t *Tracker) setOperator(e *entry) {
 	op, _ := t.acdb.Operator(e.Callsign)
-	e.Operator = op.Name
+	e.Operator, e.stops = op.Name, t.acdb.Route(e.Callsign)
 }
 
 // maybeStore queues a position when the last stored one is old enough, or the
@@ -545,6 +554,7 @@ func (t *Tracker) emit(e *entry, kind, summary string) {
 // View returns the aircraft heard within LiveFor, nearest first.
 func (t *Tracker) View() View {
 	now := t.now()
+	t.readRecord(now)
 	t.mu.Lock()
 	v := View{Now: now, Receivers: []Receiver{}, Aircraft: []Live{}}
 	names := make([]string, 0, len(t.radios))
@@ -575,6 +585,7 @@ func (t *Tracker) View() View {
 		if now.Sub(l.PosAt) > LiveFor {
 			l.Lat, l.Lon, l.RangeKm = nil, nil, nil
 		}
+		l.Route, l.Notable = routeAt(e.stops, l.Lat, l.Lon, l.Track), notableOf(e, t.record, now)
 		v.Aircraft = append(v.Aircraft, l)
 		if l.Lat != nil {
 			v.Stats.WithPosition++
@@ -611,7 +622,9 @@ func (t *Tracker) LiveOf(hex string) (Live, bool) {
 	if e == nil {
 		return Live{}, false
 	}
-	return e.Live, true
+	l := e.Live
+	l.Route, l.Notable = routeAt(e.stops, l.Lat, l.Lon, l.Track), notableOf(e, t.record, t.now())
+	return l, true
 }
 
 // Pending returns the positions of a flight not written yet (the tail of a live track).

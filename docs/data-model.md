@@ -27,7 +27,7 @@ Aircraft:
 Vessels:
 
 - **vessels**: one row per MMSI. It holds the class (A, B, base station, aid to navigation), and the name, call sign, IMO number, ship type, size, draught and destination it last reported. It also keeps first and last seen, and running totals: passages, messages, farthest range.
-- **vessel_passages**: one row per continuous stretch of reception. It holds name, destination, start and end, messages, positions, top speed, farthest range, strongest signal, the radios that heard it, and whether it is still open.
+- **vessel_passages**: one row per continuous stretch of reception. It holds name, destination, draught, start and end, messages, positions, top speed, farthest range, strongest signal, the radios that heard it, and whether it is still open.
 - **vessel_positions**: the track, at most one point per 30 s while moving (or on a turn) and per 10 minutes while still (hypertable when TimescaleDB is available, retention `POSITIONS_RETENTION_DAYS`).
 
 Drones:

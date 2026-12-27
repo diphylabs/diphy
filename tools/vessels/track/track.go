@@ -82,6 +82,8 @@ type Live struct {
 	Country     string    `json:"country,omitempty"`
 	CountryCode string    `json:"country_code,omitempty"`
 	Distress    bool      `json:"distress,omitempty"` // an AIS-SART, man overboard device or EPIRB
+	Port        string    `json:"port,omitempty"`     // the destination's name, when it is given as a UN/LOCODE
+	Notable     *Notable  `json:"notable,omitempty"`  // why it is worth a look
 }
 
 // Stats sums up the live picture.
@@ -114,6 +116,8 @@ type entry struct {
 	announced bool      // vessel.seen emitted
 	heardAt   time.Time // last told Labs it is still on the air (events.Heard)
 	distress  bool      // vessel.distress emitted
+	earlier   int       // passages before this one
+	draught   float64   // reported in this passage (Draught may be from the one before)
 }
 
 // Tracker holds the live picture and writes passages and positions.
@@ -129,6 +133,7 @@ type Tracker struct {
 	live    map[uint32]*entry
 	heard   map[string][]time.Time // per radio, message times of the last minute (the rate)
 	pending []pendingPos
+	record  record
 }
 
 type pendingPos struct {
@@ -164,6 +169,7 @@ func (t *Tracker) Load() error {
 		e := newEntry(p.MMSI, p.Start, known, v)
 		e.LastSeen, e.Messages, e.PassageID = p.End, p.Messages, p.ID
 		e.passage, e.savedMsgs, e.savedAt, e.announced = p, p.Messages, now, true
+		e.earlier = max(0, v.Passages-1) // this passage is counted already
 		t.live[p.MMSI] = e
 	}
 	return nil
@@ -184,6 +190,7 @@ func newEntry(mmsi uint32, at time.Time, known bool, v model.Vessel) *entry {
 	if known { // what it said about itself before: static data comes only every few minutes
 		e.Name, e.Callsign, e.IMO, e.Destination = v.Name, v.Callsign, v.IMO, v.Destination
 		e.Length, e.Beam, e.Draught = v.Length, v.Beam, v.Draught
+		e.earlier = v.Passages
 		if e.Class == "" {
 			e.Class = v.Class
 		}
@@ -270,7 +277,7 @@ func (t *Tracker) merge(e *entry, cfg decoder.Config, at time.Time, m *decoder.M
 		e.Beam = *m.ToPort + *m.ToStarboard
 	}
 	if m.Draught != nil && *m.Draught > 0 {
-		e.Draught = *m.Draught
+		e.Draught, e.draught = *m.Draught, *m.Draught
 	}
 	if m.Type == 5 {
 		e.Destination, e.ETA = clean(m.Destination), m.ETA()
@@ -352,6 +359,9 @@ func (t *Tracker) updatePassage(e *entry, radio string) {
 	}
 	if e.Destination != "" {
 		p.Destination = text.Truncate(e.Destination, 32)
+	}
+	if e.draught > 0 {
+		p.Draught = e.draught
 	}
 	if e.SOG != nil && *e.SOG > p.MaxSpeedKn {
 		p.MaxSpeedKn = *e.SOG
@@ -555,6 +565,7 @@ func (t *Tracker) emit(e *entry, kind, summary string) {
 // View returns the stations heard within LiveFor, nearest first.
 func (t *Tracker) View() View {
 	now := t.now()
+	t.readRecord(now)
 	v := View{Now: now, Receivers: []Receiver{}, Vessels: []Live{}}
 	if t.Receivers != nil {
 		v.Receivers = append(v.Receivers, t.Receivers()...)
@@ -579,6 +590,7 @@ func (t *Tracker) View() View {
 			}
 		}
 		sort.Strings(l.Radios)
+		l.Port, l.Notable = Port(l.Destination), notableOf(e, t.record, now, t.pilotAlongside(e))
 		v.Vessels = append(v.Vessels, l)
 		if l.Class != "base" && l.Class != "aton" {
 			v.Stats.Ships++
@@ -620,7 +632,9 @@ func (t *Tracker) LiveOf(mmsi uint32) (Live, bool) {
 	if e == nil || t.now().Sub(e.LastSeen) > LiveFor {
 		return Live{}, false
 	}
-	return e.Live, true
+	l := e.Live
+	l.Port, l.Notable = Port(l.Destination), notableOf(e, t.record, t.now(), t.pilotAlongside(e))
+	return l, true
 }
 
 // Pending returns the positions of a passage not written yet (the tail of a live track).

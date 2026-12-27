@@ -22,8 +22,12 @@ Aircraft, under `/tools/aircraft/`:
 
 | | |
 |---|---|
-| `GET /api/live` | aircraft heard in the last minute, receivers, and stats (aircraft, with position, messages/s, max range, flights today) |
-| `GET /api/aircraft/{hex}` | one aircraft: database row, live state, its last 25 flights, the track of the latest |
+| `GET /api/live` | aircraft heard in the last minute (with the usual `route` of the callsign, and why one is `notable`), receivers, and stats (aircraft, with position, messages/s, max range, flights today) |
+| `GET /api/aircraft/{hex}` | one aircraft: database row, live state, its last 25 flights, its flights by month, the track of the latest |
+| `GET /api/aircraft?type=&operator=&q=` | the aircraft heard, most often heard first, and how many match |
+| `GET /api/collection` | the types and operators heard, with their aircraft, flights, and when each was first and last heard |
+| `GET /api/day?from=&to=` | the flights of a day (RFC 3339 times), each with its track thinned out for playing back |
+| `GET /api/reach` | the farthest aircraft heard in each direction over the last day |
 | `GET /api/flights?hours=24&q=&limit=` | flights that ended in the period, newest first, matching callsign, airline, hex, registration, type or type name |
 | `GET /api/flights/{id}` | one flight with its aircraft and track |
 | `GET /api/radios` | the radios assigned to Aircraft and their decoders (state, messages, command, errors, whether simulated) |
@@ -47,8 +51,12 @@ Vessels, under `/tools/vessels/`:
 
 | | |
 |---|---|
-| `GET /api/live` | stations heard in the last 15 minutes, receivers, and stats (ships, moving, messages/min, max range, passages today) |
-| `GET /api/vessels/{mmsi}` | one station: stored row, live state, its last 25 passages, the track of the latest |
+| `GET /api/live` | stations heard in the last 15 minutes (with the destination's `port`, and why one is `notable`), receivers, and stats (ships, moving, messages/min, max range, passages today) |
+| `GET /api/vessels/{mmsi}` | one station: stored row, live state, its last 25 passages, its passages by month, the track of the latest |
+| `GET /api/vessels?type=&country=&q=&sort=length` | the ships heard, most often heard first or longest first, and how many match |
+| `GET /api/collection` | the types and flags heard, with their ships, passages, and when each was first and last heard |
+| `GET /api/day?from=&to=` | the passages of a day (RFC 3339 times), each with its track thinned out for playing back |
+| `GET /api/reach` | the farthest ship heard in each direction over the last day |
 | `GET /api/passages?hours=24&q=&limit=` | passages that ended in the period, newest first, matching name, MMSI, call sign or destination |
 | `GET /api/passages/{id}` | one passage with its vessel and track |
 | `GET /api/radios` | the radios assigned to Vessels and their decoders (state, messages, sample rate, command, errors, whether simulated) |

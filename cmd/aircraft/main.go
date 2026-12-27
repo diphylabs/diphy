@@ -90,7 +90,7 @@ func run(ctx context.Context) error {
 	}
 
 	mux := http.NewServeMux()
-	(&api.Server{DB: gdb, Tracker: tracker, Radios: mgr, Tiles: maptiles.FromEnv()}).Register(mux)
+	(&api.Server{DB: gdb, Tracker: tracker, Radios: mgr, Tiles: maptiles.FromEnv(), PositionDays: retention}).Register(mux)
 	if err := service.Serve(ctx, env.HTTPAddr, service.Handler(mux, env.WebDir), 10*time.Second,
 		"labs", env.LabsURL, "receiver", geo.FormatLocation(lat, lon)); err != nil {
 		return err

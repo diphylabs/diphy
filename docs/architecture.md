@@ -14,8 +14,8 @@ The home page and the apps menu sort everything into three sections, and so does
 |---|---|---|
 | `labs` | home page, **Logbook**, **Planner**, **Radios** menu (radio hosts, which tool uses each radio, its settings), Handbook, tool registry, events, proxy for tool pages | http://localhost:8080 |
 | `observatory` | the Observatory: sweeps the radios assigned to it, detects, identifies, stores | http://localhost:8080/tools/observatory/ |
-| `aircraft` | Aircraft: dump1090-fa on the radios assigned to it, live map, flight history | http://localhost:8080/tools/aircraft/ |
-| `vessels` | Vessels: AIS-catcher on the radios assigned to it, live map, passage history | http://localhost:8080/tools/vessels/ |
+| `aircraft` | Aircraft: dump1090-fa on the radios assigned to it, live map, collection, replay | http://localhost:8080/tools/aircraft/ |
+| `vessels` | Vessels: AIS-catcher on the radios assigned to it, live map, collection, replay | http://localhost:8080/tools/vessels/ |
 | `sensors` | Sensors: rtl_433 on the radios assigned to it, current values, reading history | http://localhost:8080/tools/sensors/ |
 | `exposure` | Exposure: the cellular field estimated from the Observatory's sweeps, against the EU, US and Chinese limits, with history and alerts (no radio of its own) | http://localhost:8080/tools/exposure/ |
 | `drones` | Drones: Bluetooth LE Remote ID received by `diphy-soapy ble` on the radios assigned to it, drones and pilots on a live map, flight history | http://localhost:8080/tools/drones/ |
@@ -50,6 +50,7 @@ cmd/assistant/          the Assistant connector (the assistant service)
 internal/core/          platform: config, db, models (devices, radio hosts), sdr runners, band plan, ident, iq,
                         broker (inventory, assignments, expiring leases), events, labs (API, discovery, proxy),
                         booking and antenna (radios booked for a time, and which antenna suits what),
+                        reach (how far a station hears by direction),
                         labsclient (how a tool talks to Labs), ism (sensor keys shared by Sensors and the Receiver),
                         service (what every service's main does alike: settings, check-in, leases, background
                         work, serving and stopping), httpx (JSON answers), geo (locations, distances),
@@ -89,6 +90,8 @@ radios/                 radio host: diphy-soapy helper (find, sweep, capture, se
                         the hydrogen line, meteor echoes and an ionospheric carrier for Science, drones for Drones, APT satellites
                         for Satellites, Motus tags and collars for Wildlife), macOS install
 shell/                  the Labs home page → /
+ui/replay.js            a day played back on a map (Aircraft and Vessels)
+ui/reach.js             how far a station hears by direction, for the radios popover (Aircraft and Vessels)
 ui/                     shared UI kit (diphy.css, diphy.js) → /ui/
 maps/                   regional map extracts (region.sh makes them; not in git) → /map/regions/; the world map,
                         default region, style, fonts and icons are fetched into the Labs image → /map/

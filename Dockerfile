@@ -125,17 +125,27 @@ RUN git clone --depth 1 --branch "${DUMP1090_REF}" https://github.com/flightawar
     && cp /src/COPYING /src/LICENSE /out/doc/
 
 # ---- what the aircraft database lacks, fetched while the image is built (the server may have no
-#      internet), needing no account or key: Virtual Radar Server's airline list (CC0) for the operator
-#      behind a callsign. An offline build leaves it out, and Aircraft shows no operators. ICAO's type
-#      designators (Doc 8643), for full type names, are not shipped: the station fetches them itself.
+#      internet), needing no account or key: Virtual Radar Server's standing data (CC0). Its airlines
+#      name the operator behind a callsign, its routes and airports where a flight goes, and its code
+#      blocks tell military addresses. Routes are kept in one file per airline (large ones come split),
+#      callsign and airports only, so a lookup reads little. An offline build leaves it all out, and Aircraft shows none of
+#      it. ICAO's type designators (Doc 8643), for full type names, are not shipped: the station
+#      fetches them itself.
 FROM debian:trixie-slim AS aircraft-data
 ARG AIRCRAFT_DATA_DATE=unset
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates wget && rm -rf /var/lib/apt/lists/*
-RUN mkdir -p /out \
-    && { wget -q -T 30 -O /tmp/airlines.csv \
-             https://raw.githubusercontent.com/vradarserver/standing-data/main/airlines/schema-01/airlines.csv \
-         && mv /tmp/airlines.csv /out/airlines.csv || true; } \
-    && echo "aircraft data: airlines $(cat /out/airlines.csv 2>/dev/null | wc -l) ($AIRCRAFT_DATA_DATE)"
+RUN mkdir -p /out/routes /tmp/vrs \
+    && if wget -q -T 60 -O /tmp/vrs.tar.gz https://codeload.github.com/vradarserver/standing-data/tar.gz/refs/heads/main \
+          && tar -xzf /tmp/vrs.tar.gz -C /tmp/vrs --strip-components=1; then \
+           cp /tmp/vrs/airlines/schema-01/airlines.csv /out/airlines.csv \
+           && cp /tmp/vrs/code-blocks/schema-01/code-blocks.csv /out/code-blocks.csv \
+           && find /tmp/vrs/airports/schema-01 -name '*.csv' -exec cat {} + > /out/airports.csv \
+           && for f in /tmp/vrs/routes/schema-01/*/*-*.csv; do \
+                a=$(basename "$f") && awk -F, 'FNR > 1 && $5 != "" { print $1 "," $5 }' "$f" >> "/out/routes/${a%%-*}.csv"; \
+              done; \
+       fi \
+    && rm -rf /tmp/vrs /tmp/vrs.tar.gz \
+    && echo "aircraft data: airlines $(cat /out/airlines.csv 2>/dev/null | wc -l), routes $(cat /out/routes/*.csv 2>/dev/null | wc -l) ($AIRCRAFT_DATA_DATE)"
 
 # ---- AIS-catcher with SoapySDR input only (radios are reached over SoapyRemote); no web
 #      viewer, databases or other outputs: the Vessels tool reads its JSON on stdout

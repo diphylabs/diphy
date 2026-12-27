@@ -15,8 +15,8 @@ People who run their own station. Each person installs Diphy Labs on their own c
 Diphy Labs is a bench of RF tools that share a set of radios, one record of what was heard, and one look. Today the tools are:
 
 - **Observatory:** sweeps the spectrum as far as the radios reach (up to 6 GHz on a HackRF), detects and identifies signals, and stores them.
-- **Aircraft:** ADS-B and Mode S decoding, with a live map and flight history.
-- **Vessels:** AIS ship positions on a live map, with every passage kept.
+- **Aircraft:** ADS-B and Mode S decoding for plane spotters: what is overhead now, a collection of every type heard, and past days played back.
+- **Vessels:** AIS for ship spotters: what is passing by now, a collection of every ship and flag heard, and past days played back.
 - **Sensors:** weather stations, tyre sensors, meters and remotes (rtl_433, over SoapySDR on any radio), with their readings kept.
 - **Drones:** Remote ID broadcasts (ASTM F3411) over Bluetooth LE: drone ID, position, height, the pilot's position, and every flight kept. It needs a HackRF; an RTL-SDR can't reach 2.4 GHz. It sits under Aircraft: its drones and pilots show on the Aircraft map, and its own page (reached from there) keeps the flights. It keeps its own service and radios.
 - **Satellites:** passes of weather and amateur satellites predicted, planned across the radios and recorded with the Doppler shift taken out; Meteor-M LRPT (and HRPT and MetOp AHRPT with a dish) decoded into pictures with SatDump, the ISS and FM satellites kept as recordings. Every pass kept with its pictures, signal and track.

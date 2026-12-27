@@ -70,6 +70,10 @@ type Satellite struct {
 // Sim says whether it is one of the simulated radio's satellites.
 func (s Satellite) Sim() bool { return s.Group == Simulator }
 
+// Bright says whether it is one people see with the naked eye, crossing the evening sky as
+// a bright star: the ISS, the Chinese space station (Tianhe) and Hubble.
+func (s Satellite) Bright() bool { return s.Norad == 25544 || s.Norad == 48274 || s.Norad == 20580 }
+
 // Downlink returns one by id.
 func (s Satellite) Downlink(id string) (Downlink, bool) {
 	for _, d := range s.Downlinks {

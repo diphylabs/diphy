@@ -4,7 +4,8 @@
 // keeps the live picture (the latest spectrum, recent echoes and the hour's
 // count, the last minutes of each carrier), and tells Labs about what is worth
 // a line in the timeline: an hour of meteors, a long meteor, the hydrogen line
-// each hour, a carrier heard or lost. Each thing measured is a Logbook entry.
+// each hour, a carrier heard or lost. Each thing measured is a Logbook entry, from
+// the first time it is heard and for as long as it is (events.Heard in between).
 package record
 
 import (
@@ -32,6 +33,7 @@ const (
 	longEcho     = 8.0              // seconds: a long meteor gets its own timeline line
 	heardSNR     = 10.0             // dB: a carrier counts as heard above this for a minute ...
 	lostSNR      = 6.0              // ... and as lost below this for five
+	lineSNR      = 5.0              // the hydrogen line counts as seen from this S/N
 )
 
 // Point is one once-a-second carrier reading.
@@ -49,6 +51,7 @@ type hydrogen struct {
 	Progress float64           `json:"progress"`
 	At       time.Time         `json:"at"` // the last word from the radio
 	logged   time.Time
+	heardAt  time.Time // last told Labs the line is seen
 }
 
 type meteors struct {
@@ -63,6 +66,7 @@ type meteors struct {
 	radios  map[string]bool // radios watching it now
 	logged  int64           // the last hour sent to Labs
 	first   time.Time
+	heardAt time.Time // last told Labs of an echo
 }
 
 type carrier struct {
@@ -77,6 +81,7 @@ type carrier struct {
 	good   time.Time // since when it has been above heardSNR (zero: it is not)
 	bad    time.Time // since when it has been below lostSNR
 	first  time.Time
+	told   time.Time // last told Labs it is still heard
 }
 
 // Recorder keeps the live picture and stores what comes in.
@@ -222,6 +227,12 @@ func (r *Recorder) emit(ev events.Event) {
 	}
 }
 
+// still says that something is on the air, with no line in the timeline: it puts the
+// entry in the Logbook, or keeps its last heard and the Planner's activity up to date.
+func still(at time.Time, f, level float64, ent *events.Entity) events.Event {
+	return events.Event{Time: at, Kind: events.Heard, FreqHz: f, LevelDb: level, Entity: ent}
+}
+
 // ---------------------------------------------------------------- hydrogen
 
 // Spectrum takes one integration of the hydrogen line.
@@ -248,8 +259,16 @@ func (r *Recorder) Spectrum(cfg measure.Config, s measure.Spectrum) {
 	if due {
 		h.logged = s.End
 	}
+	seen := s.SNR >= lineSNR && s.End.Sub(h.heardAt) >= events.HeardEvery
+	if seen {
+		h.heardAt = s.End
+	}
 	r.mu.Unlock()
+	level := 10 * math.Log10(math.Max(s.Peak, 1e-6)/math.Max(s.Noise, 1e-9))
 	if !due {
+		if seen {
+			r.emit(still(s.End, s.PeakHz, level, hydrogenEntity(s.Start, s.End)))
+		}
 		return
 	}
 	v := s.Velocity(s.PeakHz)
@@ -261,14 +280,14 @@ func (r *Recorder) Spectrum(cfg measure.Config, s measure.Spectrum) {
 		where = fmt.Sprintf(" at Galactic longitude %.0f°", s.Coords.L)
 	}
 	sum := fmt.Sprintf("Hydrogen line%s: %.1f %% above the noise at %+.0f km/s %s (S/N %.0f)", where, s.Peak*100, v, frame, s.SNR)
-	if s.SNR < 5 {
+	if s.SNR < lineSNR {
 		sum = fmt.Sprintf("Hydrogen line%s: not seen (S/N %.1f)", where, s.SNR)
 	}
 	data := map[string]any{"radio": cfg.Name, "peak": s.Peak, "velocity": v, "snr": s.SNR, "area": s.Area}
 	if s.Coords != nil {
 		data["l"], data["b"] = s.Coords.L, s.Coords.B
 	}
-	r.emit(events.Event{Time: s.End, Kind: "hydrogen.spectrum", FreqHz: s.PeakHz, LevelDb: 10 * math.Log10(math.Max(s.Peak, 1e-6)/math.Max(s.Noise, 1e-9)),
+	r.emit(events.Event{Time: s.End, Kind: "hydrogen.spectrum", FreqHz: s.PeakHz, LevelDb: level,
 		Summary: sum, Data: events.JSON(data), Entity: hydrogenEntity(s.Start, s.End)})
 }
 
@@ -298,8 +317,16 @@ func (r *Recorder) Echo(cfg measure.Config, e measure.Echo) {
 	}
 	ent := m.entity(e.Start)
 	m.At = r.now()
+	// What lasts a minute is interference, not a meteor: it is not heard as one.
+	seen := !e.Long && e.Start.Sub(m.heardAt) >= events.HeardEvery
+	if seen {
+		m.heardAt = e.Start
+	}
 	r.mu.Unlock()
 	if e.Long || e.Duration < longEcho {
+		if seen {
+			r.emit(still(e.Start, e.Freq+e.Doppler, e.PeakSNR, ent))
+		}
 		return
 	}
 	r.emit(events.Event{Time: e.Start, Kind: "meteor.long", FreqHz: e.Freq + e.Doppler, LevelDb: e.PeakSNR,
@@ -384,7 +411,8 @@ func (r *Recorder) Carriers(cfg measure.Config, batch []measure.Carrier) {
 	}
 }
 
-// follow notes whether the carrier is heard, and returns an event when that changes.
+// follow notes whether the carrier is heard, and returns an event when that changes, or
+// a mention now and then while it is.
 func (c *carrier) follow(p Point) *events.Event {
 	switch {
 	case p.SNRDB >= heardSNR:
@@ -401,23 +429,30 @@ func (c *carrier) follow(p Point) *events.Event {
 		c.good, c.bad = time.Time{}, time.Time{}
 	}
 	var kind, sum string
+	last := p.T
 	switch {
 	case !c.Heard && !c.good.IsZero() && p.T.Sub(c.good) >= time.Minute:
 		c.Heard, c.Since = true, c.good
 		kind, sum = "carrier.heard", "Heard over the ionosphere"
 	case c.Heard && !c.bad.IsZero() && p.T.Sub(c.bad) >= 5*time.Minute:
 		c.Heard, c.Since = false, c.bad
+		last = c.bad // not heard in the minutes it took to be sure
 		kind, sum = "carrier.lost", "Faded out"
+	case c.Heard && p.SNRDB >= lostSNR && p.T.Sub(c.told) >= events.HeardEvery:
+		c.told = p.T
+		ev := still(p.T, c.Freq, p.SNRDB, c.entity(p.T))
+		return &ev
 	default:
 		return nil
 	}
+	c.told = p.T
 	name := fmtMHz(c.Freq)
 	if c.Name != "" {
 		name += " (" + c.Name + ")"
 	}
 	return &events.Event{Time: c.Since, Kind: kind, FreqHz: c.Freq, LevelDb: p.SNRDB,
 		Summary: fmt.Sprintf("%s: %s", name, strings.ToLower(sum[:1])+sum[1:]),
-		Data:    events.JSON(map[string]any{"radio": c.Radio, "snr_db": p.SNRDB, "doppler": p.Doppler}), Entity: c.entity(p.T)}
+		Data:    events.JSON(map[string]any{"radio": c.Radio, "snr_db": p.SNRDB, "doppler": p.Doppler}), Entity: c.entity(last)}
 }
 
 func median(radio string, f float64, ps []Point) model.Reading {

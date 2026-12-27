@@ -33,7 +33,16 @@ func TestCarrierReference(t *testing.T) {
 func TestCarrierHeardAndLost(t *testing.T) {
 	r := New(nil)
 	var got []string
-	r.Emit = func(ev events.Event) { got = append(got, ev.Kind) }
+	var last events.Event
+	mentions := 0
+	r.Emit = func(ev events.Event) {
+		last = ev
+		if ev.Kind == events.Heard {
+			mentions++
+			return
+		}
+		got = append(got, ev.Kind)
+	}
 	cfg := measure.Config{Name: "sim-a", Measurement: measure.Doppler, Carriers: []float64{10e6}}
 	t0 := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 	for s := 0; s < 20*60; s++ {
@@ -45,6 +54,13 @@ func TestCarrierHeardAndLost(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != "carrier.heard" || got[1] != "carrier.lost" {
 		t.Errorf("events %v", got)
+	}
+	// Heard from the first minute to the fifth, mentioned every 30 s in between.
+	if mentions != 7 {
+		t.Errorf("%d mentions, want 7", mentions)
+	}
+	if want := t0.Add(5 * time.Minute); !last.Entity.LastSeen.Equal(want) {
+		t.Errorf("lost: last heard %v, want %v", last.Entity.LastSeen, want)
 	}
 	if c := r.View().Carriers[0]; len(c.Points) > int(carrierLive/time.Second)+1 {
 		t.Errorf("kept %d points", len(c.Points))
@@ -86,5 +102,48 @@ func TestMeteorHours(t *testing.T) {
 	v := r.View().Meteors[0]
 	if v.ThisHour != 2 || v.Name != "GRAVES radar, France" || len(v.Hours) != 24 || len(v.Recent) != 6 {
 		t.Errorf("view: this hour %d, name %q, %d hours, %d recent", v.ThisHour, v.Name, len(v.Hours), len(v.Recent))
+	}
+}
+
+// The first echo puts the transmitter in the Logbook, without waiting for a whole hour.
+func TestMeteorsInLogbookAtOnce(t *testing.T) {
+	r := New(nil)
+	var got []events.Event
+	r.Emit = func(ev events.Event) { got = append(got, ev) }
+	cfg := measure.Config{Name: "sim-a", Measurement: measure.Meteors, Freq: 143.05e6}
+	t0 := time.Date(2026, 10, 22, 12, 5, 0, 0, time.UTC)
+	r.Progress(cfg, measure.Progress{T: t0})
+	r.Echo(cfg, measure.Echo{Start: t0.Add(time.Minute), Freq: 143.05e6, Duration: 60, Long: true}) // interference
+	if len(got) != 0 {
+		t.Fatalf("interference reported: %+v", got)
+	}
+	for _, s := range []int{120, 125, 160} { // the second comes too soon to mention
+		r.Echo(cfg, measure.Echo{Start: t0.Add(time.Duration(s) * time.Second), Freq: 143.05e6, Duration: 0.3, PeakSNR: 20})
+	}
+	if len(got) != 2 {
+		t.Fatalf("%d events, want 2: %+v", len(got), got)
+	}
+	e := got[0].Entity
+	if got[0].Kind != events.Heard || got[0].Source != "science" || e == nil || e.Kind != "measurement" || e.Key != "science/meteors/143050000" {
+		t.Errorf("event %+v, entity %+v", got[0], e)
+	}
+	if want := t0.Add(160 * time.Second); !got[1].Entity.LastSeen.Equal(want) {
+		t.Errorf("last heard %v, want %v", got[1].Entity.LastSeen, want)
+	}
+}
+
+// Between the hourly lines, each spectrum that shows the hydrogen line keeps its entry fresh.
+func TestHydrogenKeptFresh(t *testing.T) {
+	r := New(nil)
+	var got []string
+	r.Emit = func(ev events.Event) { got = append(got, ev.Kind) }
+	cfg := measure.Config{Name: "sim-a", Measurement: measure.Hydrogen}
+	t0 := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	for i, snr := range []float64{20, 20, 2} { // the last one does not show it
+		at := t0.Add(time.Duration(i) * time.Minute)
+		r.Spectrum(cfg, measure.Spectrum{Start: at, End: at.Add(time.Minute), Rest: measure.HIRest, PeakHz: measure.HIRest, Peak: 0.05, Noise: 0.001, SNR: snr})
+	}
+	if len(got) != 2 || got[0] != "hydrogen.spectrum" || got[1] != events.Heard {
+		t.Errorf("events %v", got)
 	}
 }

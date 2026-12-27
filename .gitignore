@@ -54,3 +54,6 @@ __pycache__/
 
 # CI scan reports, when the scan scripts are run locally
 /reports/
+
+# Git worktrees made by Claude Code
+/.claude/worktrees/

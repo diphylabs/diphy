@@ -101,14 +101,17 @@ Satellites, under `/tools/satellites/`:
 | | |
 |---|---|
 | `GET /api/live?since=` | the radios, the passes on the air (signal, Doppler, waterfall rows after `since`), the next passes to record, where every satellite is (seen from the first radio), the decoder's queue, the elements' status, today's counts and the latest pictures |
+| `GET /api/sky` | the passes of the next 36 hours over the first radio, each with its downlinks and what happens to them, when it can be seen with the naked eye, and what makes it worth a look; and the nights |
+| `GET /api/collection` | every satellite of the catalogue or received: how often, how many passes with pictures and recordings, first and last, its best pass; and the strongest, longest and lowest passes |
 | `GET /api/plan?hours=36` | every pass of the period and what happens to it (`record`, `recording`, `low`, `overlap`, `skipped`, with the radio or why), the radios, and the downlinks no radio can receive |
 | `POST /api/choices` | `{"key", "action"}`: record or skip a pass of the plan (`action` `""` leaves it to the plan again) |
 | `GET /api/track?norad=&from=&to=&step=&freq=&radio=` | where a satellite goes (its next pass by default): azimuth, elevation, distance, the point under it, and the Doppler shift of `freq` |
 | `GET /api/groundtracks?back=&ahead=` | every satellite's ground track, every 30 s |
-| `GET /api/passes?days=30&norad=&show=pictures\|empty&limit=` | recorded passes, newest first, and how many of each satellite |
+| `GET /api/passes?days=30&norad=&show=pictures\|recordings\|empty&before=&limit=` | recorded passes, newest first (`before` a time, for older ones), and how many of each satellite |
 | `GET /api/passes/{id}`, `DELETE /api/passes/{id}`, `POST /api/passes/{id}/decode` | one pass with its products, signal and track; delete it; decode a kept recording again |
 | `GET /api/files/{id}/{path}` | a pass's picture, preview, audio or data file (`?download=1` to save it) |
-| `GET /api/satellites`, `PUT /api/satellites/{norad}`, `DELETE /api/satellites/{norad}` | the catalogue with each satellite's elements and next pass; change or add one; give a built-in one its values back, or remove an added one |
+| `GET /api/satellites`, `PUT /api/satellites/{norad}`, `DELETE /api/satellites/{norad}` | the catalogue with each satellite's elements and next passes; change or add one; give a built-in one its values back, or remove an added one |
+| `GET /api/satellites/{norad}` | one satellite: how often it was received, by month, and its latest passes |
 | `GET /api/elements`, `GET /api/elements.tle`, `POST /api/elements`, `POST /api/elements/fetch` | the elements' status; all of them as a file; add element sets (text, or a form's `file`); fetch now |
 | `GET /api/radios` | the radios assigned to Satellites: waiting or recording, the pass, the next, settings problems |
 

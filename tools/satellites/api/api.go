@@ -50,6 +50,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/live", s.live)
 	mux.HandleFunc("GET /api/radios", s.radios)
 	mux.HandleFunc("GET /api/plan", s.plan)
+	mux.HandleFunc("GET /api/sky", s.sky)
 	mux.HandleFunc("GET /api/upcoming", s.upcomingPasses)
 	mux.HandleFunc("GET /api/track", s.track)
 	mux.HandleFunc("GET /api/groundtracks", s.groundtracks)
@@ -58,8 +59,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/passes/{id}", s.deletePass)
 	mux.HandleFunc("POST /api/passes/{id}/decode", s.redecode)
 	mux.HandleFunc("GET /api/files/{id}/{path...}", s.file)
+	mux.HandleFunc("GET /api/collection", s.collection)
 	mux.HandleFunc("POST /api/choices", s.choose)
 	mux.HandleFunc("GET /api/satellites", s.satellites)
+	mux.HandleFunc("GET /api/satellites/{norad}", s.satellite)
 	mux.HandleFunc("PUT /api/satellites/{norad}", s.putSatellite)
 	mux.HandleFunc("DELETE /api/satellites/{norad}", s.resetSatellite)
 	mux.HandleFunc("GET /api/elements", s.elements)
@@ -120,11 +123,7 @@ type Position struct {
 
 func (s *Server) positions(st orbit.Station, now time.Time) []Position {
 	var out []Position
-	sim := s.simAny()
-	for _, sat := range s.Catalog.All() {
-		if sat.Sim() && !sim {
-			continue
-		}
+	for _, sat := range s.shown() {
 		el, _ := s.Elements.Get(sat.Norad)
 		if el == nil {
 			continue
@@ -192,6 +191,12 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	if st != nil {
 		out["station"] = map[string]any{"lat": st.Lat, "lon": st.Lon, "radio": radio, "sun_el": round(orbit.SunElevation(*st, now), 1)}
 		out["positions"] = s.positions(*st, now)
+	} else { // over the Earth they are where they are; seen from nowhere, none is up
+		ps := s.positions(orbit.Station{}, now)
+		for i := range ps {
+			ps[i].Az, ps[i].El, ps[i].RangeKm, ps[i].RangeRate = 0, -90, 0, 0
+		}
+		out["positions"] = ps
 	}
 	midnight := time.Date(now.Local().Year(), now.Local().Month(), now.Local().Day(), 0, 0, 0, 0, time.Local)
 	var stats struct {
@@ -366,11 +371,7 @@ func (s *Server) groundtracks(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	out := map[string][][2]float64{}
-	sim := s.simAny()
-	for _, sat := range s.Catalog.All() {
-		if sat.Sim() && !sim {
-			continue
-		}
+	for _, sat := range s.shown() {
 		if el, _ := s.Elements.Get(sat.Norad); el != nil && !el.Geostationary() {
 			out[strconv.Itoa(sat.Norad)] = el.GroundTrack(now.Add(-time.Duration(back)*time.Minute), now.Add(time.Duration(ahead)*time.Minute), 30*time.Second)
 		}
@@ -394,9 +395,14 @@ func (s *Server) passes(w http.ResponseWriter, r *http.Request) {
 	if n, err := strconv.Atoi(q.Get("norad")); err == nil {
 		db = db.Where("norad = ?", n)
 	}
+	if t, err := time.Parse(time.RFC3339, q.Get("before")); err == nil {
+		db = db.Where("aos < ?", t)
+	}
 	switch q.Get("show") {
 	case "pictures":
-		db = db.Where("status = ?", model.Done)
+		db = db.Where("status = ? AND decoder = ?", model.Done, catalog.SatDump)
+	case "recordings":
+		db = db.Where("status = ? AND decoder = ?", model.Done, catalog.Audio)
 	case "empty":
 		db = db.Where("status IN ?", []string{model.Empty, model.Failed})
 	}
@@ -435,18 +441,8 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"pass": p, "log": p.Log}
-	// its track in the sky, from the elements held now (close enough for a picture of it)
-	if sat, _ := s.Elements.Get(p.Norad); sat != nil {
-		for _, x := range s.Radios.Radios() {
-			if x.Name == p.Radio {
-				var pts [][3]float64
-				for _, l := range sat.Track(x.Station, p.AOS, p.LOS, 10*time.Second) {
-					pts = append(pts, [3]float64{float64(l.T.Unix()), round(l.Az, 1), round(l.El, 1)})
-				}
-				out["sky"] = pts
-				out["ground"] = sat.GroundTrack(p.AOS, p.LOS, 15*time.Second)
-			}
-		}
+	if sky, ground := s.trackOf(p, r); sky != nil {
+		out["sky"], out["ground"] = sky, ground
 	}
 	if sat, ok := s.Catalog.Get(p.Norad); ok {
 		out["satellite"] = sat
@@ -527,49 +523,6 @@ func (s *Server) choose(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- the catalogue
 
-// Upcoming is a predicted pass of a satellite over the antenna, whether a radio
-// records it or not: State, Radio and Why are the plan's, when it has the pass.
-type Upcoming struct {
-	orbit.Pass
-	State string `json:"state,omitempty"`
-	Radio string `json:"radio,omitempty"`
-	Why   string `json:"why,omitempty"`
-}
-
-// upcoming predicts every satellite's passes at least plan.Listed degrees up
-// over st until the plan's horizon, at most 12 each.
-func (s *Server) upcoming(st orbit.Station, items []plan.Item, now time.Time) map[int][]Upcoming {
-	byNorad := map[int][]plan.Item{}
-	for _, it := range items {
-		byNorad[it.Norad] = append(byNorad[it.Norad], it)
-	}
-	sim := s.simAny()
-	out := map[int][]Upcoming{}
-	for _, sat := range s.Catalog.All() {
-		if sat.Sim() && !sim {
-			continue
-		}
-		el, _ := s.Elements.Get(sat.Norad)
-		if el == nil {
-			continue
-		}
-		ps := el.Passes(st, now, now.Add(receivers.Horizon), plan.Listed)
-		list := make([]Upcoming, 0, min(len(ps), 12))
-		for _, p := range ps[:min(len(ps), 12)] {
-			u := Upcoming{Pass: p}
-			// The plan has a pass once per downlink: the one recorded wins.
-			for _, it := range byNorad[sat.Norad] {
-				if d := it.AOS.Sub(p.AOS); d > -2*time.Minute && d < 2*time.Minute && (u.State == "" || it.State == plan.Record || it.State == plan.Recording) {
-					u.State, u.Radio, u.Why = it.State, it.Radio, it.Why
-				}
-			}
-			list = append(list, u)
-		}
-		out[sat.Norad] = list
-	}
-	return out
-}
-
 func (s *Server) satellites(w http.ResponseWriter, r *http.Request) {
 	items, _ := s.Radios.Plan()
 	next := map[int]*plan.Item{}
@@ -582,9 +535,13 @@ func (s *Server) satellites(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	st, radio := s.station(r)
-	var passes map[int][]Upcoming
+	passes := map[int][]plan.Ahead{}
 	if st != nil {
-		passes = s.upcoming(*st, items, now)
+		for _, a := range s.ahead(*st, items, now) {
+			if len(passes[a.Norad]) < 12 {
+				passes[a.Norad] = append(passes[a.Norad], a)
+			}
+		}
 	}
 	listening := map[int][]string{}
 	for _, r := range s.Radios.Radios() {
@@ -594,14 +551,14 @@ func (s *Server) satellites(w http.ResponseWriter, r *http.Request) {
 	}
 	type entry struct {
 		catalog.Satellite
-		Epoch   *time.Time `json:"epoch,omitempty"`
-		Source  string     `json:"source,omitempty"`
-		AgeDays *float64   `json:"age_days,omitempty"`
-		Period  float64    `json:"period_min,omitempty"`
-		Next    *plan.Item `json:"next,omitempty"`
-		Passes  []Upcoming `json:"passes"` // predicted over the antenna, recorded or not
-		Radios  []string   `json:"radios"`
-		Last    *time.Time `json:"last,omitempty"` // last recorded
+		Epoch   *time.Time   `json:"epoch,omitempty"`
+		Source  string       `json:"source,omitempty"`
+		AgeDays *float64     `json:"age_days,omitempty"`
+		Period  float64      `json:"period_min,omitempty"`
+		Next    *plan.Item   `json:"next,omitempty"`
+		Passes  []plan.Ahead `json:"passes"` // predicted over the antenna, recorded or not
+		Radios  []string     `json:"radios"`
+		Last    *time.Time   `json:"last,omitempty"` // last recorded
 	}
 	var lasts []struct {
 		Norad int
@@ -616,7 +573,7 @@ func (s *Server) satellites(w http.ResponseWriter, r *http.Request) {
 	for _, sat := range s.Catalog.All() {
 		e := entry{Satellite: sat, Next: next[sat.Norad], Passes: passes[sat.Norad], Radios: listening[sat.Norad]}
 		if e.Passes == nil {
-			e.Passes = []Upcoming{}
+			e.Passes = []plan.Ahead{}
 		}
 		if e.Radios == nil {
 			e.Radios = []string{}

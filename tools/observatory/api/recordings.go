@@ -179,3 +179,32 @@ func (s *Server) recordForBand(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusAccepted, s.Ident.Status())
 }
+
+// recordBand records the whole of a band now, edge to edge, whatever is on the air in
+// it: {"lo", "hi", "name"} in Hz. It answers once it is recorded, with the recording,
+// which goes on the band's Logbook entry (made when there is none).
+func (s *Server) recordBand(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Lo, Hi float64
+		Name   string
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	lo, hi := math.Round(req.Lo), math.Round(req.Hi)
+	if lo <= 0 || hi <= lo {
+		writeErr(w, 400, errors.New(`which band? {"lo": Hz, "hi": Hz}, with hi above lo`))
+		return
+	}
+	if !s.Cfg.Signals {
+		writeErr(w, http.StatusConflict, errors.New("signals are off (OBSERVATORY_SIGNALS)"))
+		return
+	}
+	in, err := s.Ident.RecordBand(r.Context(), [2]float64{lo, hi}, bandName(req.Name, lo, hi), 0)
+	if err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, 200, in)
+}

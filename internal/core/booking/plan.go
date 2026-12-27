@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"diphy/internal/core/antenna"
+	"diphy/internal/core/sdr"
 )
 
 // Radio is a radio a booking could have.
@@ -142,6 +143,17 @@ func reach(r Radio, fit antenna.Fit, hz float64) (why, note string) {
 	return "", ""
 }
 
+// tooNarrow says why a radio cannot record each of these bands whole.
+func tooNarrow(r Radio, bands []antenna.Range) string {
+	most := sdr.BandMax(r.Kind)
+	for _, b := range bands {
+		if b.Hi-b.Lo > most {
+			return fmt.Sprintf("it records at most %s at once, and the band is %s wide", mhz(most), mhz(b.Hi-b.Lo))
+		}
+	}
+	return ""
+}
+
 func mhz(hz float64) string {
 	if hz < 1e6 {
 		return fmt.Sprintf("%.4g kHz", hz/1e3)
@@ -239,6 +251,9 @@ func option(b Booking, r Radio, busy string) Option {
 		o.rank = inTurns
 	}
 	why, note := reachAll(r, o.Fit, b.Bands)
+	if why == "" && b.Whole {
+		why = tooNarrow(r, b.Bands)
+	}
 	o.Why = why
 	if note != "" {
 		o.Notes = append(o.Notes, note)

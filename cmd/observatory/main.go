@@ -107,9 +107,18 @@ func runServer(ctx context.Context) error {
 				}
 			}
 		}
+		identifier.RecordedBand = func(band [2]float64, name string, in recordings.Info, watch uint) {
+			if ev, ok := bands.whole(band, name, in, watch); ok {
+				lc.Emit(ev)
+			}
+		}
 		var rec *watchRecorder
 		if identifier.Recordings.Enabled() {
 			rec = newWatchRecorder(lc.RecordRules, identifier.Record, func() []detect.LiveSignal { l, _ := tracker.Live(); return l })
+			rec.whole = func(watch uint, band [2]float64) error {
+				_, err := identifier.RecordBand(trackCtx, band, bands.name(band), watch)
+				return err
+			}
 			go rec.run(trackCtx)
 		}
 		tracker.Emit = func(kind string, s model.Signal, at time.Time) {

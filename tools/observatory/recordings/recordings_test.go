@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -102,5 +104,42 @@ func TestPruneOldestFirst(t *testing.T) {
 			ids = append(ids, in.Name)
 		}
 		t.Fatalf("kept %s, want signals 2 and 3", strings.Join(ids, ", "))
+	}
+}
+
+// A recording of a whole band is of no signal: it is found by its band, not by a signal's id.
+func TestSaveBand(t *testing.T) {
+	s := &Store{Dir: t.TempDir(), Recorder: "test"}
+	r := rec(time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC), 1000)
+	r.Plan = sdr.CapturePlan{TuneHz: 806e6, RateHz: 13.4e6, Samples: 1000}
+	in, err := s.SaveBand(r, "LTE", 801e6, 811e6, "hackrf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !Valid(in.Name) || !strings.HasPrefix(in.Name, "band-") || in.SignalID != 0 {
+		t.Fatalf("info %+v", in)
+	}
+	if l := s.List(); len(l) != 1 || l[0].Name != in.Name || l[0].CenterHz != 806e6 {
+		t.Fatalf("all: %+v", l)
+	}
+	if l := s.List(7); len(l) != 0 {
+		t.Errorf("of signal 7: %+v", l)
+	}
+	if l := s.InBands([][2]float64{{801e6, 811e6}}); len(l) != 1 {
+		t.Errorf("in its band: %+v", l)
+	}
+	raw, err := os.ReadFile(filepath.Join(s.Dir, in.Name+".sigmf-meta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Annotations []map[string]any `json:"annotations"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil || len(m.Annotations) != 1 {
+		t.Fatalf("%v %s", err, raw)
+	}
+	a := m.Annotations[0]
+	if _, has := a["diphy:signal_id"]; has || a["diphy:whole_band"] != true || a["core:freq_lower_edge"] != 801e6 || a["core:freq_upper_edge"] != 811e6 {
+		t.Errorf("annotation %v", a)
 	}
 }

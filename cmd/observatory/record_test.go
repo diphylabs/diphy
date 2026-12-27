@@ -105,3 +105,70 @@ func TestWatchRecorderOnAirNow(t *testing.T) {
 		t.Fatalf("started again: %v", calls)
 	}
 }
+
+// A task that records its band whole: once when it starts, then as signals come on the
+// air in it, at most once a minute and within its hour.
+func TestWatchRecorderWholeBand(t *testing.T) {
+	band := [2]float64{801e6, 811e6}
+	var made [][2]float64
+	var fail error
+	w := newWatchRecorder(nil, func(id uint, _ scan.Ask) error {
+		t.Errorf("signal %d recorded by itself", id)
+		return nil
+	}, func() []detect.LiveSignal { return []detect.LiveSignal{{ID: 1, Fc: 806e6, SNR: 20, Active: true}} })
+	w.whole = func(watch uint, b [2]float64) error {
+		if watch != 4 {
+			t.Errorf("for watch %d", watch)
+		}
+		if fail == nil {
+			made = append(made, b)
+		}
+		return fail
+	}
+	w.spawn = func(f func()) { f() }
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	w.now = func() time.Time { return now }
+	rules := []labs.RecordRule{{Watch: 4, Name: "LTE", PerHour: 3, Whole: true, Bands: [][2]float64{band}}}
+	sig := model.Signal{ID: 1, CenterHz: 802.6e6}
+
+	fail = scan.ErrNoRadio // its radio is not there yet: it is recorded once it is
+	w.set(rules)
+	fail = nil
+	w.set(rules)
+	w.set(rules)
+	if len(made) != 1 || made[0] != band {
+		t.Fatalf("when it starts: %v", made)
+	}
+	w.signal("signal.new", sig, now) // in the recording just made
+	if len(made) != 1 {
+		t.Fatalf("again within a minute: %v", made)
+	}
+	now = now.Add(2 * time.Minute)
+	w.signal("signal.idle", sig, now)
+	w.signal("signal.new", model.Signal{ID: 2, CenterHz: 815e6}, now) // outside it
+	if len(made) != 1 {
+		t.Fatalf("for nothing in it: %v", made)
+	}
+	w.signal("signal.active", sig, now)
+	now = now.Add(2 * time.Minute)
+	w.signal("signal.active", sig, now)
+	now = now.Add(2 * time.Minute)
+	w.signal("signal.active", sig, now) // the hour is full
+	if len(made) != 3 {
+		t.Fatalf("%d in an hour, want 3", len(made))
+	}
+	// A failure is not tried again until the next signal, and does not count.
+	now = now.Add(time.Hour)
+	fail = errors.New("short capture")
+	w.signal("signal.new", sig, now)
+	fail = nil
+	w.set(rules)
+	if len(made) != 3 || len(w.taken[4]) != 0 {
+		t.Fatalf("after a failure: %d made, %v", len(made), w.taken[4])
+	}
+	w.set(nil)
+	w.set(rules) // it starts again
+	if len(made) != 4 {
+		t.Fatalf("started again: %v", made)
+	}
+}

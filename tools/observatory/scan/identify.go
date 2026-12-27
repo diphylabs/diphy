@@ -34,6 +34,9 @@ type Identifier struct {
 	// and Recorded hears of each one kept, with what it was asked for.
 	Recordings *recordings.Store
 	Recorded   func(model.Signal, recordings.Info, Ask)
+	// RecordedBand hears of each recording kept of a whole band: the band, what it is
+	// called, and the watch it was for (0: someone by hand).
+	RecordedBand func(band [2]float64, name string, in recordings.Info, watch uint)
 
 	mu       sync.Mutex
 	queue    []uint
@@ -90,6 +93,29 @@ func (d *Identifier) Record(id uint, what Ask) error {
 		d.mu.Unlock()
 	}
 	return err
+}
+
+// RecordBand records the whole of a band at once, whatever is on the air in it, and
+// keeps it: for a watch, or someone by hand (0). It returns once it is recorded.
+func (d *Identifier) RecordBand(ctx context.Context, band [2]float64, name string, watch uint) (recordings.Info, error) {
+	if !d.Recordings.Enabled() {
+		return recordings.Info{}, errors.New("recordings are not kept here (RECORDINGS_DIR)")
+	}
+	cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	rec, scanner, err := d.Mgr.CaptureBand(cctx, band[0], band[1])
+	if err != nil {
+		return recordings.Info{}, err
+	}
+	in, err := d.Recordings.SaveBand(rec, name, band[0], band[1], scanner)
+	if err != nil {
+		return recordings.Info{}, err
+	}
+	slog.Info("IQ recording of a band kept", "lo_hz", int64(band[0]), "hi_hz", int64(band[1]), "scanner", scanner, "name", in.Name, "bytes", in.Bytes)
+	if d.RecordedBand != nil {
+		d.RecordedBand(band, name, in, watch)
+	}
+	return in, nil
 }
 
 func (d *Identifier) Status() IdentifyStatus {

@@ -70,8 +70,9 @@
   }
 
   // Where an IQ recording of the Observatory (its .sigmf address) is heard in a mode, or '' when it
-  // cannot be: these are the modes the Observatory plays (tools/observatory/recordings).
-  const iqAudio = (url, how) => { const m = (how || '').split('+')[0]; return ['wfm', 'nfm', 'am', 'usb', 'lsb'].includes(m) ? url.replace(/\.sigmf$/, '.wav') + '?mode=' + m : ''; };
+  // cannot be: these are the modes the Observatory plays (tools/observatory/recordings). One of a
+  // whole band (band-….sigmf) has no one signal to hear.
+  const iqAudio = (url, how) => { const m = (how || '').split('+')[0]; return !/\/band-[^/]*$/.test(url) && ['wfm', 'nfm', 'am', 'usb', 'lsb'].includes(m) ? url.replace(/\.sigmf$/, '.wav') + '?mode=' + m : ''; };
 
   window.Heard = { attrsOf, mode, action, iqAudio, fmtF };
 })();

@@ -132,6 +132,16 @@ func (b *bandActivity) signal(kind string, s model.Signal, at time.Time) {
 	}
 }
 
+// name is what the band lo–hi is called in the Logbook, or its range.
+func (b *bandActivity) name(band [2]float64) string {
+	for _, l := range b.logged() {
+		if l.Name != "" && events.BandKey(l.Lo, l.Hi) == events.BandKey(band[0], band[1]) {
+			return l.Name
+		}
+	}
+	return fmt.Sprintf("%.4f – %.4f MHz", band[0]/1e6, band[1]/1e6)
+}
+
 func (b *bandActivity) entity(l model.Lock, at time.Time) *events.Entity {
 	name := l.Name
 	if name == "" {
@@ -157,6 +167,34 @@ func (b *bandActivity) recording(s model.Signal, in recordings.Info, watch uint,
 		return ev, true
 	}
 	return events.Event{}, false
+}
+
+// whole puts an IQ recording of the whole band lo–hi on its Logbook entry. One made for
+// a watch is left out when the band left the Logbook meanwhile, as it would bring it
+// back; one made by hand logs the band.
+func (b *bandActivity) whole(band [2]float64, name string, in recordings.Info, watch uint) (events.Event, bool) {
+	l := model.Lock{Lo: band[0], Hi: band[1], Name: name}
+	b.mu.Lock()
+	_, gone := b.gone[events.BandKey(l.Lo, l.Hi)]
+	for _, x := range b.bands {
+		if events.BandKey(x.Lo, x.Hi) == events.BandKey(l.Lo, l.Hi) {
+			l = x // under the name it has there
+		}
+	}
+	b.mu.Unlock()
+	if gone && watch != 0 {
+		return events.Event{}, false
+	}
+	data := recordingData(in)
+	data["name"], data["whole_band"], data["lo_hz"], data["hi_hz"] = l.Name, true, l.Lo, l.Hi
+	if watch != 0 {
+		data["recorded_for"] = watch
+	}
+	return events.Event{
+		Time: in.Start, Kind: "signal.recording", Source: "observatory", FreqHz: (l.Lo + l.Hi) / 2,
+		Summary: fmt.Sprintf("IQ recording of the whole band, %.1f s at %.1f MS/s", in.Seconds, in.RateHz/1e6),
+		Data:    events.JSON(data), Entity: b.entity(l, in.Start),
+	}, true
 }
 
 // run reads the logged bands every bandsReread, and hears each one that has a signal

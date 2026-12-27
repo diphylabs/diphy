@@ -48,6 +48,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/bands", s.bands)
 	mux.HandleFunc("POST /api/bands/log", s.logBand)
 	mux.HandleFunc("DELETE /api/bands/log", s.unlogBand)
+	mux.HandleFunc("POST /api/bands/record", s.recordBand)
 	mux.HandleFunc("GET /api/locks", s.locks)
 	mux.HandleFunc("POST /api/locks", s.addLock)
 	mux.HandleFunc("PATCH /api/locks/{id}", s.patchLock)

@@ -2,7 +2,8 @@
 
 // Package recordings keeps the IQ the Observatory records of signals in the
 // Logbook, as SigMF (sigmf.org): one .sigmf-meta and one .sigmf-data file per
-// recording, named sig<signal id>-<UTC start>-<kHz>-<random>. They are served one
+// recording, named sig<signal id>-<UTC start>-<kHz>-<random>, or band-… for one of a
+// whole band. They are served one
 // at a time or many together as a SigMF archive (a tar file), for the Logbook's
 // export. The oldest go first beyond MaxBytes.
 package recordings
@@ -33,8 +34,9 @@ import (
 // sigmfVersion is the SigMF version the metadata follows.
 const sigmfVersion = "1.2.0"
 
-// nameRe is a recording's name (without its extension): signal, start, frequency, random part.
-var nameRe = regexp.MustCompile(`^sig([0-9]+)-([0-9]{8}-[0-9]{6})-([0-9]+)kHz-[0-9a-f]{6}$`)
+// nameRe is a recording's name (without its extension): signal (none for a whole band),
+// start, frequency, random part.
+var nameRe = regexp.MustCompile(`^(?:sig([0-9]+)|band)-([0-9]{8}-[0-9]{6})-([0-9]+)kHz-[0-9a-f]{6}$`)
 
 // ErrNone is returned when the signals asked for have no recordings.
 var ErrNone = errors.New("no IQ recordings for these signals")
@@ -73,10 +75,35 @@ func (s *Store) Save(rec *sdr.Recording, sig model.Signal, scanner string) (Info
 	if rec == nil || len(rec.Raw) == 0 || rec.Plan.RateHz <= 0 {
 		return Info{}, errors.New("empty recording")
 	}
+	return s.save(rec, fmt.Sprintf("sig%d", sig.ID), sig.ID, sig.CenterHz, s.meta(rec, sig, scanner))
+}
+
+// SaveBand keeps rec, a recording of the whole band lo–hi made on scanner. name is
+// what the band is called.
+func (s *Store) SaveBand(rec *sdr.Recording, name string, lo, hi float64, scanner string) (Info, error) {
+	if !s.Enabled() {
+		return Info{}, errors.New("recordings are not kept here (RECORDINGS_DIR)")
+	}
+	if rec == nil || len(rec.Raw) == 0 || rec.Plan.RateHz <= 0 {
+		return Info{}, errors.New("empty recording")
+	}
+	fc := (lo + hi) / 2
+	m := s.meta(rec, model.Signal{CenterHz: fc, BandwidthHz: hi - lo, Band: name}, scanner)
+	for _, a := range m["annotations"].([]map[string]any) { // it is of no signal in particular
+		delete(a, "diphy:signal_id")
+		delete(a, "diphy:label_source")
+		delete(a, "diphy:snr_db")
+		a["diphy:whole_band"] = true
+	}
+	return s.save(rec, "band", 0, fc, m)
+}
+
+// save writes rec and its metadata under a name that starts with prefix.
+func (s *Store) save(rec *sdr.Recording, prefix string, id uint, fc float64, sigmf map[string]any) (Info, error) {
 	var rnd [3]byte
 	_, _ = rand.Read(rnd[:])
-	name := fmt.Sprintf("sig%d-%s-%.0fkHz-%s", sig.ID, rec.Start.UTC().Format("20060102-150405"), math.Round(sig.CenterHz/1e3), hex.EncodeToString(rnd[:]))
-	meta, err := json.MarshalIndent(s.meta(rec, sig, scanner), "", "  ")
+	name := fmt.Sprintf("%s-%s-%.0fkHz-%s", prefix, rec.Start.UTC().Format("20060102-150405"), math.Round(fc/1e3), hex.EncodeToString(rnd[:]))
+	meta, err := json.MarshalIndent(sigmf, "", "  ")
 	if err != nil {
 		return Info{}, err
 	}
@@ -92,7 +119,7 @@ func (s *Store) Save(rec *sdr.Recording, sig model.Signal, scanner string) (Info
 		return Info{}, err
 	}
 	s.prune()
-	return Info{Name: name, SignalID: sig.ID, Start: rec.Start.UTC(), FreqHz: rec.Plan.TuneHz, CenterHz: rec.Plan.TuneHz + rec.Plan.OffsetHz, RateHz: rec.Plan.RateHz,
+	return Info{Name: name, SignalID: id, Start: rec.Start.UTC(), FreqHz: rec.Plan.TuneHz, CenterHz: rec.Plan.TuneHz + rec.Plan.OffsetHz, RateHz: rec.Plan.RateHz,
 		Seconds: float64(len(rec.Raw)/2) / rec.Plan.RateHz, Bytes: int64(len(rec.Raw)), Datatype: rec.Datatype}, nil
 }
 

@@ -75,6 +75,7 @@ type Runner struct {
 
 type captureJob struct {
 	fc, bw float64
+	whole  bool // record all of bw around fc, and measure nothing
 	feats  iq.Features
 	rec    *Recording
 	err    error
@@ -85,15 +86,33 @@ type captureJob struct {
 // returning the recording with it. While scanning, the sweep is paused for the
 // capture and then resumes.
 func (r *Runner) Capture(ctx context.Context, fc, bw float64) (iq.Features, *Recording, error) {
-	if r.cfg.Driver == "simulator" {
-		return iq.Features{}, nil, fmt.Errorf("IQ capture is not supported by the simulator")
-	}
 	job := &captureJob{fc: fc, bw: bw, done: make(chan struct{})}
+	if err := r.do(ctx, job); err != nil {
+		return iq.Features{}, nil, err
+	}
+	return job.feats, job.rec, nil
+}
+
+// CaptureBand records the whole of lo–hi. While scanning, the sweep is paused for
+// it and then resumes.
+func (r *Runner) CaptureBand(ctx context.Context, lo, hi float64) (*Recording, error) {
+	job := &captureJob{fc: (lo + hi) / 2, bw: hi - lo, whole: true, done: make(chan struct{})}
+	if err := r.do(ctx, job); err != nil {
+		return nil, err
+	}
+	return job.rec, nil
+}
+
+// do runs a capture when the radio is free for it, and waits for it.
+func (r *Runner) do(ctx context.Context, job *captureJob) error {
+	if r.cfg.Driver == "simulator" {
+		return fmt.Errorf("IQ capture is not supported by the simulator")
+	}
 	r.mu.Lock()
 	if r.cancel == nil { // not scanning: the radio is free
 		r.mu.Unlock()
 		job.run(ctx, r.cfg)
-		return job.feats, job.rec, job.err
+		return job.err
 	}
 	r.jobs = append(r.jobs, job)
 	if r.segCancel != nil {
@@ -102,14 +121,18 @@ func (r *Runner) Capture(ctx context.Context, fc, bw float64) (iq.Features, *Rec
 	r.mu.Unlock()
 	select {
 	case <-job.done:
-		return job.feats, job.rec, job.err
-	case <-ctx.Done():
-		return iq.Features{}, nil, ctx.Err()
+		return job.err
+	case <-ctx.Done(): // it may still be running: its results are not to be read
+		return ctx.Err()
 	}
 }
 
 func (j *captureJob) run(ctx context.Context, cfg config.Scanner) {
-	j.feats, j.rec, j.err = IdentifyCapture(ctx, cfg, j.fc, j.bw)
+	if j.whole {
+		j.rec, j.err = RecordBand(ctx, cfg, j.fc-j.bw/2, j.fc+j.bw/2)
+	} else {
+		j.feats, j.rec, j.err = IdentifyCapture(ctx, cfg, j.fc, j.bw)
+	}
 	close(j.done)
 }
 

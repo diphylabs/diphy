@@ -96,6 +96,7 @@ type Booking struct {
 	CreatedAt time.Time  `json:"created_at"`                           //
 
 	Bands []antenna.Range `gorm:"-" json:"-"`               // the bands it listens on, to match an antenna to
+	Whole bool            `gorm:"-" json:"-"`               // each of Bands is recorded whole, at once: the radio must be wide enough
 	First *bool           `gorm:"-" json:"first,omitempty"` // asked for: whether it goes first over those it shares its radio with (nil: as it is)
 	Off   []time.Time     `gorm:"-" json:"-"`               // starts of the slots that are over early or skipped: the radio is free then
 }

@@ -102,12 +102,18 @@ type Watch struct {
 	// RecordPerHour recordings an hour for the whole watch.
 	Record        bool      `gorm:"not null;default:false" json:"record"`
 	RecordPerHour int       `gorm:"not null;default:6" json:"record_per_hour"`
-	RemindSec     int       `gorm:"not null;default:0" json:"remind_sec"` // while an entry stays on the air, a reminder this often (0: none)
+	RecordBand    bool      `gorm:"not null;default:false" json:"record_band"` // of a band, all of it at once and not each signal in it
+	RemindSec     int       `gorm:"not null;default:0" json:"remind_sec"`      // while an entry stays on the air, a reminder this often (0: none)
 	Paused        bool      `json:"paused"`
 	Booking       uint      `gorm:"column:booking_id;not null;default:0" json:"booking,omitempty"` // it looks only while this booking is on (0: always)
 	CreatedBy     string    `json:"created_by"`
 	CreatedAt     time.Time `json:"created_at"`
 	CheckedAt     time.Time `json:"checked_at"` // last looked at the record
+}
+
+// Alerts says whether the watch alerts on anything (one may only record).
+func (w Watch) Alerts() bool {
+	return w.Appears || w.Identified || w.Changes || w.Quiet || w.RemindSec != 0
 }
 
 // BandKey is the Logbook key of a band the Observatory follows (kind "band"): one per range.
@@ -227,6 +233,8 @@ func Migrate(gdb *gorm.DB, retentionDays int) (Status, error) {
 		// Watches made before they could record IQ.
 		`ALTER TABLE watches ADD COLUMN IF NOT EXISTS record boolean NOT NULL DEFAULT false`,
 		`ALTER TABLE watches ADD COLUMN IF NOT EXISTS record_per_hour integer NOT NULL DEFAULT 6`,
+		// Watches made before they could record a whole band.
+		`ALTER TABLE watches ADD COLUMN IF NOT EXISTS record_band boolean NOT NULL DEFAULT false`,
 		`CREATE TABLE IF NOT EXISTS watch_entities (
 			watch_id  bigint NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
 			entity_id bigint NOT NULL REFERENCES entities(id) ON DELETE CASCADE,

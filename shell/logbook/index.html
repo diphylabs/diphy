@@ -1671,7 +1671,7 @@ function drawOver() {
   for (const r of BH.recs) {
     const f = r.freq_hz || r.d.center_hz; if (!(f >= d.lo && f <= d.hi) || r.t < from) continue;
     const cx = x(f), cy = y(r.t);
-    s += `<path class="rec${BH.focusRec === r.id ? ' on' : ''}" data-rec="${r.id}" d="M${cx.toFixed(1)} ${(cy - 5).toFixed(1)}l5 5-5 5-5-5z"><title>${esc(`IQ recording of ${fmtF(f)}, ${when(r.time)}${r.d.seconds ? `, ${r.d.seconds} s` : ''}`)}</title></path>`;
+    s += `<path class="rec${BH.focusRec === r.id ? ' on' : ''}" data-rec="${r.id}" d="M${cx.toFixed(1)} ${(cy - 5).toFixed(1)}l5 5-5 5-5-5z"><title>${esc(`IQ recording of ${r.d.whole_band ? 'the whole band' : fmtF(f)}, ${when(r.time)}${r.d.seconds ? `, ${r.d.seconds} s` : ''}`)}</title></path>`;
   }
   o.innerHTML = s;
 }

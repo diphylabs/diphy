@@ -142,9 +142,13 @@ func agentSession(ctx context.Context, wsURL, token string, scanners []config.Sc
 					res.Error = "agent has no scanner " + m.Scanner
 				} else {
 					cctx, cancel := context.WithTimeout(ctx, 40*time.Second)
-					f, rec, err := r.Capture(cctx, m.Fc, m.Bw)
-					cancel()
-					if err != nil {
+					if m.Whole {
+						rec, err := r.CaptureBand(cctx, m.Fc-m.Bw/2, m.Fc+m.Bw/2)
+						if err != nil {
+							res.Error = err.Error()
+						}
+						res.Recording = rec
+					} else if f, rec, err := r.Capture(cctx, m.Fc, m.Bw); err != nil {
 						res.Error = err.Error()
 					} else {
 						res.Features = &f
@@ -152,6 +156,7 @@ func agentSession(ctx context.Context, wsURL, token string, scanners []config.Sc
 							res.Recording = rec
 						}
 					}
+					cancel()
 				}
 				slog.Info("capture for server", "scanner", m.Scanner, "fc_hz", int64(m.Fc), "error", res.Error)
 				select {

@@ -394,6 +394,8 @@ type BookingView struct {
 	Next  *booking.Slot `json:"next"`            // nil: it is over
 	Last  *booking.Run  `json:"last"`            // the run going on, else the latest one
 	Watch uint          `json:"watch,omitempty"` // the watch that alerts on what it hears
+	// Record: the Observatory records the whole of its bands, at once, while it is on.
+	Record bool `json:"record,omitempty"`
 }
 
 // BookedSlot is one time a booking is on, for a timeline; with how it went or is
@@ -441,7 +443,10 @@ func (s *Server) bookings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for _, x := range ws {
-			if x.Booking == b.ID {
+			if x.Booking != b.ID {
+				continue
+			}
+			if out[i].Record = x.Record; x.Alerts() {
 				out[i].Watch = x.ID
 			}
 		}
@@ -626,7 +631,8 @@ func (s *Server) countHeard(runs []booking.Run) error {
 type bookingReq struct {
 	booking.Booking
 	Accept []uint `json:"accept"`
-	Alert  bool   `json:"alert"` // a watch tells what is heard while it is on
+	Alert  bool   `json:"alert"`  // a watch tells what is heard while it is on
+	Record bool   `json:"record"` // the Observatory records the whole of its bands, at once
 }
 
 func (s *Server) readBooking(w http.ResponseWriter, r *http.Request) (bookingReq, error) {
@@ -638,6 +644,10 @@ func (s *Server) readBooking(w http.ResponseWriter, r *http.Request) (bookingReq
 	if err := req.Check(time.Now()); err != nil {
 		return req, err
 	}
+	if req.Record && req.Tool != "observatory" {
+		return req, errors.New("only the Observatory records a whole band")
+	}
+	req.Whole = req.Record
 	return req, s.forTool(&req.Booking)
 }
 
@@ -898,17 +908,17 @@ func (s *Server) addBooking(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
-	watch, err := s.alertOn(b, req.Alert)
+	watch, err := s.watchFor(b, req.Alert, req.Record)
 	if err != nil {
 		writeErr(w, 500, err)
 		return
 	}
 	slog.Info("booked", "booking", b.ID, "tool", b.Tool, "radio", b.Radio, "start", plan.Slot.Start, "minutes", b.Minutes, "repeat", b.Repeat)
-	writeJSON(w, 200, BookingView{Booking: b, Next: &plan.Slot, Watch: watch})
+	writeJSON(w, 200, BookingView{Booking: b, Next: &plan.Slot, Watch: watch, Record: req.Record})
 }
 
 // changeBooking puts a booking in place of another (the whole of it, as addBooking takes
-// it). While it is on, only its name, its length, until when it repeats, what comes after, its alerts and whether it goes first change.
+// it). While it is on, only its name, its length, until when it repeats, what comes after, its alerts, whether its bands are recorded and whether it goes first change.
 func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 	if !SameOrigin(r) {
 		writeErr(w, http.StatusForbidden, errors.New("tasks are changed in Labs"))
@@ -971,12 +981,12 @@ func (s *Server) changeBooking(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	watch, err := s.alertOn(b, req.Alert)
+	watch, err := s.watchFor(b, req.Alert, req.Record)
 	if err != nil {
 		writeErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, BookingView{Booking: b, Next: &plan.Slot, Watch: watch})
+	writeJSON(w, 200, BookingView{Booking: b, Next: &plan.Slot, Watch: watch, Record: req.Record})
 }
 
 // sameWork says whether two bookings have the same radio do the same from the same time.
@@ -1050,12 +1060,13 @@ func (s *Server) skip(id uint, start time.Time, undo bool) (shares []booking.Ove
 			"end": gorm.Expr("greatest(start, now())")}).Error
 }
 
-// alertOn makes, changes or removes the watch that alerts on what a booking hears. It
-// looks only while the booking is on (watchPass), and goes with it. An Observatory
-// booking puts its bands in the Logbook first: the Observatory follows the signals of
-// the bands that are there.
-func (s *Server) alertOn(b booking.Booking, on bool) (uint, error) {
-	if !on {
+// watchFor makes, changes or removes the watch that alerts on what a booking hears, and
+// has its bands recorded whole. It looks only while the booking is on (watchPass,
+// recordRules), and goes with it. An Observatory booking puts its bands in the Logbook
+// first: the Observatory follows the signals of the bands that are there, and their
+// recordings go there. It returns the watch when it alerts.
+func (s *Server) watchFor(b booking.Booking, alert, record bool) (uint, error) {
+	if !alert && !record {
 		return 0, s.DB.Where("booking_id = ?", b.ID).Delete(&events.Watch{}).Error
 	}
 	q := url.Values{"source": {b.Tool}}
@@ -1083,8 +1094,16 @@ func (s *Server) alertOn(b booking.Booking, on bool) (uint, error) {
 		w.Query, w.CheckedAt = query, time.Unix(0, 0)
 	}
 	w.Name, w.Paused = b.Name, b.Paused
-	err := s.DB.Save(&w).Error
-	return w.ID, err
+	w.Record, w.RecordBand = record, record
+	if !alert {
+		w.Appears, w.Identified, w.Changes, w.Quiet, w.RemindSec = false, false, false, false, 0
+	} else if !w.Alerts() {
+		w.Appears = true
+	}
+	if err := s.DB.Save(&w).Error; err != nil || !alert {
+		return 0, err
+	}
+	return w.ID, nil
 }
 
 // logBands puts the bands of a booking in the Logbook, unless they are there, and

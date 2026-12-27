@@ -5,6 +5,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
@@ -24,19 +25,40 @@ import (
 // starts to record, when it comes to cover more, and when the Observatory starts.
 // Labs says which signals and bands each watch covers; each watch records at most
 // its per-hour number in any hour.
-const rulesEvery = 15 * time.Second // the rules are read again from Labs this often
+//
+// A watch may record its bands whole instead: all of the band at once, when it starts
+// to cover it and then each time a signal comes on the air in it. A band no radio is on
+// yet is recorded as soon as one is.
+const (
+	rulesEvery = 15 * time.Second // the rules are read again from Labs this often
+	wholeEvery = time.Minute      // signals coming on the air this close together are in one recording of their band
+)
 
 type watchRecorder struct {
 	rules  func(context.Context) ([]labs.RecordRule, error)
 	record func(id uint, what scan.Ask) error
 	live   func() []detect.LiveSignal // the signals tracked now
+	// whole records a whole band for a watch, and returns once that is done.
+	whole func(watch uint, band [2]float64) error
+	spawn func(func()) // runs what takes its time
 
 	mu      sync.Mutex
 	cur     []labs.RecordRule
 	sigs    map[uint][]int       // signal id → the rules (indexes in cur) that cover it
 	covered map[uint]coverage    // watch id → what it covered at the last read
 	taken   map[uint][]time.Time // watch id → its recordings of the last hour
+	bands   map[wholeBand]*wholeState
 	now     func() time.Time
+}
+
+// wholeBand is a band that a watch records whole, and wholeState how that goes.
+type wholeBand struct {
+	watch uint
+	band  [2]float64
+}
+type wholeState struct {
+	due, busy bool      // to be recorded; being recorded
+	last      time.Time // when it was last recorded, or tried
 }
 
 // coverage is what a watch records: signals by id, and bands.
@@ -48,7 +70,7 @@ type coverage struct {
 func newWatchRecorder(rules func(context.Context) ([]labs.RecordRule, error), record func(uint, scan.Ask) error,
 	live func() []detect.LiveSignal) *watchRecorder {
 	return &watchRecorder{rules: rules, record: record, live: live, sigs: map[uint][]int{}, covered: map[uint]coverage{},
-		taken: map[uint][]time.Time{}, now: time.Now}
+		taken: map[uint][]time.Time{}, bands: map[wholeBand]*wholeState{}, now: time.Now, spawn: func(f func()) { go f() }}
 }
 
 // run reads the rules from Labs every rulesEvery until ctx is done. While Labs does
@@ -88,7 +110,19 @@ func (w *watchRecorder) set(rs []labs.RecordRule) {
 	w.mu.Lock()
 	was := w.covered
 	w.cur, w.sigs, w.covered = rs, sigs, covered
+	bands := map[wholeBand]*wholeState{}
+	for _, r := range rs {
+		for _, b := range r.Bands {
+			if k := (wholeBand{r.Watch, b}); r.Whole && w.bands[k] != nil {
+				bands[k] = w.bands[k]
+			} else if r.Whole {
+				bands[k] = &wholeState{due: true}
+			}
+		}
+	}
+	w.bands = bands
 	w.mu.Unlock()
+	w.recordDue()
 	// What each watch covers now and did not before is recorded if it is on the air.
 	var live []detect.LiveSignal
 	for _, r := range rs {
@@ -100,7 +134,7 @@ func (w *watchRecorder) set(rs []labs.RecordRule) {
 			}
 		}
 		for b := range covered[r.Watch].bands {
-			if !was[r.Watch].bands[b] {
+			if !was[r.Watch].bands[b] && !r.Whole {
 				newBands = append(newBands, b)
 			}
 		}
@@ -135,6 +169,53 @@ func (w *watchRecorder) onAirNow(r labs.RecordRule, newSigs []uint, newBands [][
 			return
 		}
 		w.queue(r.Watch, r.Name, s.ID, s.Fc, band, "on the air when the task started recording it")
+	}
+}
+
+// recordDue records the bands that are due, each for its watch if it has room this hour.
+func (w *watchRecorder) recordDue() {
+	type job struct {
+		wholeBand
+		name string
+		st   *wholeState
+	}
+	var jobs []job
+	w.mu.Lock()
+	for _, r := range w.cur {
+		for _, b := range r.Bands {
+			k := wholeBand{r.Watch, b}
+			st := w.bands[k]
+			if !r.Whole || st == nil || !st.due || st.busy {
+				continue
+			}
+			st.due = false
+			if !w.room(r.Watch, r.PerHour) {
+				continue
+			}
+			st.busy, st.last = true, w.now()
+			w.taken[r.Watch] = append(w.taken[r.Watch], st.last)
+			jobs = append(jobs, job{k, r.Name, st})
+		}
+	}
+	w.mu.Unlock()
+	for _, j := range jobs {
+		w.spawn(func() {
+			err := w.whole(j.watch, j.band)
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			j.st.busy = false
+			if err == nil {
+				return
+			}
+			if t := w.taken[j.watch]; len(t) > 0 { // it does not count
+				w.taken[j.watch] = t[:len(t)-1]
+			}
+			if errors.Is(err, scan.ErrNoRadio) { // there may be one when the rules are next read
+				j.st.due = true
+				return
+			}
+			slog.Warn("band not recorded for a task", "task", j.name, "lo_hz", int64(j.band[0]), "hi_hz", int64(j.band[1]), "err", err)
+		})
 	}
 }
 
@@ -177,12 +258,19 @@ func (w *watchRecorder) queue(watch uint, name string, id uint, fc float64, band
 }
 
 // signal is a signal coming on the air: it is recorded once for the first watch
-// that covers it with room left this hour, for the signal itself before a band.
+// that covers it with room left this hour, for the signal itself before a band. The
+// bands it is in that are recorded whole are recorded too.
 func (w *watchRecorder) signal(kind string, s model.Signal, _ time.Time) {
 	if kind != "signal.new" && kind != "signal.active" {
 		return
 	}
+	defer w.recordDue()
 	w.mu.Lock()
+	for k, st := range w.bands {
+		if s.CenterHz >= k.band[0] && s.CenterHz <= k.band[1] && w.now().Sub(st.last) >= wholeEvery {
+			st.due = true
+		}
+	}
 	var pick *labs.RecordRule
 	var band *[2]float64
 	for _, i := range w.sigs[s.ID] {
@@ -194,7 +282,7 @@ func (w *watchRecorder) signal(kind string, s model.Signal, _ time.Time) {
 	for i := 0; pick == nil && i < len(w.cur); i++ {
 		r := &w.cur[i]
 		for _, b := range r.Bands {
-			if s.CenterHz >= b[0] && s.CenterHz <= b[1] && w.room(r.Watch, r.PerHour) {
+			if !r.Whole && s.CenterHz >= b[0] && s.CenterHz <= b[1] && w.room(r.Watch, r.PerHour) {
 				pick, band = r, &[2]float64{b[0], b[1]}
 				break
 			}

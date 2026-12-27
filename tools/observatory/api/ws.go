@@ -347,6 +347,7 @@ type IngestMessage struct {
 	Fc        float64        `json:"fc,omitempty"`
 	Bw        float64        `json:"bw,omitempty"`
 	Keep      bool           `json:"keep,omitempty"`
+	Whole     bool           `json:"whole,omitempty"` // record all of bw around fc, and measure nothing
 	Features  *iq.Features   `json:"features,omitempty"`
 	Recording *sdr.Recording `json:"recording,omitempty"`
 	Error     string         `json:"error,omitempty"`
@@ -363,13 +364,37 @@ type agentLink struct {
 }
 
 func (a *agentLink) Capture(ctx context.Context, scanner string, fc, bw float64, keep bool) (iq.Features, *sdr.Recording, error) {
+	m, err := a.ask(ctx, IngestMessage{Type: "capture", Scanner: scanner, Fc: fc, Bw: bw, Keep: keep})
+	if err != nil {
+		return iq.Features{}, nil, err
+	}
+	if m.Features == nil {
+		return iq.Features{}, nil, errors.New("agent sent no result")
+	}
+	return *m.Features, m.Recording, nil
+}
+
+func (a *agentLink) CaptureBand(ctx context.Context, scanner string, lo, hi float64) (*sdr.Recording, error) {
+	m, err := a.ask(ctx, IngestMessage{Type: "capture", Scanner: scanner, Fc: (lo + hi) / 2, Bw: hi - lo, Keep: true, Whole: true})
+	if err != nil {
+		return nil, err
+	}
+	if m.Recording == nil {
+		return nil, errors.New("agent sent no recording")
+	}
+	return m.Recording, nil
+}
+
+// ask sends the agent a request, and waits for its answer.
+func (a *agentLink) ask(ctx context.Context, req IngestMessage) (IngestMessage, error) {
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
-		return iq.Features{}, nil, errors.New("agent disconnected")
+		return IngestMessage{}, errors.New("agent disconnected")
 	}
 	a.nextID++
 	id := a.nextID
+	req.ID = id
 	ch := make(chan IngestMessage, 1)
 	a.pending[id] = ch
 	a.mu.Unlock()
@@ -377,22 +402,19 @@ func (a *agentLink) Capture(ctx context.Context, scanner string, fc, bw float64,
 
 	a.wmu.Lock()
 	a.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	err := a.conn.WriteJSON(IngestMessage{Type: "capture", ID: id, Scanner: scanner, Fc: fc, Bw: bw, Keep: keep})
+	err := a.conn.WriteJSON(req)
 	a.wmu.Unlock()
 	if err != nil {
-		return iq.Features{}, nil, err
+		return IngestMessage{}, err
 	}
 	select {
 	case m := <-ch:
 		if m.Error != "" {
-			return iq.Features{}, nil, errors.New(m.Error)
+			return IngestMessage{}, errors.New(m.Error)
 		}
-		if m.Features == nil {
-			return iq.Features{}, nil, errors.New("agent sent no result")
-		}
-		return *m.Features, m.Recording, nil
+		return m, nil
 	case <-ctx.Done():
-		return iq.Features{}, nil, ctx.Err()
+		return IngestMessage{}, ctx.Err()
 	}
 }
 

@@ -69,6 +69,81 @@ func Plan(s config.Scanner, fc, bw float64) CapturePlan {
 	return CapturePlan{TuneHz: fc - off, RateHz: rate, OffsetHz: off, Samples: n}
 }
 
+// The widest band each kind of radio records whole, edge to edge. A HackRF samples
+// 20 MS/s at most, and its filter then passes 14 MHz evenly; an RTL-SDR's sides roll
+// off beyond 2 MHz at the 2.4 MS/s it keeps up with.
+const (
+	hackrfBandMax = 14e6
+	rtlBandMax    = 2e6
+)
+
+// BandMax is the widest band a radio of this kind records whole, in Hz.
+func BandMax(hardware string) float64 {
+	if hardware == "hackrf" {
+		return hackrfBandMax
+	}
+	return rtlBandMax
+}
+
+// hackrfFilters are the widths of the HackRF's filter. The widest one below 3/4 of
+// the sample rate is used unless another is asked for.
+var hackrfFilters = []float64{1.75e6, 2.5e6, 3.5e6, 5e6, 5.5e6, 6e6, 7e6, 8e6, 9e6, 10e6, 12e6, 14e6}
+
+// PlanBand is how to record the whole of lo–hi: at the lowest rate whose filter
+// passes all of it, which makes the recording as long as its size allows. A band
+// narrow enough is tuned beside, away from the radio's DC spike.
+func PlanBand(s config.Scanner, lo, hi float64) (CapturePlan, error) {
+	bw, fc := hi-lo, (lo+hi)/2
+	if most := BandMax(s.Hardware()); !(bw > 0) || bw > most {
+		return CapturePlan{}, fmt.Errorf("%.4g MHz is too wide for %s: it records at most %.4g MHz at once", bw/1e6, s.Name, most/1e6)
+	}
+	secs := s.CaptureSeconds
+	var rate, off float64
+	if s.Hardware() == "hackrf" {
+		if secs <= 0 {
+			secs = 0.5
+		}
+		for _, f := range hackrfFilters {
+			if f >= bw {
+				rate = math.Max(2e6, math.Floor(f/0.75/1e5+1)*1e5) // whole 100 kS/s, just over what the filter needs
+				break
+			}
+		}
+		if bw < rate/4 {
+			off = rate / 5
+		}
+	} else {
+		if secs <= 0 {
+			secs = 1.5
+		}
+		switch { // valid rtl rates: 225001-300000 and 900001-3200000
+		case bw <= 60e3:
+			rate, off = 240000, 40e3
+		case bw <= 0.8*240e3:
+			rate = 240000
+		default:
+			rate = math.Min(2.4e6, math.Max(1.024e6, math.Ceil(bw/0.8)))
+			if bw < rate/4 {
+				off = rate / 5
+			}
+		}
+	}
+	return CapturePlan{TuneHz: fc - off, RateHz: rate, OffsetHz: off, Samples: min(maxCaptureSamples, int(secs*rate))}, nil
+}
+
+// RecordBand records the whole of lo–hi at once, whatever is on the air in it.
+func RecordBand(ctx context.Context, s config.Scanner, lo, hi float64) (*Recording, error) {
+	seg, ok := segmentFor(s, (lo+hi)/2)
+	if !ok {
+		return nil, fmt.Errorf("%.0f Hz is outside %s's segments", (lo+hi)/2, s.Name)
+	}
+	p, err := PlanBand(s, lo, hi)
+	if err != nil {
+		return nil, err
+	}
+	return captureIQ(ctx, s, p, seg.DirectSampling)
+}
+
 // captureIQ records the plan with rtl_sdr or hackrf_transfer.
 func captureIQ(ctx context.Context, s config.Scanner, p CapturePlan, directSampling bool) (*Recording, error) {
 	var name string

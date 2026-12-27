@@ -575,3 +575,54 @@ func TestBookingOrder(t *testing.T) {
 		t.Errorf("done: %+v", r)
 	}
 }
+
+// A booking that records its band whole: only on a radio wide enough, by a watch that
+// alerts on nothing, and only while the booking has its radio.
+func TestBookingRecordsBand(t *testing.T) {
+	b := newBookingBench(t)
+	s := b.s
+	s.tools = map[string]*registration{
+		"observatory": {tool: Tool{ID: "observatory", Name: "Observatory", RadioSettings: []Field{{Key: "ranges"}}}, beat: time.Now().Add(time.Hour)}}
+	s.Broker = broker.New(nil)
+	if err := s.Broker.Discovered(models.RadioHost{ID: 1, Name: "shack"}, []broker.Found{{Kind: "rtlsdr", Serial: "0a"}, {Kind: "hackrf", Serial: "0b"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	s.Register(mux)
+	call := caller(t, mux)
+	rules := func() []RecordRule {
+		var out struct{ Rules []RecordRule }
+		call("GET", "/api/labs/recording-rules", nil, &out)
+		return out.Rules
+	}
+	body := func(ranges string) map[string]any {
+		return map[string]any{"tool": "observatory", "name": "LTE", "settings": map[string]string{"ranges": ranges},
+			"start": time.Now().UTC().Truncate(time.Second).Add(time.Hour), "minutes": 30, "record": true}
+	}
+	if code := call("POST", "/api/labs/bookings", body("791M-821M"), nil); code != http.StatusConflict {
+		t.Errorf("30 MHz: %d", code)
+	}
+	var v BookingView
+	if code := call("POST", "/api/labs/bookings", body("801M-811M"), &v); code != 200 || !v.Record || v.Watch != 0 {
+		t.Fatalf("%d %+v", code, v)
+	}
+	for _, d := range s.Broker.Devices() {
+		if d.Name == v.Radio && d.Driver != "hackrf" {
+			t.Errorf("on %+v", d)
+		}
+	}
+	if r := rules(); len(r) != 0 {
+		t.Errorf("before it is on: %+v", r)
+	}
+	now := time.Now()
+	if err := s.DB.Create(&booking.Run{BookingID: v.ID, Start: now.Add(-time.Minute), End: now.Add(time.Hour), Radio: v.Radio, State: booking.Listening, Began: &now}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if r := rules(); len(r) != 1 || !r[0].Whole || len(r[0].Bands) != 1 || r[0].Bands[0] != [2]float64{801e6, 811e6} {
+		t.Errorf("while it is on: %+v", r)
+	}
+	s.DB.Exec("UPDATE booking_runs SET state = ?", booking.Done)
+	if r := rules(); len(r) != 0 {
+		t.Errorf("once it is over: %+v", r)
+	}
+}

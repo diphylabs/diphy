@@ -36,14 +36,7 @@ func (s *Server) logBand(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, errors.New("which band? {\"lo\": Hz, \"hi\": Hz}, with hi above lo"))
 		return
 	}
-	name := strings.Join(strings.Fields(req.Name), " ")
-	if name == "" {
-		name = fmt.Sprintf("%.4f – %.4f MHz", lo/1e6, hi/1e6)
-	}
-	for utf8.RuneCountInString(name) > 128 {
-		_, n := utf8.DecodeLastRuneInString(name)
-		name = name[:len(name)-n]
-	}
+	name := bandName(req.Name, lo, hi)
 	if s.Emit == nil {
 		writeErr(w, 503, errors.New("the Observatory is not connected to Labs"))
 		return
@@ -53,6 +46,19 @@ func (s *Server) logBand(w http.ResponseWriter, r *http.Request) {
 		s.DB.Model(&model.Lock{ID: req.Lock}).Updates(map[string]any{"logged": true, "name": name})
 	}
 	writeJSON(w, 200, map[string]any{"key": events.BandKey(lo, hi), "lo": lo, "hi": hi, "name": name})
+}
+
+// bandName is what a band is called: the name given, tidied, or its range.
+func bandName(name string, lo, hi float64) string {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" {
+		name = fmt.Sprintf("%.4f – %.4f MHz", lo/1e6, hi/1e6)
+	}
+	for utf8.RuneCountInString(name) > 128 {
+		_, n := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-n]
+	}
+	return name
 }
 
 // unlogBand takes a band out of the Logbook: {"lo": Hz, "hi": Hz}. Its locks stop being

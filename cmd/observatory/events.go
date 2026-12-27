@@ -80,14 +80,19 @@ func newRecordings() *recordings.Store {
 func recordingEvent(s model.Signal, in recordings.Info, watch uint) events.Event {
 	ev := signalEvent("signal.recording", s, in.Start)
 	ev.Summary = fmt.Sprintf("IQ recording, %.1f s at %.0f kS/s", in.Seconds, in.RateHz/1e3)
-	data := map[string]any{"file": in.Name + ".sigmf", "url": tool.Path + "api/recordings/" + in.Name + ".sigmf",
-		"seconds": math.Round(in.Seconds*10) / 10, "bytes": in.Bytes, "rate_hz": in.RateHz, "datatype": in.Datatype, "signal_id": s.ID,
-		"name": s.Label, "modulation": s.Modulation}
+	data := recordingData(in)
+	data["signal_id"], data["name"], data["modulation"] = s.ID, s.Label, s.Modulation
 	if watch != 0 {
 		data["recorded_for"] = watch
 	}
 	ev.Data = events.JSON(data)
 	return ev
+}
+
+// recordingData is what the event of a recording says of its file.
+func recordingData(in recordings.Info) map[string]any {
+	return map[string]any{"file": in.Name + ".sigmf", "url": tool.Path + "api/recordings/" + in.Name + ".sigmf",
+		"seconds": math.Round(in.Seconds*10) / 10, "bytes": in.Bytes, "rate_hz": in.RateHz, "datatype": in.Datatype}
 }
 
 // truncate shortens s to at most n bytes without splitting a character.

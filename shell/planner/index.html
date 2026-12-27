@@ -264,7 +264,7 @@ function whens(w) {
 function sentence(w) {
   const ws = whens(w);
   return `Looks for <b>${esc(describe(w.query))}</b>. ` + (ws.length ? `Alerts when one ${esc(orList(ws))}.` : 'It raises no alerts.') +
-    (w.record ? ` Records the IQ of each one, at most ${w.record_per_hour} an hour.` : '');
+    (w.record ? ` Records the IQ of ${w.record_band ? 'the whole band, when it starts and as signals come on the air in it' : 'each one'}, at most ${w.record_per_hour} an hour.` : '');
 }
 // The same filters as a Logbook address (it writes ranges as from-to).
 function logbookHref(query) {
@@ -453,7 +453,9 @@ function openForm(w, preset = {}) {
       <p class="hint" style="margin-top:-4px">Make it a little longer than the gap between its transmissions, or a beacon will keep coming and going.</p>
       <div class="when" id="rec-row"><label><input type="checkbox" id="f-record" ${chk(v('record', false))} /><span><span class="lb">Also record its IQ</span>
         <small>The Observatory records a few seconds of each of its signals the moment it comes on the air, and of those already on the air when you tick this. The recordings go on the entries, as SigMF.</small></span></label>
-        <div class="more" data-for="f-record">At most
+        <div class="more" data-for="f-record"><label id="whole-row" style="flex-basis:100%">Of a band, record
+          <select id="f-whole"><option value="">each signal in it</option><option value="1"${v('record_band', false) ? ' selected' : ''}>the whole band at once</option></select>
+          <small id="whole-h"></small></label>At most
           <input class="num" id="f-per" type="number" min="1" max="60" step="1" value="${w ? w.record_per_hour || 6 : 6}" inputmode="numeric" aria-label="Recordings an hour at most" />
           recordings an hour</div></div>
     </fieldset>
@@ -556,6 +558,7 @@ function formBody() {
   const num = id => Math.round(+$(id).value);
   return { appears: $('f-appears').checked, identified: $('f-identified').checked, changes: $('f-changes').checked, quiet: $('f-quiet').checked,
     quiet_min: num('f-min'), record: $('f-record').checked && !$('rec-row').hidden, record_per_hour: num('f-per') || 6,
+    record_band: $('f-record').checked && !$('rec-row').hidden && !$('whole-row').hidden && !!$('f-whole').value,
     remind_sec: $('f-still').checked ? Math.round(+$('f-every').value * +$('f-every-u').value) : 0 };
 }
 // Recording IQ is for the Observatory's signals and bands: offered when the filters can let them through.
@@ -565,6 +568,18 @@ function canRecord(q) {
   const p = new URLSearchParams(q), k = list(p.get('kind')).filter(x => !x.startsWith('!')), src = list(p.get('source')).filter(x => !x.startsWith('!'));
   return (!k.length || k.includes('rf.signal') || k.includes('band')) && (!src.length || src.includes('observatory'));
 }
+// The bands the filters name, when they name some; and whether they can let bands through at all
+// (as Labs reads them: a band counts when it is asked for, or a range is).
+function bandsIn(q) {
+  const p = new URLSearchParams(q), ids = entitiesOf(q), k = list(p.get('kind')).filter(x => !x.startsWith('!'));
+  if (ids.length) { const bs = ids.map(id => ENTITIES.get(String(id))).filter(e => e?.kind === 'band'); return { some: bs.length > 0, bands: bs.map(e => Heard.attrsOf(e)) }; }
+  return { some: k.includes('band') || !k.length && (p.has('lo') || p.has('hi')), bands: [] };
+}
+// How wide a band a radio records at once (sdr.BandMax).
+const WHOLE = { hackrf: 14e6, rtl: 2e6 };
+// What to know before recording these widths (Hz) whole; '' for nothing.
+const wholeHint = widths => { const w = Math.max(0, ...widths.filter(x => x > 0));
+  return w > WHOLE.hackrf ? `Too wide: a HackRF records at most ${WHOLE.hackrf / 1e6} MHz at once. Pick a narrower band.` : w > WHOLE.rtl ? 'It takes a HackRF: an RTL-SDR records at most 2 MHz at once.' : ''; };
 // A name from the first two filters, cut at a word to fit.
 function suggestName(q) {
   let n = cap(parts(q).slice(0, 2).map(x => x.t).join(', ') || 'everything');
@@ -580,6 +595,9 @@ function syncForm() {
   let q = null; try { q = whatQuery(); } catch { /* the error shows on save */ }
   const qq = q ?? BASE.toString();
   $('rec-row').hidden = !canRecord(qq) && !EDIT?.record;
+  const inBands = bandsIn(qq);
+  $('whole-row').hidden = !inBands.some;
+  $('whole-h').textContent = !$('f-whole').value ? '' : inBands.bands.length ? wholeHint(inBands.bands.map(a => a.hi_hz - a.lo_hz)) : `Bands up to ${WHOLE.hackrf / 1e6} MHz wide on a HackRF, ${WHOLE.rtl / 1e6} MHz on an RTL-SDR.`;
   const sug = suggestName(qq);
   $('f-name').placeholder = sug;
   $('name-h').textContent = $('f-name').value.trim() ? 'Everyone using Labs sees this name.' : `Leave it empty to call it “${sug}”.`;

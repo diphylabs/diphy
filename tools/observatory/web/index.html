@@ -237,7 +237,10 @@
   #st-receiver svg { width: 11px; height: 11px; fill: currentColor; flex: none; }
   #st-log svg, #st-watch svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   #st-log[aria-pressed="true"], #st-watch.on { color: var(--ok); }
-  #st-receiver[hidden] { display: none; }
+  #st-receiver[hidden], #st-record[hidden] { display: none; }
+  #st-record svg { width: 11px; height: 11px; fill: currentColor; flex: none; }
+  #st-record.busy { color: var(--err); }
+  #st-rec { color: var(--muted); font-size: 11.5px; margin: -6px 0 10px; }
   .cap { color: var(--muted); font-size: 10.5px; display: flex; justify-content: space-between; margin-top: 2px; }
   .tbl-wrap { max-height: 230px; overflow: auto; border: 1px solid var(--line); border-radius: 7px; }
   .tbl-wrap td.lbl { min-width: 130px; }
@@ -417,12 +420,14 @@ Howto.button('observatory', document.getElementById('howto-mount'));
           <span class="sw" id="st-sw"></span>
           <h2 id="st-title"></h2>
           <button id="st-receiver" class="icon" aria-label="Play in the Receiver" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1 L9 5 L2 9 Z"/></svg></button>
+          <button id="st-record" class="icon" aria-label="Record this band's IQ"><svg viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.6"/></svg></button>
           <button id="st-log" class="icon" aria-label="Log this band" aria-pressed="false"></button>
           <button id="st-watch" class="icon" aria-label="Plan a task on this band"></button>
           <button id="st-zoom" class="icon" aria-label="Zoom to this band" title="Zoom the spiral to this band">⤢</button>
           <button id="st-unlock" class="icon" aria-label="Unlock this band" title="Unlock this band">✕</button>
         </div>
         <div id="st-sub"></div>
+        <div id="st-rec" role="status" hidden></div>
         <div class="stats" id="st-stats"></div>
         <canvas id="st-spec"></canvas>
         <div class="cap"><span><span style="color:var(--cv-live)">━</span> live · <span style="color:var(--cv-avg)">━</span> average · <span style="color:var(--cv-peak)">━</span> peak hold · <span style="color:var(--cv-floor)">┄</span> floor + 10 dB</span><span>drag here or on the waterfall → sub-lock</span></div>
@@ -1903,6 +1908,7 @@ function rebuildStudy() {
   drawStudySpec();
   renderReceiver();
   renderBandLog();
+  renderBandRecord();
 }
 
 // ---------------------------------------------------------------- The Receiver on the locked band
@@ -1974,6 +1980,39 @@ document.getElementById('st-log').addEventListener('click', async () => {
 document.getElementById('st-watch').addEventListener('click', () => {
   const L = study.lock;
   if (L) planIt(bandKey(L), { kind: 'band', name: bandName(L), lo: Math.round(L.lo), hi: Math.round(L.hi), lock: L.sid || 0 });
+});
+
+// ---------------------------------------------------------------- Record IQ: the whole band at once
+// Records everything between the band's edges for a moment, on a radio wide enough for it (the
+// server says when none is), and puts it on the band's Logbook entry, which is made if need be.
+// The line under the band's name says how it went, with the file to download.
+const recorded = new Map(); // bandKey → what the line says, as HTML
+const recording = new Set();
+function renderBandRecord() {
+  const L = study.lock, b = document.getElementById('st-record'), line = document.getElementById('st-rec');
+  b.hidden = !SIGNALS || !L;
+  if (!L) return;
+  const busy = recording.has(bandKey(L));
+  b.disabled = busy; b.classList.toggle('busy', busy);
+  b.title = `Record the IQ of the whole band, ${fmtBW(L.hi - L.lo)} wide, for a moment. A HackRF takes up to 14 MHz at once, an RTL-SDR 2 MHz`;
+  const say = busy ? 'Recording…' : recorded.get(bandKey(L)) || '';
+  line.hidden = !say;
+  if (line.innerHTML !== say) line.innerHTML = say;
+}
+document.getElementById('st-record').addEventListener('click', async () => {
+  const L = study.lock;
+  if (!L || recording.has(bandKey(L))) return;
+  const key = bandKey(L);
+  recording.add(key); renderBandRecord();
+  try {
+    const r = await fetch('api/bands/record', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lo: L.lo, hi: L.hi, name: bandName(L) }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    recorded.set(key, `Recorded ${+j.seconds.toFixed(2)} s at ${+(j.rate_hz / 1e6).toFixed(2)} MS/s, ${(j.bytes / 1e6).toFixed(1)} MB. <a href="api/recordings/${encodeURIComponent(j.name)}.sigmf" download>Download SigMF</a>`);
+    try { await logBand(L); } catch { /* the recording logs the band too, a little later */ }
+  } catch (err) { recorded.set(key, `Not recorded: ${esc(err.message)}`); }
+  recording.delete(key); renderBandRecord();
 });
 
 // ---------------------------------------------------------------- Tasks in the Planner

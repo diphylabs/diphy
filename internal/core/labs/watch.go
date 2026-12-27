@@ -644,6 +644,7 @@ type watchReq struct {
 	Paused   *bool   `json:"paused"`
 	Record   *bool   `json:"record"`
 	PerHour  *int    `json:"record_per_hour"`
+	Whole    *bool   `json:"record_band"`
 	Remind   *int    `json:"remind_sec"`
 }
 
@@ -684,6 +685,9 @@ func (req watchReq) apply(w *events.Watch) (restart bool, err error) {
 	if req.PerHour != nil {
 		w.RecordPerHour = *req.PerHour
 	}
+	if req.Whole != nil {
+		w.RecordBand = *req.Whole
+	}
 	if req.Remind != nil {
 		w.RemindSec = *req.Remind
 	}
@@ -692,7 +696,7 @@ func (req watchReq) apply(w *events.Watch) (restart bool, err error) {
 		return false, errors.New("a task needs a name of at most 64 characters")
 	case len(w.Query) > 2000:
 		return false, errors.New("these filters are too long for a task")
-	case !w.Appears && !w.Identified && !w.Changes && !w.Quiet && !w.Record && w.RemindSec == 0:
+	case !w.Alerts() && !w.Record:
 		return false, errors.New("say what to do: alert when it appears, is identified, changes, stays on the air or goes quiet, or record its IQ")
 	case w.RemindSec != 0 && (w.RemindSec < remindMin || w.RemindSec > remindMax):
 		return false, fmt.Errorf("a reminder comes every %d seconds to %d hours", remindMin, remindMax/3600)
@@ -843,17 +847,41 @@ func (s *Server) deleteWatch(w http.ResponseWriter, r *http.Request) {
 // RecordRule is a watch that records IQ, as the Observatory takes it: the
 // Observatory signals it lets through and the ranges of the bands it watches. The
 // Observatory records each one as it comes on the air, at most PerHour times an
-// hour for the whole watch.
+// hour for the whole watch. With Whole, it records each band all at once, not the
+// signals in it.
 type RecordRule struct {
 	Watch   uint         `json:"watch"`
 	Name    string       `json:"name"`
 	PerHour int          `json:"per_hour"`
+	Whole   bool         `json:"whole,omitempty"`
 	Signals []uint       `json:"signals"` // Observatory signal ids
 	Bands   [][2]float64 `json:"bands"`   // lo, hi in Hz
 }
 
+// bookingsOn are the bookings of these watches that have their radio now, by id.
+func (s *Server) bookingsOn(ws []events.Watch) (map[uint]bool, error) {
+	var ids []uint
+	for _, w := range ws {
+		if w.Booking != 0 {
+			ids = append(ids, w.Booking)
+		}
+	}
+	out := map[uint]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var on []uint
+	err := s.DB.Model(&booking.Run{}).Where(`booking_id IN ? AND began IS NOT NULL AND state NOT IN ? AND "end" > now()`, ids, booking.Ended).
+		Pluck("booking_id", &on).Error
+	for _, id := range on {
+		out[id] = true
+	}
+	return out, err
+}
+
 // recordRules lists the watches that record IQ, for the Observatory. A band counts
-// only when the watch takes in bands (watchesBands), as for its alerts.
+// only when the watch takes in bands (watchesBands), as for its alerts. The watch of a
+// booking records while the booking has its radio.
 func (s *Server) recordRules(w http.ResponseWriter, _ *http.Request) {
 	rules := []RecordRule{}
 	var ws []events.Watch
@@ -861,7 +889,15 @@ func (s *Server) recordRules(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
+	on, err := s.bookingsOn(ws)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
 	for _, wt := range ws {
+		if wt.Booking != 0 && !on[wt.Booking] {
+			continue
+		}
 		q, _ := url.ParseQuery(wt.Query)
 		r := &http.Request{URL: &url.URL{RawQuery: wt.Query}}
 		var ents []events.Entity
@@ -875,7 +911,7 @@ func (s *Server) recordRules(w http.ResponseWriter, _ *http.Request) {
 			writeErr(w, 500, err)
 			return
 		}
-		rule := RecordRule{Watch: wt.ID, Name: wt.Name, PerHour: wt.RecordPerHour, Signals: []uint{}, Bands: [][2]float64{}}
+		rule := RecordRule{Watch: wt.ID, Name: wt.Name, PerHour: wt.RecordPerHour, Whole: wt.RecordBand, Signals: []uint{}, Bands: [][2]float64{}}
 		for _, e := range ents {
 			if e.Kind == "band" {
 				var a struct {

@@ -9,6 +9,7 @@ package scan
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -52,6 +53,8 @@ type remote struct {
 type RemoteLink interface {
 	// keep asks for the recording too (it is sent only then: it is large).
 	Capture(ctx context.Context, scanner string, fc, bw float64, keep bool) (iq.Features, *sdr.Recording, error)
+	// CaptureBand records the whole of lo–hi.
+	CaptureBand(ctx context.Context, scanner string, lo, hi float64) (*sdr.Recording, error)
 }
 
 // Holder is the name the Observatory leases devices under (its Labs tool id).
@@ -290,9 +293,8 @@ func covers(sc config.Scanner, fc float64) bool {
 	return false
 }
 
-// capturerFor prefers the device that last detected the signal, then any other
-// non-simulated scanner covering the frequency.
-func (m *Manager) capturerFor(deviceID uint, fc float64) (capturer, bool) {
+// capturers are the scanners there are, by name.
+func (m *Manager) capturers() []capturer {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var all []capturer
@@ -304,7 +306,15 @@ func (m *Manager) capturerFor(deviceID uint, fc float64) (capturer, bool) {
 			all = append(all, capturer{name: n, cfg: r.cfg, remote: r.link})
 		}
 	}
-	sort.Slice(all, func(i, j int) bool {
+	sort.Slice(all, func(i, j int) bool { return all[i].name < all[j].name })
+	return all
+}
+
+// capturerFor prefers the device that last detected the signal, then any other
+// non-simulated scanner covering the frequency.
+func (m *Manager) capturerFor(deviceID uint, fc float64) (capturer, bool) {
+	all := m.capturers()
+	sort.SliceStable(all, func(i, j int) bool {
 		return (m.broker.DeviceID(all[i].name) == deviceID) && (m.broker.DeviceID(all[j].name) != deviceID)
 	})
 	for _, c := range all {
@@ -334,6 +344,49 @@ func (m *Manager) Capture(ctx context.Context, deviceID uint, fc, bw float64, ke
 		rec = nil
 	}
 	return f, rec, c.name, err
+}
+
+// Why a band is not recorded whole: no radio is on it (one may be later), or it is
+// wider than the radios on it can take at once.
+var (
+	ErrNoRadio = errors.New("no RTL-SDR or HackRF of the Observatory listens there now")
+	ErrTooWide = errors.New("too wide to record at once")
+)
+
+// bandCapturer picks the scanner to record the whole of lo–hi: one that covers its
+// middle and takes in all of it.
+func bandCapturer(all []capturer, lo, hi float64) (capturer, error) {
+	most := 0.0
+	for _, c := range all {
+		if c.cfg.Driver == "simulator" || !covers(c.cfg, (lo+hi)/2) {
+			continue
+		}
+		if w := sdr.BandMax(c.cfg.Hardware()); hi-lo > w {
+			most = max(most, w)
+			continue
+		}
+		return c, nil
+	}
+	if most > 0 {
+		return capturer{}, fmt.Errorf("%.4g MHz is %w: the radio there takes %.4g MHz (a HackRF %.4g, an RTL-SDR %.4g)",
+			(hi-lo)/1e6, ErrTooWide, most/1e6, sdr.BandMax("hackrf")/1e6, sdr.BandMax("rtlsdr")/1e6)
+	}
+	return capturer{}, ErrNoRadio
+}
+
+// CaptureBand records the whole of lo–hi, and says on which scanner.
+func (m *Manager) CaptureBand(ctx context.Context, lo, hi float64) (*sdr.Recording, string, error) {
+	c, err := bandCapturer(m.capturers(), lo, hi)
+	if err != nil {
+		return nil, "", err
+	}
+	var rec *sdr.Recording
+	if c.local != nil {
+		rec, err = c.local.CaptureBand(ctx, lo, hi)
+	} else {
+		rec, err = c.remote.CaptureBand(ctx, c.name, lo, hi)
+	}
+	return rec, c.name, err
 }
 
 // Revisit asks scanner name to look at fc again straight away, to confirm a new

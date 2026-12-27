@@ -405,6 +405,32 @@ func TestPlanOtherTools(t *testing.T) {
 	}
 }
 
+// A band recorded whole needs a radio that takes in all of it at once.
+func TestPlanWholeBand(t *testing.T) {
+	now := at("2026-12-25 12:00")
+	b := Booking{Tool: "observatory", Name: "LTE", Start: at("2026-12-26 14:00"), Minutes: 10, Whole: true}
+	if err := b.Check(now); err != nil {
+		t.Fatal(err)
+	}
+	radios := []Radio{
+		{Name: "rtl", Kind: "rtlsdr", Online: true, Antenna: "discone"},
+		{Name: "hackrf", Kind: "hackrf", Online: true, Antenna: "discone"},
+	}
+	b.Bands = []antenna.Range{{Lo: 801e6, Hi: 811e6}}
+	p := Make(b, radios, nil, now)
+	if p.Radio != "hackrf" || p.Options[1].Why != "it records at most 2 MHz at once, and the band is 10 MHz wide" {
+		t.Errorf("10 MHz: %+v", p)
+	}
+	b.Bands = []antenna.Range{{Lo: 791e6, Hi: 821e6}}
+	if p := Make(b, radios, nil, now); p.Radio != "" {
+		t.Errorf("30 MHz: %+v", p)
+	}
+	b.Whole = false
+	if p := Make(b, radios, nil, now); p.Radio == "" {
+		t.Errorf("only watched: %+v", p)
+	}
+}
+
 func TestSlots(t *testing.T) {
 	b := Booking{Start: at("2026-12-26 14:00"), Minutes: 20, Repeat: Daily, Zone: "UTC"}
 	s := b.Slots(at("2026-12-27 14:10"), at("2026-12-30 14:00"), 10)

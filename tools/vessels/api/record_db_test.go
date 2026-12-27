@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"diphy/internal/core/db"
+	"diphy/internal/core/reach"
 	"diphy/tools/vessels/decoder"
 	"diphy/tools/vessels/model"
 	"diphy/tools/vessels/track"
@@ -174,6 +175,21 @@ func TestRecord(t *testing.T) {
 	}
 	get(t, s, "/api/passages/2", 200, nil)
 	get(t, s, "/api/passages?q=noord", 200, nil)
+
+	var far reach.Reach
+	get(t, s, "/api/reach", 200, &far)
+	if len(far.Km) != 0 {
+		t.Errorf("reach without a location: %+v", far)
+	}
+	create(t, gdb, &[]model.Position{ // the base station is no ship: it does not count
+		{Time: now, PassageID: 4, MMSI: 2442000, Lat: 53, Lon: 4.1}, {Time: now, PassageID: 3, MMSI: 636000003, Lat: 51.8, Lon: 4.1},
+	})
+	lat, lon := 52.0, 4.1
+	s.Tracker.Receivers = func() []track.Receiver { return []track.Receiver{{Radio: "rtl", Lat: &lat, Lon: &lon}} }
+	get(t, s, "/api/reach", 200, &far)
+	if len(far.Km) != 36 || far.Km[0] != 0 || far.Km[18] != 22 || far.Km[27] != 7 {
+		t.Errorf("reach (south 22, west 7, nothing north): %+v", far)
+	}
 }
 
 // What the record says makes a ship worth a look, and its draught is kept with the passage.

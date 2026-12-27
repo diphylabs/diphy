@@ -8,6 +8,7 @@
 <script src="/ui/diphy.js"></script>
 <script src="/ui/howto.js"></script>
 <script src="/ui/replay.js"></script>
+<script src="/ui/reach.js"></script>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
 <script src="vendor/leaflet/leaflet.js"></script>
 <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css" />
@@ -241,8 +242,9 @@
     <div class="hgroup" role="status">
       <span class="pill" id="live-pill" title="Updates every 2 seconds"><i></i><span>connecting…</span></span>
       <div class="pop-wrap">
-        <button class="pill" id="radio-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="radio-pop" title="Radios"><i></i><span>radios</span> ▾</button>
+        <button class="pill" id="radio-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="radio-pop" title="Radios and how far they hear"><i></i><span>radios</span> ▾</button>
         <div id="radio-pop" class="pop" role="dialog" aria-label="Radios" hidden>
+          <section id="reach" hidden></section>
           <section>
             <h2>Radios on 162 MHz (AIS)</h2>
             <div id="radio-list"><span class="hint">Loading…</span></div>
@@ -992,6 +994,7 @@ function renderEmpty() {
     : 'No radio is listening for AIS. Press <b>R</b> to open the radios and set <b>Used by → Vessels</b> on an RTL-SDR or HackRF with an antenna for 162 MHz.');
 }
 
+async function loadReach() { Reach.draw($('reach'), await getJSON('api/reach').catch(() => null), 'A dent means something is in the way, or no ship was there.'); }
 const radioPill = $('radio-pill'), radioPop = $('radio-pop');
 async function loadRadios() {
   try { RADIOS = (await getJSON('api/radios')).radios; } catch { return; }
@@ -1015,7 +1018,7 @@ function toggleRadios(open) {
   open ??= radioPop.hidden;
   radioPop.hidden = !open;
   radioPill.setAttribute('aria-expanded', String(open));
-  if (open) loadRadios();
+  if (open) { loadRadios(); loadReach(); }
 }
 radioPill.addEventListener('click', e => { e.stopPropagation(); toggleRadios(); });
 document.addEventListener('click', e => { if (!radioPop.hidden && !radioPop.contains(e.target)) toggleRadios(false); });

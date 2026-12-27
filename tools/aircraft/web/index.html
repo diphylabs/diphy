@@ -8,6 +8,7 @@
 <script src="/ui/diphy.js"></script>
 <script src="/ui/howto.js"></script>
 <script src="/ui/replay.js"></script>
+<script src="/ui/reach.js"></script>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
 <script src="vendor/leaflet/leaflet.js"></script>
 <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css" />
@@ -48,7 +49,6 @@
   .seg button:focus-visible { outline-offset: -2px; }
   #radio-pop a { color: var(--primary); }
   #radio-pill[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
-  #reach svg { display: block; width: 210px; max-width: 100%; margin: 0 auto; }
 
   main { flex: 1; display: flex; min-height: 0; }
   /* isolation: Leaflet's panes and controls (z-index 400–1000) stay inside the map, under the header's dropdowns. */
@@ -1040,20 +1040,7 @@ function renderDrones() {
 $('opt-drones').onchange = renderDrones;
 
 // ---------------------------------------------------------------- reception: how far it hears, and the radios
-let REACH = null;
-async function loadReach() { try { REACH = await getJSON('api/reach'); } catch { REACH = null; } renderReach(); }
-function renderReach() {
-  const box = $('reach'), km = REACH?.km || [], top = Math.max(0, ...km);
-  box.hidden = !top;
-  if (!top) return;
-  const outer = [50, 100, 150, 200, 250, 300, 400, 500, 700].find(v => v >= top) || 700, C = 110, R = 92;
-  const pts = km.map((r, i) => { const b = (i + .5) * REACH.step * RAD; return `${(C + r / outer * R * Math.sin(b)).toFixed(1)},${(C - r / outer * R * Math.cos(b)).toFixed(1)}`; }).join(' ');
-  paint(box, `<h4>How far you hear, by direction</h4><svg viewBox="0 0 220 220" role="img" aria-label="Range by direction in the last ${REACH.hours} hours: up to ${top} km, to the ${compass((km.indexOf(top) + .5) * REACH.step)}">
-    ${[outer / 2, outer].map(k => `<circle cx="${C}" cy="${C}" r="${k / outer * R}" style="fill:none;stroke:var(--line-hi);stroke-dasharray:2 4"/><text x="${C + 3}" y="${C - k / outer * R + 10}" style="fill:var(--muted);font-size:9px">${k} km</text>`).join('')}
-    ${[['N', C, 9], ['E', 212, C + 3], ['S', C, 217], ['W', 8, C + 3]].map(([t, x, y]) => `<text x="${x}" y="${y}" style="fill:var(--muted);font-size:9px;font-weight:600;text-anchor:middle">${t}</text>`).join('')}
-    <polygon points="${pts}" style="fill:var(--accent2);fill-opacity:.16;stroke:var(--accent2);stroke-width:1.5"/><circle cx="${C}" cy="${C}" r="3" style="fill:var(--secondary)"/></svg>
-    <p class="hint" style="padding:6px 0 0">Farthest in the last ${REACH.hours} hours: ${n0(top)} km, to the ${compass((km.indexOf(top) + .5) * REACH.step)}. A dent means something is in the way, or nothing flew there.</p>`);
-}
+async function loadReach() { Reach.draw($('reach'), await getJSON('api/reach').catch(() => null), 'A dent means something is in the way, or nothing flew there.'); }
 const radioPill = $('radio-pill'), radioPop = $('radio-pop');
 async function loadRadios() {
   try { RADIOS = (await getJSON('api/radios')).radios; } catch { return; }

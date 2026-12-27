@@ -52,7 +52,7 @@ The page shows the stations heard in the last 15 minutes (moored ships report ev
 - **Collection** lists the types heard, with gaps for those not heard yet, the flags, and every ship. **Longest** draws them to scale. The search takes a name, MMSI, IMO number, call sign or destination.
 - **Replay** plays a day back on the map, with its moments (the biggest, the fastest, the farthest, the busiest hour) and all its ships. It needs the stored positions, kept for `POSITIONS_RETENTION_DAYS`; older days list their ships only.
 
-The destination is what the crew entered. A port's name is added when they entered its code (NLRTM is Rotterdam). AIS gives a ship's type but not its looks, so the drawings show a usual ship of that type.
+The destination is what the crew entered. A port's name is added when they entered its code (NLRTM is Rotterdam). AIS gives a ship's type but not its looks, so the drawings show a usual ship of that type. The radios popover shows how far the station has heard ships in each direction.
 
 A passage ends after an hour of silence, and restarting the tool resumes the open ones. Events go to the Labs timeline: `vessel.seen`, `vessel.distress` (an AIS-SART, man overboard device or EPIRB) and `vessel.gone`. Ships are Logbook entries keyed by MMSI, the same as the ships the Receiver decodes, so both tools add to one entry.
 

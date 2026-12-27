@@ -27,7 +27,7 @@ Aircraft, under `/tools/aircraft/`:
 | `GET /api/aircraft?type=&operator=&q=` | the aircraft heard, most often heard first, and how many match |
 | `GET /api/collection` | the types and operators heard, with their aircraft, flights, and when each was first and last heard |
 | `GET /api/day?from=&to=` | the flights of a day (RFC 3339 times), each with its track thinned out for playing back |
-| `GET /api/reach` | the farthest aircraft heard in each direction |
+| `GET /api/reach` | the farthest aircraft heard in each direction over the last day |
 | `GET /api/flights?hours=24&q=&limit=` | flights that ended in the period, newest first, matching callsign, airline, hex, registration, type or type name |
 | `GET /api/flights/{id}` | one flight with its aircraft and track |
 | `GET /api/radios` | the radios assigned to Aircraft and their decoders (state, messages, command, errors, whether simulated) |
@@ -56,6 +56,7 @@ Vessels, under `/tools/vessels/`:
 | `GET /api/vessels?type=&country=&q=&sort=length` | the ships heard, most often heard first or longest first, and how many match |
 | `GET /api/collection` | the types and flags heard, with their ships, passages, and when each was first and last heard |
 | `GET /api/day?from=&to=` | the passages of a day (RFC 3339 times), each with its track thinned out for playing back |
+| `GET /api/reach` | the farthest ship heard in each direction over the last day |
 | `GET /api/passages?hours=24&q=&limit=` | passages that ended in the period, newest first, matching name, MMSI, call sign or destination |
 | `GET /api/passages/{id}` | one passage with its vessel and track |
 | `GET /api/radios` | the radios assigned to Vessels and their decoders (state, messages, sample rate, command, errors, whether simulated) |

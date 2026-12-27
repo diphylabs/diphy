@@ -10,13 +10,13 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"gorm.io/gorm"
 
 	"diphy/internal/core/httpx"
 	"diphy/internal/core/maptiles"
+	"diphy/internal/core/reach"
 	"diphy/tools/aircraft/model"
 	"diphy/tools/aircraft/receivers"
 	"diphy/tools/aircraft/track"
@@ -30,10 +30,7 @@ type Server struct {
 	// PositionDays is how long positions are kept (0: for good), so how far back a day can be replayed.
 	PositionDays int
 
-	reachMu   sync.Mutex
-	reached   Reach
-	reachAt   string // the location it is for
-	reachRead time.Time
+	reached reach.Reader
 }
 
 func (s *Server) Register(mux *http.ServeMux) {

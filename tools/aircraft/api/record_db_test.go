@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"diphy/internal/core/db"
+	"diphy/internal/core/reach"
 	"diphy/tools/aircraft/acdb"
 	"diphy/tools/aircraft/decoder"
 	"diphy/tools/aircraft/model"
@@ -172,7 +173,7 @@ func TestRecord(t *testing.T) {
 	}
 	get(t, s, "/api/flights/2", 200, &one)
 
-	var reach Reach
+	var reach reach.Reach
 	get(t, s, "/api/reach", 200, &reach)
 	if len(reach.Km) != 0 {
 		t.Errorf("reach without a location: %+v", reach)

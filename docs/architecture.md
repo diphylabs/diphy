@@ -50,6 +50,7 @@ cmd/assistant/          the Assistant connector (the assistant service)
 internal/core/          platform: config, db, models (devices, radio hosts), sdr runners, band plan, ident, iq,
                         broker (inventory, assignments, expiring leases), events, labs (API, discovery, proxy),
                         booking and antenna (radios booked for a time, and which antenna suits what),
+                        reach (how far a station hears by direction),
                         labsclient (how a tool talks to Labs), ism (sensor keys shared by Sensors and the Receiver),
                         service (what every service's main does alike: settings, check-in, leases, background
                         work, serving and stopping), httpx (JSON answers), geo (locations, distances),
@@ -90,6 +91,7 @@ radios/                 radio host: diphy-soapy helper (find, sweep, capture, se
                         for Satellites, Motus tags and collars for Wildlife), macOS install
 shell/                  the Labs home page → /
 ui/replay.js            a day played back on a map (Aircraft and Vessels)
+ui/reach.js             how far a station hears by direction, for the radios popover (Aircraft and Vessels)
 ui/                     shared UI kit (diphy.css, diphy.js) → /ui/
 maps/                   regional map extracts (region.sh makes them; not in git) → /map/regions/; the world map,
                         default region, style, fonts and icons are fetched into the Labs image → /map/

@@ -6,13 +6,13 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
 	"diphy/internal/core/httpx"
+	"diphy/internal/core/reach"
 	"diphy/tools/aircraft/model"
 )
 
@@ -185,25 +185,11 @@ func (s *Server) day(w http.ResponseWriter, r *http.Request) {
 
 func round4(v float64) float64 { return math.Round(v*1e4) / 1e4 }
 
-const (
-	reachHours = 24
-	reachEvery = 10 * time.Minute // it reads a day of positions: often enough for something that changes this slowly
-	reachStep  = 10               // degrees
-	reachMaxKm = 700              // farther than any aircraft can be heard: a wrong position
-)
-
-// Reach is how far the station heard in each direction, over the last day.
-type Reach struct {
-	Hours int       `json:"hours"`
-	Step  int       `json:"step"` // degrees between bearings
-	Km    []float64 `json:"km"`   // from north, clockwise; empty without an antenna location
-}
+// positions is where the range comes from.
+var positions = reach.Source{Table: "aircraft_positions", MaxKm: 700}
 
 // reach: the range by direction, from the first radio whose location is known.
 func (s *Server) reach(w http.ResponseWriter, _ *http.Request) {
-	s.reachMu.Lock()
-	defer s.reachMu.Unlock()
-	out := Reach{Hours: reachHours, Step: reachStep, Km: []float64{}}
 	var lat, lon *float64
 	for _, r := range s.Tracker.View().Receivers {
 		if r.Lat != nil && r.Lon != nil {
@@ -211,32 +197,10 @@ func (s *Server) reach(w http.ResponseWriter, _ *http.Request) {
 			break
 		}
 	}
-	if lat == nil {
-		httpx.WriteJSON(w, 200, out)
-		return
-	}
-	at := strconv.FormatFloat(*lat, 'f', 4, 64) + "," + strconv.FormatFloat(*lon, 'f', 4, 64)
-	if s.reachAt == at && time.Since(s.reachRead) < reachEvery {
-		httpx.WriteJSON(w, 200, s.reached)
-		return
-	}
-	var rows []struct {
-		B  int
-		Km float64
-	}
-	// Flat-earth distances: within 1 % at these ranges, and cheap over a day of positions.
-	err := s.DB.Raw(`SELECT (floor((degrees(atan2(x, y)) + 360) / ?)::int % ?) AS b, max(sqrt(x * x + y * y)) AS km FROM (
-			SELECT (lon - ?) * 111.32 * cos(radians(?)) AS x, (lat - ?) * 111.32 AS y FROM aircraft_positions WHERE time >= ?) p
-		WHERE x * x + y * y < ? GROUP BY 1`,
-		reachStep, 360/reachStep, *lon, *lat, *lat, time.Now().Add(-reachHours*time.Hour), reachMaxKm*reachMaxKm).Scan(&rows).Error
+	out, err := s.reached.Read(s.DB, positions, lat, lon)
 	if err != nil {
 		httpx.WriteErr(w, 500, err)
 		return
 	}
-	out.Km = make([]float64, 360/reachStep)
-	for _, r := range rows {
-		out.Km[r.B] = math.Round(r.Km)
-	}
-	s.reached, s.reachAt, s.reachRead = out, at, time.Now()
 	httpx.WriteJSON(w, 200, out)
 }

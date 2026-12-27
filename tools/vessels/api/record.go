@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"diphy/internal/core/httpx"
+	"diphy/internal/core/reach"
 	"diphy/tools/vessels/flag"
 	"diphy/tools/vessels/model"
 	"diphy/tools/vessels/track"
@@ -240,3 +241,23 @@ func (s *Server) day(w http.ResponseWriter, r *http.Request) {
 }
 
 func round5(v float64) float64 { return math.Round(v*1e5) / 1e5 }
+
+// positions is where the range comes from: ships only, as a buoy can be a virtual one, sent from elsewhere.
+var positions = reach.Source{Table: "vessel_positions", Where: "mmsi IN (SELECT mmsi FROM vessels WHERE class IN ('A', 'B'))", MaxKm: 500}
+
+// reach: the range by direction, from the first radio whose location is known.
+func (s *Server) reach(w http.ResponseWriter, _ *http.Request) {
+	var lat, lon *float64
+	for _, r := range s.Tracker.View().Receivers {
+		if r.Lat != nil && r.Lon != nil {
+			lat, lon = r.Lat, r.Lon
+			break
+		}
+	}
+	out, err := s.reached.Read(s.DB, positions, lat, lon)
+	if err != nil {
+		httpx.WriteErr(w, 500, err)
+		return
+	}
+	httpx.WriteJSON(w, 200, out)
+}

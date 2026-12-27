@@ -15,6 +15,7 @@ import (
 
 	"diphy/internal/core/httpx"
 	"diphy/internal/core/maptiles"
+	"diphy/internal/core/reach"
 	"diphy/tools/vessels/flag"
 	"diphy/tools/vessels/model"
 	"diphy/tools/vessels/nmea"
@@ -30,6 +31,8 @@ type Server struct {
 	Tiles   maptiles.Tiles
 	// PositionDays is how long positions are kept (0: for good), so how far back a day can be replayed.
 	PositionDays int
+
+	reached reach.Reader
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -38,6 +41,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/vessels", s.vesselList)
 	mux.HandleFunc("GET /api/collection", s.collection)
 	mux.HandleFunc("GET /api/day", s.day)
+	mux.HandleFunc("GET /api/reach", s.reach)
 	mux.HandleFunc("GET /api/passages", s.passages)
 	mux.HandleFunc("GET /api/passages/{id}", s.passage)
 	mux.HandleFunc("GET /api/radios", s.radios)

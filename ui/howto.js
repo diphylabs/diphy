@@ -133,6 +133,7 @@
         ['Card', 'One ship: its destination as the crew entered it, its size beside things you know, its visits by month, earlier passages and the technical details. <b>Tell me when it’s back</b> makes a task in the Planner.'],
         ['Collection', 'Types, with gaps for those not seen yet, then flags and single ships, which <b>Longest</b> draws to scale. Click a type or a flag for its ships.'],
         ['Replay', 'A day on the map, with its moments (the biggest, the fastest, the farthest, the busiest hour) and all its ships.'],
+        ['Radios', 'What each radio is doing, and how far it has heard ships in each direction.'],
         ['View (the colour band)', '<b>Labels</b>, <b>Trails</b>, <b>Stations</b> and <b>Fit all</b> for the map, the theme and colours.'],
       ],
       try: [

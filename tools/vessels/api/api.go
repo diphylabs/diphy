@@ -28,11 +28,16 @@ type Server struct {
 	Radios  *receivers.Manager
 	NMEA    *nmea.Hub
 	Tiles   maptiles.Tiles
+	// PositionDays is how long positions are kept (0: for good), so how far back a day can be replayed.
+	PositionDays int
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/live", s.live)
 	mux.HandleFunc("GET /api/vessels/{mmsi}", s.vessel)
+	mux.HandleFunc("GET /api/vessels", s.vesselList)
+	mux.HandleFunc("GET /api/collection", s.collection)
+	mux.HandleFunc("GET /api/day", s.day)
 	mux.HandleFunc("GET /api/passages", s.passages)
 	mux.HandleFunc("GET /api/passages/{id}", s.passage)
 	mux.HandleFunc("GET /api/radios", s.radios)
@@ -78,7 +83,7 @@ func (s *Server) nmea(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) config(w http.ResponseWriter, _ *http.Request) {
-	httpx.WriteJSON(w, 200, map[string]any{"tiles": s.Tiles})
+	httpx.WriteJSON(w, 200, map[string]any{"tiles": s.Tiles, "position_days": s.PositionDays})
 }
 
 func (s *Server) live(w http.ResponseWriter, _ *http.Request) {
@@ -141,7 +146,7 @@ func (s *Server) vessel(w http.ResponseWriter, r *http.Request) {
 	}
 	var passages []model.Passage
 	s.DB.Where("mmsi = ?", mmsi).Order("start DESC").Limit(25).Find(&passages)
-	out["passages"] = passages
+	out["passages"], out["by_month"] = passages, s.byMonth(mmsi)
 	if len(passages) > 0 {
 		out["track"] = s.track(passages[0].ID)
 	} else {
@@ -162,8 +167,28 @@ type PassageRow struct {
 	TypeName    string `json:"type_name"`
 	Group       string `json:"group"`
 	Length      int    `json:"length"`
+	Beam        int    `json:"beam"`
 	Callsign    string `json:"callsign"`
 	CountryCode string `json:"country_code"`
+	Port        string `json:"port"` // the destination's port, when it is a known code
+}
+
+// passageRows selects passages (p) with what is known about their vessel (v).
+func (s *Server) passageRows() *gorm.DB {
+	return s.DB.Table("vessel_passages p").
+		Select("p.*, coalesce(v.class, '') AS class, coalesce(v.ship_type, 0) AS ship_type, coalesce(v.length, 0) AS length, coalesce(v.beam, 0) AS beam, coalesce(v.callsign, '') AS callsign").
+		Joins("LEFT JOIN vessels v ON v.mmsi = p.mmsi")
+}
+
+// describe adds what the vessel's MMSI, type and destination say.
+func (p *PassageRow) describe() {
+	p.CountryCode = flag.Of(p.MMSI).Code
+	p.Port = track.Port(p.Destination)
+	if p.Class == "aton" {
+		p.Group = "aton"
+	} else {
+		p.TypeName, p.Group = track.ShipType(p.ShipType)
+	}
 }
 
 // passages lists passages that ended within ?hours (default 24), newest first,
@@ -177,10 +202,7 @@ func (s *Server) passages(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 1000 {
 		limit = 300
 	}
-	q := s.DB.Table("vessel_passages p").
-		Select("p.*, coalesce(v.class, '') AS class, coalesce(v.ship_type, 0) AS ship_type, coalesce(v.length, 0) AS length, coalesce(v.callsign, '') AS callsign").
-		Joins("LEFT JOIN vessels v ON v.mmsi = p.mmsi").
-		Where("p.\"end\" >= ?", time.Now().Add(-time.Duration(hours*float64(time.Hour))))
+	q := s.passageRows().Where("p.\"end\" >= ?", time.Now().Add(-time.Duration(hours*float64(time.Hour))))
 	if term := strings.TrimSpace(r.URL.Query().Get("q")); term != "" {
 		like := "%" + strings.ToUpper(term) + "%"
 		q = q.Where("upper(p.name) LIKE ? OR p.mmsi::text LIKE ? OR upper(v.callsign) LIKE ? OR upper(p.destination) LIKE ?", like, like, like, like)
@@ -194,12 +216,7 @@ func (s *Server) passages(w http.ResponseWriter, r *http.Request) {
 		rows = []PassageRow{}
 	}
 	for i := range rows {
-		rows[i].CountryCode = flag.Of(rows[i].MMSI).Code
-		if rows[i].Class == "aton" {
-			rows[i].Group = "aton"
-		} else {
-			rows[i].TypeName, rows[i].Group = track.ShipType(rows[i].ShipType)
-		}
+		rows[i].describe()
 	}
 	httpx.WriteJSON(w, 200, map[string]any{"passages": rows, "hours": hours})
 }
@@ -216,7 +233,7 @@ func (s *Server) passage(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, 404, errors.New("no such passage"))
 		return
 	}
-	out := map[string]any{"passage": p, "track": s.track(p.ID)}
+	out := map[string]any{"passage": p, "track": s.track(p.ID), "by_month": s.byMonth(p.MMSI), "port": track.Port(p.Destination)}
 	var v model.Vessel
 	if s.DB.First(&v, "mmsi = ?", p.MMSI).Error == nil {
 		out["vessel"] = rowOf(v)

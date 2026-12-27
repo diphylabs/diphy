@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/ui/diphy.css" />
 <script src="/ui/diphy.js"></script>
 <script src="/ui/howto.js"></script>
+<script src="/ui/replay.js"></script>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
 <script src="vendor/leaflet/leaflet.js"></script>
 <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css" />
@@ -16,109 +17,211 @@
 <style>
   /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css. */
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-    font: 13px/1.4 var(--font); }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.45 var(--font); }
   body { display: flex; flex-direction: column; overflow: hidden; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--line-hi); }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+  h2, h3, p { margin: 0; }
+  [hidden] { display: none !important; }
+
   header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--line);
     background: var(--panel); flex-wrap: wrap; row-gap: 8px; }
   header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; letter-spacing: .2px; white-space: nowrap; }
   .hgroup { display: flex; align-items: center; gap: 6px; }
   .spacer { flex: 1; }
-  button, select, input { font: inherit; color: var(--text); background: var(--panel2);
-    border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
-  button { cursor: pointer; }
-  button:hover { border-color: var(--line-hi); }
-  #radio-pop a { color: var(--primary); }
-  #radio-pill[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
   .stat { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .stat b { color: var(--strong); font-weight: 600; }
+  .tabs { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; overflow-x: auto; }
+  .tabs button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 9px 12px 8px;
+    font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid transparent; white-space: nowrap; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button:focus-visible { outline-offset: -2px; }
+  .tabs button[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--primary); }
+  .tabs .tc { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); margin-left: 4px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 4px 10px; }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--strong); }
+  .seg button:focus-visible { outline-offset: -2px; }
+  #radio-pop a { color: var(--primary); }
+  #radio-pill[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); }
 
   main { flex: 1; display: flex; min-height: 0; }
   /* isolation: Leaflet's panes and controls (z-index 400–1000) stay inside the map, under the header's dropdowns. */
   #map-wrap { flex: 1; position: relative; min-width: 0; isolation: isolate; }
   #map { position: absolute; inset: 0; background: var(--cv-tile); }
-  #empty { position: absolute; z-index: 500; left: 50%; top: 18px; transform: translateX(-50%); max-width: min(520px, calc(100% - 32px));
-    background: var(--panel); border: 1px solid var(--line-hi); border-radius: 10px; padding: 10px 14px; box-shadow: 0 8px 24px var(--shadow);
-    font-size: 12.5px; }
-  #empty[hidden] { display: none; }
-  #empty a { color: var(--primary); }
+  .banner { position: absolute; z-index: 500; left: 50%; top: 18px; transform: translateX(-50%); max-width: min(520px, calc(100% - 32px)); width: max-content;
+    background: var(--panel); border: 1px solid var(--line-hi); border-radius: 10px; padding: 10px 14px; box-shadow: 0 8px 24px var(--shadow); font-size: 12.5px; }
+  .banner a { color: var(--primary); }
+  #aside-resizer { width: 7px; margin-right: -4px; cursor: col-resize; z-index: 3; flex: none; touch-action: none; }
+  #aside-resizer:hover, #aside-resizer:focus-visible, #aside-resizer.drag { background: var(--line-hi); outline: 0; }
+  aside { width: 380px; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; flex: none; }
+  .block { padding: 14px 16px; }
+  .block + .block, #p-day > :not(:first-child) > .block, #d-list { border-top: 1px solid var(--line); }
+  .lbl { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  .soft { color: var(--text-soft); }
+  .big { font: 600 20px/1.2 var(--font-display); color: var(--strong); }
+  input[type="search"] { width: 100%; }
 
-  aside { width: 420px; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
-  .side-tabs { display: flex; border-bottom: 1px solid var(--line); flex: none; }
-  .side-tabs button { flex: 1; border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 9px 6px;
-    font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid transparent; }
-  .side-tabs button:hover { color: var(--text); }
-  .side-tabs button[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--primary); }
-  .tcount { font-weight: 500; letter-spacing: 0; color: var(--muted); }
-  .pane { flex: 1; overflow-y: auto; min-height: 0; }
-  .pane[hidden] { display: none; }
-  .tools-row { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 2; }
-  .tools-row input { flex: 1; min-width: 0; }
+  .look { margin-top: 10px; font-size: 14.5px; color: var(--strong); font-weight: 600; }
+  .fists { color: var(--muted); font-size: 12px; }
+  .when { margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .linkbtn { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; text-align: left; }
+  .linkbtn:hover { text-decoration: underline; }
 
-  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12px; }
-  th { position: sticky; top: 45px; background: var(--th); color: var(--muted); font-weight: 600; font-size: 11px; text-align: left;
-    padding: 5px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; user-select: none; z-index: 1; }
-  th.num, td.num { text-align: right; }
-  th[aria-sort] { color: var(--strong); }
-  td { padding: 4px 6px; border-bottom: 1px solid var(--row-line); white-space: nowrap; }
-  td.nm { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
-  td.ty { max-width: 92px; overflow: hidden; text-overflow: ellipsis; } /* with .nm, keeps the six columns inside the sidebar */
-  tr.ac { cursor: pointer; }
-  tr.ac:hover td { background: var(--row-hover); }
-  tr.ac.sel td { background: var(--sel-bg); }
-  tr.ac.nopos td { color: var(--muted); }
-  td .cs { color: var(--strong); font-weight: 600; }
-  td .sub { color: var(--muted); font-size: 11.5px; }
-  .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
-  .flag { font-size: 12px; margin-right: 3px; }
-  .emerg td { color: var(--err) !important; }
+  /* Rows */
+  .rows { list-style: none; margin: 6px -8px 0; padding: 0; }
+  .row { display: grid; grid-template-columns: 40px 1fr auto; gap: 0 10px; align-items: center; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 7px 8px; }
+  .row:hover { background: var(--row-hover); }
+  .row svg { fill: var(--text-soft); justify-self: center; }
+  .row b { color: var(--strong); font-weight: 600; }
+  .row .s { color: var(--muted); font-size: 12px; display: block; }
+  .row .why { color: var(--star); font-size: 12px; font-weight: 600; display: block; }
+  .row .r { text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-soft); }
+  .row .r span { display: block; color: var(--muted); }
+  details > summary { cursor: pointer; color: var(--muted); }
+  details > summary:hover { color: var(--text); }
 
-  #detail { border-bottom: 1px solid var(--line); padding: 10px 12px 12px; background: var(--card); }
-  #detail[hidden] { display: none; }
-  .d-top { display: flex; align-items: baseline; gap: 8px; }
-  .d-top h2 { margin: 0; font-size: 17px; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .d-top .sub { color: var(--muted); white-space: nowrap; }
-  .d-top button { margin-left: auto; padding: 1px 8px; }
-  .d-desc { color: var(--text-soft); margin: 2px 0 8px; }
-  .d-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 10px; }
-  .d-grid div { min-width: 0; }
-  .d-grid dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
-  .d-grid dd { margin: 0; color: var(--strong); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .d-note { color: var(--muted); font-size: 11.5px; margin-top: 8px; }
-  .d-flights { margin-top: 8px; font-size: 11.5px; }
-  .d-flights summary { cursor: pointer; color: var(--muted); }
-  .d-flights li { list-style: none; padding: 2px 0; cursor: pointer; }
-  .d-flights li:hover { color: var(--strong); }
-  .d-flights ul { margin: 4px 0 0; padding: 0; }
-  .emergency-badge { color: #fff; background: var(--err); border-radius: 5px; padding: 0 6px; font-size: 11px; font-weight: 600; }
+  /* Aircraft card */
+  .c-hero { position: relative; height: 150px; background: radial-gradient(ellipse at 50% 120%, color-mix(in srgb, var(--accent2) 20%, var(--card)), var(--card) 70%); display: flex; align-items: center; justify-content: center; }
+  .c-hero .back { position: absolute; left: 12px; top: 10px; }
+  .c-title h2 { font: 600 22px/1.2 var(--font-display); color: var(--strong); }
+  .c-title p { color: var(--text-soft); }
+  .c-title .c-why { color: var(--star); font-weight: 600; margin-top: 4px; }
+  .note { color: var(--muted); font-size: 11.5px; margin-top: 8px; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .three dt, .tech dt { color: var(--muted); font-size: 12px; }
+  .three dd { margin: 0; font-size: 17px; font-weight: 600; color: var(--strong); font-variant-numeric: tabular-nums; }
+  .three dd small { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .months { display: flex; gap: 4px; align-items: flex-end; height: 34px; margin-top: 10px; }
+  .months i { flex: 1; background: var(--accent2); border-radius: 2px 2px 0 0; min-height: 2px; }
+  .months i.z { background: var(--line); }
+  .months-x { display: flex; gap: 4px; font-size: 10.5px; color: var(--muted); }
+  .months-x span { flex: 1; text-align: center; }
+  .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+  button.primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); }
+  .tech { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 10px; margin: 10px 0 0; }
+  .tech dd { margin: 0; font-variant-numeric: tabular-nums; }
 
-  .hint { padding: 12px; }
-  .legend { position: absolute; z-index: 500; left: 10px; bottom: 22px; background: var(--overlay-strong); border: 1px solid var(--line);
-    border-radius: 8px; padding: 5px 8px; font-size: 11px; color: var(--muted); display: grid; grid-template-columns: repeat(2, auto); gap: 1px 12px; }
-  .legend span { display: flex; align-items: center; white-space: nowrap; }
+  /* Collection */
+  #coll { flex: 1; overflow-y: auto; }
+  .coll-in { max-width: 1180px; margin: 0 auto; padding: 26px 24px 60px; }
+  .coll-top { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+  .coll-top h2 { font: 600 26px/1.2 var(--font-display); color: var(--strong); }
+  .coll-top p { color: var(--text-soft); margin-top: 3px; }
+  .grp { margin-top: 26px; }
+  .grp-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  .grp-h h3 { font: 600 15px/1.3 var(--font-display); color: var(--strong); }
+  .grp-h span { color: var(--muted); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0 12px 11px; text-align: left; display: block; }
+  .card:hover { border-color: var(--line-hi); background: var(--panel2); }
+  .card .pic { height: 104px; display: flex; align-items: center; justify-content: center; }
+  .card svg { fill: var(--text-soft); }
+  .card b { color: var(--strong); display: block; font-weight: 600; }
+  .card small { color: var(--muted); font-size: 12px; }
+  .card .new { color: var(--star); font-weight: 600; }
+  .card.miss { background: transparent; border-style: dashed; cursor: default; }
+  .card.miss svg { fill: none; stroke: var(--line-hi); stroke-width: 1.6; }
+  .card.miss b { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; margin-top: 18px; font-variant-numeric: tabular-nums; }
+  th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 600; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--row-line); }
+  td b { color: var(--strong); } .num { text-align: right; }
+
+  /* Replay */
+  #deck { position: absolute; z-index: 600; left: 14px; right: 14px; bottom: 26px; background: var(--overlay-strong); border: 1px solid var(--line-hi); border-radius: 10px; padding: 10px 14px 8px;
+    display: grid; grid-template-columns: auto auto 1fr; gap: 0 14px; align-items: center; }
+  #play { width: 40px; height: 40px; border-radius: 50%; padding: 0; display: grid; place-items: center; }
+  #clock { font: 600 22px/1.1 var(--font-display); color: var(--strong); font-variant-numeric: tabular-nums; min-width: 92px; }
+  #clock small { display: block; font: 400 12px/1.4 var(--font); color: var(--muted); }
+  .tl { position: relative; }
+  .tl svg { display: block; width: 100%; height: 34px; }
+  .tl input { position: absolute; inset: 0; width: 100%; height: 34px; margin: 0; opacity: 0; cursor: ew-resize; padding: 0; }
+  .tl:focus-within { outline: 2px solid var(--accent2); outline-offset: 3px; border-radius: 4px; }
+  .tl .hx { display: flex; justify-content: space-between; color: var(--muted); font-size: 10.5px; }
+  .recap { list-style: none; margin: 0; padding: 0; }
+  .recap button { width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 9px 8px; }
+  .recap button:hover { background: var(--row-hover); }
+  .recap small { color: var(--muted); display: block; font-size: 12px; }
+  .recap b { color: var(--strong); font-size: 15px; font-weight: 600; }
+  .row.sel { background: var(--sel-bg); }
+  .row .why.bad, .c-title .c-why.bad { color: var(--err); }
+  .find { margin: 10px 0 0; }
+  .c-hero .from { position: absolute; right: 12px; top: 13px; color: var(--muted); font-size: 12px; }
+  .past { list-style: none; margin: 6px -8px 0; padding: 0; }
+  .past button { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 5px 8px; font-variant-numeric: tabular-nums; }
+  .past button:hover, .past button.sel { background: var(--row-hover); }
+  .past .r { color: var(--muted); }
+  .coll-find { display: flex; align-items: center; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .coll-find input { max-width: 340px; }
+  .dayhead { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+  .dayhead input { flex: 1; min-width: 0; }
+
+  #toast { position: fixed; z-index: 2000; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--tooltip-bg); border: 1px solid var(--line-hi); border-radius: 8px; padding: 9px 14px; max-width: min(460px, calc(100vw - 32px)); }
 
   /* Map pieces */
   .leaflet-container { font: inherit; background: var(--cv-tile); }
   :root:not([data-theme="daylight"]) .tiles-filter { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.9) saturate(.5); }
-  .leaflet-control-attribution { background: var(--overlay) !important; color: var(--muted) !important; font-size: 11px; }
+  .leaflet-control-attribution { background: var(--overlay) !important; color: var(--muted) !important; font-size: 10px; }
   .leaflet-control-attribution a { color: var(--muted) !important; }
   .leaflet-bar a { background: var(--panel) !important; color: var(--text) !important; border-color: var(--line) !important; }
-  .ship-icon svg { display: block; filter: drop-shadow(0 0 1.5px rgba(0,0,0,.8)); overflow: visible; }
-  .ship-label { background: var(--cv-label-bg) !important; color: var(--cv-label-text) !important; border: 0 !important; box-shadow: none !important;
-    padding: 0 4px !important; font-size: 11px; font-weight: 600; border-radius: 3px; }
-  .ship-label::before { display: none; }
+  .halo { fill: none; stroke: var(--star); stroke-width: 2; opacity: .65; }
+  .halo.bad { stroke: var(--err); }
+  .tag-lbl { background: var(--cv-label-bg) !important; color: var(--cv-label-text) !important; border: 0 !important; box-shadow: none !important; padding: 1px 6px !important; font-size: 11px; font-weight: 600; border-radius: 4px; }
+  .tag-lbl::before { display: none; }
+  .tag-lbl small { display: block; font-weight: 400; font-size: 10.5px; opacity: .8; }
   .rcv-icon { width: 12px; height: 12px; border-radius: 50%; background: var(--secondary); border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--secondary); }
-  .ring-label { background: transparent !important; border: 0 !important; box-shadow: none !important; color: var(--muted) !important; font-size: 11px; padding: 0 !important; }
+  .ring-label { background: transparent !important; border: 0 !important; box-shadow: none !important; color: var(--muted) !important; font-size: 10px; padding: 0 !important; }
   .ring-label::before { display: none; }
 
-  @media (max-width: 900px) {
+  /* Ships */
+  .pass h2 { font: 600 20px/1.2 var(--font-display); color: var(--strong); margin-top: 4px; }
+  .pass .what { color: var(--text-soft); }
+  .hz { display: block; width: 100%; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  .hz text { fill: var(--muted); font-size: 10px; font-weight: 600; text-anchor: middle; }
+  .row { grid-template-columns: 52px 1fr auto; }
+  .row .pf { display: flex; justify-content: center; align-items: flex-end; }
+  .c-hero.sea { align-items: flex-end; padding-bottom: 34px; background: linear-gradient(var(--card) 76%, color-mix(in srgb, var(--accent2) 16%, var(--card)) 76%); }
+  .c-hero > svg { fill: var(--strong); }
+  .voy { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; }
+  .voy b { display: block; font: 600 18px/1.3 var(--font-display); color: var(--strong); overflow-wrap: anywhere; }
+  .voy small { color: var(--muted); font-size: 12px; }
+  .voy .to { text-align: right; }
+  .voy .note { grid-column: 1 / -1; }
+  .scale { display: block; width: 100%; max-height: 190px; margin-bottom: 10px; }
+  .pitch { fill: none; stroke: var(--ok); stroke-width: 1.3; opacity: .7; }
+  .fg { display: inline-block; margin-right: 6px; }
+  .c-title .fg { margin-left: 4px; }
+  .card .pic { align-items: flex-end; padding-bottom: 16px; }
+  .flags { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-top: 24px; }
+  .fl { display: flex; align-items: center; gap: 12px; text-align: left; background: var(--panel); border-radius: 10px; padding: 11px 13px; }
+  .fl:hover { background: var(--panel2); }
+  .fl > span:first-child { font-size: 28px; line-height: 1; }
+  .fl b { display: block; color: var(--strong); font-weight: 600; }
+  .fl small { color: var(--muted); font-size: 12px; }
+  .new { color: var(--star); font-weight: 600; }
+  td.line svg { display: block; fill: var(--text-soft); }
+  .sh-ico svg { display: block; overflow: visible; }
+  .sh-ico.routine { opacity: .85; }
+  .sh-ico.sel .halo { stroke: var(--primary); opacity: 1; stroke-width: 3; }
+  .legend { position: absolute; z-index: 500; left: 10px; bottom: 22px; background: var(--overlay-strong); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; font-size: 11px; color: var(--muted);
+    display: grid; grid-template-columns: auto auto; gap: 1px 12px; }
+  .legend.up { bottom: 112px; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+
+  @media (max-width: 860px) {
     main { flex-direction: column; }
-    #map-wrap { flex: none; height: 52vh; }
-    aside { width: auto; border-left: 0; border-top: 1px solid var(--line); flex: 1; }
-    .d-grid { grid-template-columns: repeat(2, 1fr); }
-    .legend { display: none; }
-    header { padding: 8px 16px; }
+    #map-wrap { flex: none; height: 44vh; }
+    aside { width: auto !important; flex: 1; border-left: 0; border-top: 1px solid var(--line); min-height: 0; }
+    #aside-resizer, .legend { display: none; }
     header > .hgroup:first-of-type { flex-wrap: wrap; row-gap: 2px; } /* the counts wrap instead of widening the page */
+    .coll-in { padding: 18px 14px 40px; }
+    .cards { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); }
+    #deck { left: 8px; right: 8px; bottom: 20px; grid-template-columns: auto 1fr; }
+    #deck .tl { grid-column: 1 / -1; margin-top: 8px; }
+    .opt-col { display: none; }
   }
 </style>
 </head>
@@ -153,7 +256,7 @@
     <div id="view-mount" hidden>
       <section id="view-map">
         <h2>Map</h2>
-        <label class="prow"><span>Labels <small>the name beside each ship (L)</small></span><input type="checkbox" id="opt-labels" checked /></label>
+        <label class="prow"><span>Labels <small>beside every ship, not only those worth a look (L)</small></span><input type="checkbox" id="opt-labels" /></label>
         <label class="prow"><span>Trails <small>where each ship sailed in the last 30 minutes</small></span><input type="checkbox" id="opt-trails" checked /></label>
         <label class="prow"><span>Stations <small>base stations and aids to navigation (buoys, beacons)</small></span><input type="checkbox" id="opt-stations" checked /></label>
         <div class="prow"><span>Fit <small>zoom the map to show every ship (F)</small></span><button type="button" id="fit">Fit all</button></div>
@@ -167,44 +270,40 @@ Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.g
   note: 'Colours signal levels in the Observatory, the Receiver and the Logbook. Ships are coloured by type.' });
 Howto.button('vessels', document.getElementById('howto-mount'));
 </script>
+<nav class="tabs" role="tablist" aria-label="Vessels">
+  <button role="tab" id="tab-water" data-view="water" aria-selected="true" aria-controls="side" title="What is out there now">Water</button>
+  <button role="tab" id="tab-collection" data-view="collection" aria-selected="false" aria-controls="coll" title="Everything this station has heard">Collection<span class="tc" id="tc-coll"></span></button>
+  <button role="tab" id="tab-replay" data-view="replay" aria-selected="false" aria-controls="side" title="A past day, played back">Replay</button>
+</nav>
 <main>
   <div id="map-wrap">
     <div id="map" role="application" aria-label="Map of ships"></div>
-    <div id="empty" hidden></div>
+    <div id="empty" class="banner" hidden></div>
     <div class="legend" id="legend" aria-hidden="true"></div>
+    <div id="deck" hidden>
+      <button id="play" class="primary" aria-label="Play the day"></button>
+      <div id="clock"></div>
+      <div class="tl"><svg id="hist" preserveAspectRatio="none" viewBox="0 0 288 34" aria-hidden="true"></svg>
+        <input id="scrub" type="range" min="0" max="86400" step="60" aria-label="Time of day" />
+        <div class="hx"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div>
+    </div>
   </div>
-  <aside>
-    <div class="side-tabs" role="tablist">
-      <button role="tab" id="tab-live" aria-selected="true" aria-controls="pane-live">Live <span class="tcount" id="t-live"></span></button>
-      <button role="tab" id="tab-hist" aria-selected="false" aria-controls="pane-hist">History <span class="tcount" id="t-hist"></span></button>
+  <div id="aside-resizer" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" tabindex="0" title="Drag to resize; double-click to reset"></div>
+  <aside id="side">
+    <div id="p-water">
+      <div class="block" id="over-block" hidden><div class="pass" id="over"></div></div>
+      <div class="block" id="hot-block"><h3 class="lbl">Worth a look</h3><ul class="rows" id="hot"></ul><p class="note" id="hot-none" hidden></p></div>
+      <div class="block"><details id="rest-wrap"><summary id="rest-n">Everything else</summary>
+        <div class="find"><input type="search" id="q-live" placeholder="Name, MMSI, call sign, type, destination" aria-label="Filter ships" /></div>
+        <ul class="rows" id="rest"></ul><p class="note" id="rest-none" hidden></p></details></div>
+      <div class="block" id="st-block" hidden><details><summary id="st-n"></summary><ul class="rows" id="stations"></ul></details></div>
     </div>
-    <div id="detail" hidden></div>
-    <div class="pane" id="pane-live" role="tabpanel" aria-labelledby="tab-live">
-      <div class="tools-row"><input type="search" id="q-live" placeholder="Filter: name, MMSI, call sign, type, destination" aria-label="Filter ships" /></div>
-      <table>
-        <thead><tr>
-          <th data-sort="name">Ship</th><th data-sort="type">Type</th><th class="num" data-sort="sog">kn</th>
-          <th class="num" data-sort="cog">Course</th><th class="num" data-sort="range" aria-sort="ascending">km</th><th class="num" data-sort="signal">dB</th>
-        </tr></thead>
-        <tbody id="live-rows"></tbody>
-      </table>
-      <p class="hint" id="live-hint" hidden></p>
-    </div>
-    <div class="pane" id="pane-hist" role="tabpanel" aria-labelledby="tab-hist" hidden>
-      <div class="tools-row">
-        <input type="search" id="q-hist" placeholder="Search passages: name, MMSI, call sign, destination" aria-label="Search passages" />
-        <select id="h-hours" aria-label="Period">
-          <option value="6">6 h</option><option value="24" selected>24 h</option><option value="168">7 days</option><option value="720">30 days</option>
-        </select>
-      </div>
-      <table>
-        <thead><tr><th>Ship</th><th>Type</th><th>When</th><th class="num">Max kn</th><th class="num">km</th></tr></thead>
-        <tbody id="hist-rows"></tbody>
-      </table>
-      <p class="hint" id="hist-hint" hidden></p>
-    </div>
+    <div id="p-card" hidden></div>
+    <div id="p-day" hidden></div>
   </aside>
+  <section id="coll" hidden aria-label="Collection"></section>
 </main>
+<div id="toast" role="status" hidden></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -214,21 +313,96 @@ async function getJSON(url) {
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
   return r.json();
 }
-const fmtInt = v => v == null ? '–' : Math.round(v).toLocaleString();
-const fmtTime = t => {
-  const d = new Date(t), today = new Date().toDateString() === d.toDateString();
-  return (today ? '' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ') + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const RAD = Math.PI / 180, DAY_MS = 86400e3;
+const n0 = v => v == null ? '–' : Math.round(v).toLocaleString();
+const plural = (n, one, many = one + 's') => `${n0(n)} ${n === 1 ? one : many}`;
+const hhmm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const dateOf = t => {
+  const d = new Date(t), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY_MS);
+  if (days === 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days === -1) return 'tomorrow';
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 };
+const onDate = t => { const d = dateOf(t); return /^(yester|to)/.test(d) ? d : 'on ' + d; }; // "on 4 May", but "yesterday"
+const fmtTime = t => { const d = dateOf(t); return (d === 'today' ? '' : d + ' ') + hhmm(t); };
 const dur = (a, b) => { const m = Math.round((new Date(b) - new Date(a)) / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+const token = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// Puts html in el when it changed. What was open, focused and scrolled to stays so.
+function paint(el, html) {
+  if (el._html === html) return;
+  el._html = html;
+  const keyOf = x => x?.id ? '#' + CSS.escape(x.id) : x?.dataset?.k ? `[data-k="${CSS.escape(x.dataset.k)}"]` : null;
+  const focus = el.contains(document.activeElement) ? keyOf(document.activeElement) : null;
+  const open = [...el.querySelectorAll('details[data-k][open]')].map(keyOf);
+  el.innerHTML = html;
+  for (const k of open) { const d = el.querySelector(k); if (d) d.open = true; }
+  if (focus) el.querySelector(focus)?.focus({ preventScroll: true });
+}
+const fill = (el, name, html) => { for (const x of el.querySelectorAll(`[data-v="${name}"]`)) if (x._v !== html) { x.innerHTML = html; x._v = html; } };
+let toastTimer;
+function toast(s) { $('toast').textContent = s; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 5000); }
+
 const mmsi9 = m => String(m).padStart(9, '0');
 // A station's name, or what it is and its MMSI (as the server names it in the Logbook).
 const CLASS_NAME = { base: 'Base station', aton: 'Aid to navigation', sart: 'AIS-SART', mob: 'Man overboard', epirb: 'EPIRB', sar: 'SAR aircraft' };
+const CLASS_DESC = { A: 'Class A', B: 'Class B', base: 'AIS base station', aton: 'Aid to navigation', sar: 'Search and rescue aircraft', sart: 'Search and rescue transmitter', mob: 'Man overboard device', epirb: 'Emergency beacon (EPIRB)' };
 const nameOf = v => v.name || `${CLASS_NAME[v.class] || 'MMSI'} ${mmsi9(v.mmsi)}`;
-const CLASS_DESC = { A: 'Class A transponder', B: 'Class B transponder', base: 'AIS base station', aton: 'Aid to navigation',
-  sar: 'Search and rescue aircraft', sart: 'AIS search and rescue transmitter', mob: 'Man overboard device', epirb: 'Emergency position beacon (EPIRB)' };
 const flagOf = code => code && code.length === 2 ? String.fromCodePoint(...[...code.toUpperCase()].map(c => 127397 + c.charCodeAt(0))) : '';
+const flagHTML = v => flagOf(v.country_code) ? `<span class="fg" title="${esc(v.country || '')}" aria-hidden="true">${flagOf(v.country_code)}</span>` : '';
 const isStation = v => v.class === 'base' || v.class === 'aton';
 const moving = v => v.sog != null && v.sog >= 0.5;
+const dist = km => km == null ? '' : km < 1 ? `${Math.round(km * 100) * 10} m` : `${km.toFixed(km < 10 ? 1 : 0)} km`;
+
+// ---------------------------------------------------------------- what a ship looks like
+// Side views, bow to the right, 200 wide and as high as the first number, standing on the
+// waterline at the bottom. AIS tells only the type, so each is drawn as that type usually is.
+const rc = (x, y, w, h, o) => `<rect x="${x}" y="${y}" width="${w}" height="${h}"${o ? ` opacity="${o}"` : ''}/>`;
+const win = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" style="fill:var(--bg)" opacity=".75"/>`;
+const PROF = {
+  cargo: [54, '<path d="M3 38H22L26 41H180L186 36H198L189 54H8Z"/>' + [0, 1, 2, 3].map(i => rc(50 + i * 33, 35, 27, 6, .65)).join('') + [80, 113, 146].map(x => rc(x - 1, 14, 2.4, 25) + `<path d="M${x} 16L${x + 22} 25V27L${x} 19Z" opacity=".8"/>`).join('') + rc(14, 14, 20, 26) + rc(11, 17, 26, 3) + rc(17, 6, 7, 9)],
+  tanker: [50, '<path d="M3 36H190L198 33L191 50H8Z"/>' + rc(44, 32, 138, 1.6, .7) + rc(98, 26, 2, 10) + rc(108, 26, 2, 10) + rc(94, 26, 20, 1.6) + rc(180, 22, 1.8, 14) + rc(13, 11, 21, 26) + rc(10, 14, 28, 3) + rc(15, 3, 8, 9)],
+  cruise: [64, '<path d="M3 48H196L184 64H9Z"/>' + '<path d="M8 47V34L14 24H26V18H150L158 24L166 33L178 42V47Z" opacity=".78"/>' + [27, 32, 37, 42].map((y, i) => `<rect x="${16 + i}" y="${y}" width="${138 + i * 5}" height="1.8" style="fill:var(--bg)" opacity=".75"/>`).join('') + '<path d="M44 18L48 5H64L62 18Z"/>' + rc(128, 8, 2, 10) + rc(120, 12, 16, 2)],
+  ferry: [60, '<path d="M4 44H197L186 60H8Z"/>' + rc(8, 26, 142, 18, .75) + rc(18, 18, 118, 8, .6) + '<path d="M134 12H156L164 26H134Z"/>' + '<path d="M34 18L37 5H50V18Z"/>' + win(16, 31, 130, 2)],
+  tug: [110, '<path d="M5 78Q60 84 120 74L196 58L182 110H14Z"/>' + rc(84, 48, 62, 30, .8) + rc(94, 24, 40, 24) + win(98, 30, 32, 8) + rc(66, 38, 14, 40) + rc(112, 2, 3, 22)],
+  pilot: [78, '<path d="M5 48H150L197 40L164 78H12Z"/>' + '<path d="M54 48L62 22H112L132 48Z" opacity=".8"/>' + win(68, 28, 44, 8) + rc(82, 4, 3, 18)],
+  fishing: [116, '<path d="M5 76Q70 88 130 78L197 56L178 116H16Z"/>' + rc(112, 44, 38, 34, .85) + win(118, 50, 28, 8) + rc(82, 8, 4, 72) + '<path d="M84 12L20 50L22 53L84 18Z"/>' + '<path d="M84 12L150 40L149 43L84 18Z" opacity=".7"/>' + rc(28, 48, 4, 34)],
+  navy: [60, '<path d="M3 43H150L199 38L184 60H8Z"/>' + '<path d="M44 43L49 29H88L92 43Z" opacity=".85"/><path d="M104 43L109 25H138L148 43Z" opacity=".85"/>' + '<path d="M118 25L123 4H127L132 25Z"/>' + rc(116, 11, 18, 2) + rc(66, 17, 12, 13) + rc(160, 34, 12, 6) + rc(168, 35, 16, 1.8)],
+  sail: [150, '<path d="M8 126Q90 136 176 122L198 112L170 150H22Z"/>' + '<path d="M170 122L199 106L199 109L172 126Z"/>' + [[46, 8, 1], [92, 0, 1.12], [138, 6, 1]].map(([x, y, k]) => rc(x - 1.2, y, 2.6, 128 - y) + [[0, 26, 13], [30, 32, 17], [66, 40, 20]].map(([dy, h, w]) => `<path d="M${x - w * k} ${y + 6 + dy}H${x + w * k * .8}Q${x + w * k * 1.3} ${y + 6 + dy + h / 2} ${x + w * k * .9} ${y + 4 + dy + h}H${x - w * k}Q${x - w * k * .5} ${y + 6 + dy + h / 2} ${x - w * k} ${y + 6 + dy}Z" opacity=".72"/>`).join('')).join('') + '<path d="M152 40L194 108L154 116Z" opacity=".5"/>'],
+  dredger: [66, '<path d="M3 46H190L198 42L188 66H8Z"/>' + rc(48, 38, 96, 8, .6) + rc(148, 18, 28, 28) + rc(145, 21, 34, 3) + rc(16, 24, 14, 22) + '<path d="M40 40L120 60L119 63L38 44Z"/>' + rc(60, 14, 3, 26) + rc(112, 14, 3, 26) + '<path d="M61 15L90 30L89 32L61 19Z"/>'],
+  rescue: [82, '<path d="M5 52H140L197 42L170 82H12Z"/>' + '<path d="M44 52L54 28H116L136 52Z" opacity=".8"/>' + rc(72, 14, 32, 14) + rc(86, 0, 3, 14) + win(62, 34, 54, 8)],
+  yacht: [150, '<path d="M10 126L192 120L168 150H28Z"/>' + rc(96, 0, 3, 124) + '<path d="M94 6V116H26Q80 70 94 6Z" opacity=".75"/><path d="M102 10L184 116H102Z" opacity=".55"/>'],
+  fast: [56, '<path d="M4 38H150L198 34L172 50H14Z"/>' + '<path d="M14 38L20 20H128L160 38Z" opacity=".8"/>' + win(28, 26, 104, 5) + rc(24, 48, 128, 8)],
+  plain: [54, '<path d="M4 34H182L197 30L186 54H9Z"/>' + rc(18, 14, 34, 20, .8) + win(22, 19, 26, 5) + rc(34, 2, 3, 12)],
+};
+// Per AIS type, as the server names it: its name here, and its side view.
+const TYPES = {
+  Cargo: ['Cargo ship', 'cargo'], Tanker: ['Tanker', 'tanker'], Passenger: ['Passenger ship', 'ferry'], 'High-speed craft': ['High-speed craft', 'fast'], 'Wing in ground': ['Wing-in-ground craft', 'fast'],
+  Tug: ['Tug', 'tug'], Towing: ['Towing vessel', 'tug'], Pilot: ['Pilot boat', 'pilot'], Fishing: ['Fishing vessel', 'fishing'], Dredging: ['Dredger', 'dredger'], Diving: ['Diving vessel', 'tug'],
+  'Port tender': ['Port tender', 'pilot'], 'Anti-pollution': ['Anti-pollution vessel', 'tug'], Military: ['Military vessel', 'navy'], 'Law enforcement': ['Law enforcement', 'pilot'],
+  'Search and rescue': ['Rescue vessel', 'rescue'], 'Medical transport': ['Medical transport', 'ferry'], Sailing: ['Sailing vessel', 'yacht'], 'Pleasure craft': ['Pleasure craft', 'pilot'], Other: ['Other vessel', 'plain'],
+};
+// The types a collector looks for: those not heard yet show as gaps.
+const FAMILIES = [
+  ['Trade', ['Cargo', 'Tanker']], ['Passengers', ['Passenger', 'High-speed craft']], ['At work', ['Tug', 'Towing', 'Pilot', 'Dredging', 'Fishing', 'Diving', 'Port tender', 'Anti-pollution']],
+  ['State and rescue', ['Military', 'Law enforcement', 'Search and rescue', 'Medical transport']], ['Sail and pleasure', ['Sailing', 'Pleasure craft']],
+];
+const typeName = v => TYPES[v.type_name]?.[0] || v.type_name || '';
+const whatIs = v => typeName(v) || CLASS_DESC[isStation(v) || v.distress || v.class === 'sar' ? v.class : ''] || 'Type not known yet';
+const profileOf = v => v.type_name === 'Passenger' && v.length >= 200 ? 'cruise' : v.type_name === 'Sailing' && v.length >= 40 ? 'sail' : TYPES[v.type_name]?.[1] || 'plain';
+const side = (k, w) => `<svg width="${w}" height="${(w * PROF[k][0] / 200).toFixed(1)}" viewBox="0 0 200 ${PROF[k][0]}" aria-hidden="true">${PROF[k][1]}</svg>`;
+// Shapes for what is not a ship, pointing up: a circle for one that lies still, a diamond for an
+// aid to navigation, a square for a base station, a ring with a cross for a distress beacon.
+const STILL = '<circle cx="12" cy="12" r="5.2"/>', DIAMOND = '<path d="M12 4.5 19.5 12 12 19.5 4.5 12z"/>', TOWER = '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>';
+const BEACON = '<circle cx="12" cy="12" r="8" fill="none" stroke-width="2.6"/><path d="M12 6v12M6 12h12" stroke-width="2.6"/>';
+// The hull from above, bow up, L pixels long and as wide in proportion as the ship says it is.
+function hull(v, L) {
+  const w = Math.max(4.5, L * (v.length && v.beam ? Math.min(.45, v.beam / v.length) : .22) * 1.15), h = w / 2, b = Math.min(L * .24, w * 1.5);
+  return `M0 ${-L / 2}C${h * .7} ${-L / 2 + b * .35} ${h} ${-L / 2 + b * .7} ${h} ${-L / 2 + b}V${L / 2 - 1.5}Q${h} ${L / 2} ${h - 1.5} ${L / 2}H${1.5 - h}Q${-h} ${L / 2} ${-h} ${L / 2 - 1.5}V${-L / 2 + b}C${-h} ${-L / 2 + b * .7} ${-h * .7} ${-L / 2 + b * .35} 0 ${-L / 2}Z`;
+}
+// Its length on the map: to scale once the map is close enough to see it, longer ships longer before that.
+const pxOf = (v, lat) => { const len = Math.min(460, v.length || 25); return Math.max(12 + len * .055, len / (156543 * Math.cos(lat * RAD) / 2 ** map.getZoom())); };
 
 // ---------------------------------------------------------------- type colours
 // The usual chart colours for ship types: cargo green, tankers red, passenger blue,
@@ -238,18 +412,16 @@ const GROUPS = [
   ['special', 'Tug, pilot, authority', 185], ['leisure', 'Sailing, pleasure', 300], ['fast', 'High-speed', 340], ['other', 'Other, unknown', null],
 ];
 function typeColor(v) {
-  if (v.distress) return 'var(--err)';
-  if (v.group === 'aton') return document.documentElement.dataset.theme === 'daylight' ? 'hsl(270 55% 45%)' : 'hsl(270 70% 72%)';
-  const g = GROUPS.find(x => x[0] === v.group) || GROUPS[GROUPS.length - 1];
   const day = document.documentElement.dataset.theme === 'daylight';
-  return g[2] == null ? `hsl(0 0% ${day ? 45 : 62}%)` : `hsl(${g[2]} ${day ? 70 : 75}% ${day ? 40 : 55}%)`;
+  if (v.distress) return 'var(--err)';
+  if (v.group === 'aton') return day ? 'hsl(270 55% 45%)' : 'hsl(270 70% 72%)';
+  const hue = (GROUPS.find(x => x[0] === v.group) || GROUPS[GROUPS.length - 1])[2];
+  return hue == null ? `hsl(0 0% ${day ? 45 : 62}%)` : `hsl(${hue} ${day ? 70 : 75}% ${day ? 40 : 55}%)`;
 }
-function legend() {
-  $('legend').innerHTML = GROUPS.map(([g, label]) => `<span><i class="swatch" style="background:${typeColor({ group: g })}"></i>${esc(label)}</span>`).join('');
-}
+const legend = () => { $('legend').innerHTML = GROUPS.map(([g, label]) => `<span><i style="background:${typeColor({ group: g })}"></i>${esc(label)}</span>`).join(''); };
 
 // ---------------------------------------------------------------- map
-const map = L.map('map', { zoomControl: true, worldCopyJump: true, attributionControl: true }).setView([52.4, 4.5], 9);
+const map = L.map('map', { zoomControl: true, worldCopyJump: true, attributionControl: true, zoomSnap: .5 }).setView([52.4, 4.5], 9);
 // Base map: the one Labs keeps (the server's MAP_STYLE_URL, /map/style.json unless
 // set otherwise), drawn by MapLibre GL from PMTiles: a world map, and street detail
 // where a regional extract is installed. It needs no internet and stays bright in
@@ -270,68 +442,84 @@ function setTiles() {
     tiles = L.tileLayer(TILES.url, { maxZoom: 18, attribution: TILES.attribution, className: TILES.dark_filter ? 'tiles-filter' : '' }).addTo(map);
   }
 }
-getJSON('api/config').then(c => { TILES = c.tiles?.style || c.tiles?.url ? c.tiles : { style: '/map/style.json' }; setTiles(); })
+getJSON('api/config').then(c => { KEEP = c.position_days ?? KEEP; TILES = c.tiles?.style || c.tiles?.url ? c.tiles : { style: '/map/style.json' }; setTiles(); })
   .catch(() => { TILES = { style: '/map/style.json' }; setTiles(); });
-legend();
-Diphy.onTheme(() => { legend(); rcvKey = ''; render(); });
-
-// Shapes, pointing up (north) before rotation: a hull for a ship under way, a
-// circle for one that lies still, a diamond for an aid to navigation, a square
-// for a base station, a ring with a cross for a distress beacon.
-const HULL = '<path d="M12 2.5c2.4 2.6 4 5.6 4 9.4V21a.8.8 0 0 1-.8.8H8.8A.8.8 0 0 1 8 21v-9.1c0-3.8 1.6-6.8 4-9.4z"/>';
-const STILL = '<circle cx="12" cy="12" r="5.2"/>';
-const DIAMOND = '<path d="M12 4.5 19.5 12 12 19.5 4.5 12z"/>';
-const TOWER = '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>';
-const BEACON = '<circle cx="12" cy="12" r="8" fill="none" stroke-width="2.6"/><path d="M12 6v12M6 12h12" stroke-width="2.6"/>';
-function shipIcon(v, sel) {
-  const big = v.length >= 150 ? 30 : v.length >= 60 ? 26 : 22;
-  const shape = v.distress ? BEACON : v.class === 'aton' ? DIAMOND : v.class === 'base' ? TOWER : moving(v) ? HULL : STILL;
-  const size = shape === HULL ? big : 18;
-  const rot = shape === HULL ? (v.heading ?? v.cog ?? 0) : 0;
-  const col = typeColor(v);
-  const stroke = sel ? 'var(--primary)' : 'rgba(0,0,0,.6)';
-  return L.divIcon({
-    className: 'ship-icon' + (sel ? ' sel' : ''), iconSize: [size, size], iconAnchor: [size / 2, size / 2],
-    html: `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="transform:rotate(${rot}deg);fill:${col};
-      stroke:${v.distress ? col : stroke};stroke-width:${sel ? 1.4 : .8}">${shape}</svg>`,
-  });
-}
-
-const markers = new Map();   // mmsi -> marker
-const trails = new Map();    // mmsi -> {pts: [[lat, lon, t]], line}
+const sea = L.layerGroup().addTo(map), receivers = L.layerGroup().addTo(map);
+const markers = new Map();   // mmsi -> {mk, line, key}
+const trails = new Map();    // mmsi -> [[lat, lon, time]]
 const TRAIL_MS = 30 * 60 * 1000;
-let receivers = L.layerGroup().addTo(map);
-let selTrack = null;         // polyline of the selected ship's stored track
+let selTrack = null;         // the selected ship's stored track
 let selected = null;         // mmsi
-let fitted = false;
+let detailPassage = null;    // the id of the past passage shown, or null for the ship now
+let DETAIL = null;           // /api/vessels/{mmsi} or /api/passages/{id}
+let mode = 'water', cameFrom = 'water', follow = false, fitted = false;
 
-const token = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-function drawReceivers(rcv) {
+function drawReceivers() {
   receivers.clearLayers();
-  const ring = token('--muted') || '#8592a8';
-  for (const r of rcv) {
+  const ring = token('--muted');
+  for (const r of LIVE.receivers) {
     if (r.lat == null) continue;
     L.marker([r.lat, r.lon], { icon: L.divIcon({ className: '', html: '<div class="rcv-icon"></div>', iconSize: [12, 12], iconAnchor: [6, 6] }), keyboard: false })
-      .bindTooltip(`Receiver: ${esc(r.radio)}`).addTo(receivers);
-    for (const km of [10, 20, 40, 60, 80]) {
-      L.circle([r.lat, r.lon], { radius: km * 1000, color: ring, weight: 1, opacity: .55, fill: false, dashArray: '4 6', interactive: false }).addTo(receivers);
-      const north = L.latLng(r.lat + km / 111.32, r.lon);
-      L.tooltip({ permanent: true, direction: 'center', className: 'ring-label', interactive: false }).setLatLng(north).setContent(`${km} km`).addTo(receivers);
+      .bindTooltip(`Your antenna (${esc(Diphy.radioName(r.radio))})`).addTo(receivers);
+    for (const km of [10, 20, 40, 60]) {
+      L.circle([r.lat, r.lon], { radius: km * 1000, color: ring, weight: 1, opacity: .45, fill: false, dashArray: '3 7', interactive: false }).addTo(receivers);
+      L.tooltip({ permanent: true, direction: 'center', className: 'ring-label', interactive: false }).setLatLng([r.lat + km / 111.32, r.lon]).setContent(`${km} km`).addTo(receivers);
     }
   }
 }
-let rcvKey = '';
+
+function shipIcon(v, sel) {
+  const col = typeColor(v), dir = v.heading ?? (moving(v) ? v.cog : null), why = v.notable;
+  const odd = v.distress ? BEACON : v.class === 'aton' ? DIAMOND : v.class === 'base' ? TOWER : dir == null ? STILL : null;
+  const len = odd ? 18 : pxOf(v, v.lat), size = Math.round(len + (odd && !why && !sel ? 4 : 16)), c = size / 2;
+  const shape = odd ? `<g transform="translate(-12 -12)" style="fill:${col};stroke:${v.distress ? col : 'rgba(0,0,0,.6)'};stroke-width:.8">${odd}</g>`
+    : `<path d="${hull(v, len)}" transform="rotate(${Math.round(dir)})" style="${moving(v) ? `fill:${col};stroke:rgba(0,0,0,.6);stroke-width:1` : `fill:var(--cv-tile);stroke:${col};stroke-width:2`}"/>`;
+  return L.divIcon({ className: `sh-ico${why || isStation(v) ? '' : ' routine'}${sel ? ' sel' : ''}`, iconSize: [size, size], iconAnchor: [c, c],
+    html: `<svg width="${size}" height="${size}" viewBox="${-c} ${-c} ${size} ${size}">${why || sel ? `<circle class="halo${bad(why) ? ' bad' : ''}" r="${c - 2}"/>` : ''}${shape}</svg>` });
+}
+const bad = n => n?.kind === 'distress' || n?.kind === 'trouble';
+const shown = v => $('opt-stations').checked || !isStation(v);
+
+function drawWater() {
+  const labels = $('opt-labels').checked, showTrails = $('opt-trails').checked, seen = new Set();
+  for (const v of LIVE.vessels) {
+    if (v.lat == null || !shown(v)) continue;
+    seen.add(v.mmsi);
+    const sel = v.mmsi === selected && !detailPassage;
+    let m = markers.get(v.mmsi);
+    if (!m) {
+      m = { mk: L.marker([v.lat, v.lon], { keyboard: false, riseOnHover: true }).addTo(sea) };
+      m.mk.on('click', e => { L.DomEvent.stopPropagation(e); select(v.mmsi); });
+      markers.set(v.mmsi, m);
+    }
+    m.mk.setLatLng([v.lat, v.lon]).setZIndexOffset(sel ? 1000 : v.distress ? 900 : v.notable ? 500 : isStation(v) ? -100 : 0);
+    const key = [Math.round((v.heading ?? v.cog ?? 0) / 2), typeColor(v), sel, moving(v), v.heading == null, v.class, v.length, v.beam, v.notable?.kind, map.getZoom()].join('|');
+    if (m.key !== key) { m.mk.setIcon(shipIcon(v, sel)); m.key = key; }
+    const perm = !!((labels && !isStation(v)) || sel || v.notable), label = `${esc(nameOf(v))}<small>${esc([whatIs(v), v.length ? `${v.length} m` : ''].filter(Boolean).join(', '))}</small>`;
+    if (m.perm !== perm) { m.mk.unbindTooltip(); m.mk.bindTooltip(label, { permanent: perm, direction: 'right', offset: [12, 0], className: 'tag-lbl' }); m.perm = perm; }
+    else if (m.label !== label) m.mk.setTooltipContent(label);
+    m.label = label;
+    const pts = trails.get(v.mmsi);
+    if (showTrails && pts?.length > 1 && !sel) {
+      m.line ??= L.polyline([], { weight: 2, interactive: false }).addTo(sea);
+      m.line.setLatLngs(pts).setStyle({ color: typeColor(v), opacity: v.notable ? .7 : .45 });
+    } else if (m.line) { m.line.remove(); m.line = null; }
+  }
+  for (const [mmsi, m] of markers) if (!seen.has(mmsi)) { m.mk.remove(); m.line?.remove(); markers.delete(mmsi); }
+  if (follow) { const v = liveOf(selected); if (v?.lat != null) map.panTo([v.lat, v.lon]); }
+}
+map.on('zoomend', () => { if (mode === 'water') drawWater(); });
 
 // ---------------------------------------------------------------- live data
 let LIVE = { vessels: [], receivers: [], stats: {} };
-let sortKey = 'range', sortDir = 1;
-let failures = 0;
+let COLL = null;             // /api/collection
+let rcvKey = '', failures = 0;
+const liveOf = mmsi => LIVE.vessels.find(v => v.mmsi === mmsi);
+const home = () => LIVE.receivers.find(r => r.lat != null);
 
 async function poll() {
-  try {
-    LIVE = await getJSON('api/live');
-    failures = 0;
-  } catch (e) {
+  try { LIVE = await getJSON('api/live'); failures = 0; }
+  catch {
     if (++failures === 3) { $('live-pill').className = 'pill bad'; $('live-pill').children[1].textContent = 'not reachable'; $('live-pill').hidden = false; }
     return;
   }
@@ -339,270 +527,471 @@ async function poll() {
   for (const v of LIVE.vessels) {
     if (v.lat == null || isStation(v)) continue;
     let t = trails.get(v.mmsi);
-    if (!t) trails.set(v.mmsi, t = { pts: [], line: null });
-    const last = t.pts[t.pts.length - 1];
-    if (!last || last[0] !== v.lat || last[1] !== v.lon) t.pts.push([v.lat, v.lon, now]);
+    if (!t) trails.set(v.mmsi, t = []);
+    const last = t[t.length - 1];
+    if (!last || last[0] !== v.lat || last[1] !== v.lon) t.push([v.lat, v.lon, now]);
   }
-  for (const [m, t] of trails) {
-    while (t.pts.length && now - t.pts[0][2] > TRAIL_MS) t.pts.shift();
-    if (!t.pts.length) { t.line?.remove(); trails.delete(m); }
+  for (const [mmsi, t] of trails) {
+    while (t.length && now - t[0][2] > TRAIL_MS) t.shift();
+    if (!t.length) trails.delete(mmsi);
   }
   const key = JSON.stringify(LIVE.receivers);
-  if (key !== rcvKey) { rcvKey = key; drawReceivers(LIVE.receivers); }
+  if (key !== rcvKey) { rcvKey = key; drawReceivers(); }
+  measure();
+  renderHeader();
   render();
-  if (!fitted && (LIVE.vessels.some(v => v.lat != null) || LIVE.receivers.some(r => r.lat != null))) { fitted = true; fitAll(); }
+  if (!fitted && mode === 'water' && (home() || LIVE.vessels.some(v => v.lat != null))) { fitted = true; fitAll(); }
 }
-
-function sortVal(v, k) {
-  switch (k) {
-    case 'name': return nameOf(v).toUpperCase();
-    case 'type': return v.type_name || '~';
-    case 'sog': return -(v.sog ?? -1);
-    case 'cog': return v.cog ?? 999;
-    case 'range': return v.range_km ?? 1e9;
-    case 'signal': return -(v.signal ?? -99);
-  }
-}
-const matches = (v, q) => !q || [v.name, mmsi9(v.mmsi), v.callsign, v.type_name, v.destination, v.country].some(x => x && String(x).toUpperCase().includes(q));
-const shown = v => $('opt-stations').checked || !isStation(v);
-
-function render() {
-  const st = LIVE.stats || {};
-  const pill = $('live-pill');
-  pill.className = 'pill ' + (LIVE.receivers.length ? 'ok' : 'warn');
-  pill.children[1].textContent = LIVE.receivers.length ? 'live' : 'no radio';
+function renderHeader() {
+  const st = LIVE.stats || {}, pill = $('live-pill');
+  pill.className = 'pill ok'; pill.children[1].textContent = 'live';
   pill.hidden = !LIVE.receivers.length; // the radios pill beside it says "no radio"
-  $('s-ships').textContent = st.ships ?? 0;
-  $('s-moving').textContent = st.moving ?? 0;
+  $('s-ships').textContent = n0(st.ships ?? 0);
+  $('s-moving').textContent = n0(st.moving ?? 0);
   // Base stations and buoys: not ships, but in the list, so the header counts them too.
   const stations = (st.stations ?? 0) - (st.ships ?? 0);
   $('s-stations').textContent = stations; $('s-stations-wrap').hidden = stations <= 0;
-  $('s-rate').textContent = (st.msg_rate ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+  $('s-rate').textContent = n0(st.msg_rate ?? 0);
   $('s-range').textContent = st.max_range_km ? `${Math.round(st.max_range_km)} km` : '–';
-  $('s-today').textContent = st.passages_today ?? 0;
-  const list = LIVE.vessels.filter(shown);
-  $('t-live').textContent = list.length ? `· ${list.length}` : '';
-
-  // Markers
-  const labels = $('opt-labels').checked, showTrails = $('opt-trails').checked;
-  const seen = new Set();
-  for (const v of list) {
-    if (v.lat == null) continue;
-    seen.add(v.mmsi);
-    const sel = v.mmsi === selected;
-    let m = markers.get(v.mmsi);
-    if (!m) {
-      m = L.marker([v.lat, v.lon], { keyboard: false, riseOnHover: true }).addTo(map);
-      m.on('click', () => select(v.mmsi));
-      markers.set(v.mmsi, m);
-    }
-    m.setLatLng([v.lat, v.lon]);
-    const iconKey = `${Math.round(v.heading ?? v.cog ?? 0)}|${typeColor(v)}|${sel}|${moving(v)}|${v.class}|${v.length}`;
-    if (m._k !== iconKey) { m.setIcon(shipIcon(v, sel)); m._k = iconKey; }
-    m.setZIndexOffset(sel ? 1000 : v.distress ? 900 : isStation(v) ? -100 : 0);
-    if ((labels && !isStation(v)) || sel || v.distress) {
-      if (!m.getTooltip()) m.bindTooltip(nameOf(v), { permanent: true, direction: 'right', offset: [11, 0], className: 'ship-label' });
-      else m.setTooltipContent(nameOf(v));
-    } else if (m.getTooltip()) m.unbindTooltip();
-    const t = trails.get(v.mmsi);
-    if (t) {
-      if (showTrails && t.pts.length > 1 && !sel) {
-        const ll = t.pts.map(p => [p[0], p[1]]);
-        if (!t.line) t.line = L.polyline(ll, { weight: 2, opacity: .7, interactive: false }).addTo(map);
-        else t.line.setLatLngs(ll);
-        t.line.setStyle({ color: typeColor(v) });
-      } else if (t.line) { t.line.remove(); t.line = null; }
-    }
-  }
-  for (const [mm, m] of markers) if (!seen.has(mm)) { m.remove(); markers.delete(mm); trails.get(mm)?.line?.remove(); if (trails.get(mm)) trails.get(mm).line = null; }
-
-  renderList(list);
-  renderEmpty();
-  if (selected) renderDetail();
+  $('s-today').textContent = n0(st.passages_today ?? 0);
 }
 
-function renderList(list) {
-  const q = $('q-live').value.trim().toUpperCase();
-  const rows = list.filter(v => matches(v, q))
-    .sort((a, b) => { const x = sortVal(a, sortKey), y = sortVal(b, sortKey); return (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
-  $('live-rows').innerHTML = rows.map(v => `<tr class="ac${v.mmsi === selected ? ' sel' : ''}${v.lat == null ? ' nopos' : ''}${v.distress ? ' emerg' : ''}" data-mmsi="${v.mmsi}" tabindex="0">
-      <td class="nm"><span class="swatch" style="background:${typeColor(v)}"></span><span class="flag" title="${esc(v.country || '')}">${flagOf(v.country_code)}</span><span class="cs">${esc(nameOf(v))}</span>
-        ${v.name ? `<span class="sub">${esc(mmsi9(v.mmsi))}</span>` : ''}</td>
-      <td class="ty" title="${esc(v.type_name || '')}">${esc(v.type_name || (isStation(v) || v.distress ? CLASS_NAME[v.class] : ''))}</td>
-      <td class="num">${v.sog != null ? v.sog.toFixed(1) : '–'}</td>
-      <td class="num">${v.cog != null && moving(v) ? Math.round(v.cog) + '°' : '–'}</td>
-      <td class="num">${v.range_km != null ? v.range_km.toFixed(v.range_km < 10 ? 1 : 0) : '–'}</td>
-      <td class="num">${v.signal ? v.signal.toFixed(0) : ''}</td></tr>`).join('');
-  const hint = $('live-hint');
-  hint.hidden = rows.length > 0;
-  hint.textContent = list.length ? 'No ships match the filter.' : LIVE.receivers.length ? 'Listening… no ships heard in the last 15 minutes.' : '';
-  for (const th of document.querySelectorAll('#pane-live th')) {
-    if (th.dataset.sort === sortKey) th.setAttribute('aria-sort', sortDir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
+// Where each ship is as seen from here, and how close it will come if it keeps its course and speed.
+function measure() {
+  const h = home();
+  for (const v of LIVE.vessels) {
+    v.view = null;
+    if (!h || v.lat == null || isStation(v)) continue;
+    const e0 = (v.lon - h.lon) * 111.32 * Math.cos(h.lat * RAD), n0 = (v.lat - h.lat) * 111.32;
+    const s = moving(v) ? v.sog * 1.852 / 3600 : 0, cog = v.cog ?? v.heading ?? 0, ve = s * Math.sin(cog * RAD), vn = s * Math.cos(cog * RAD);
+    const late = Math.max(0, Math.min(180, (new Date(LIVE.now) - new Date(v.pos_at)) / 1000)); // it sailed on since that position
+    const e = e0 + ve * late, n = n0 + vn * late;
+    const at = t => { const x = e + ve * t, y = n + vn * t; return { brg: (Math.atan2(x, y) / RAD + 360) % 360, km: Math.hypot(x, y) }; };
+    const tca = s > 0 && v.cog != null ? -(e * ve + n * vn) / (s * s) : null;
+    v.view = { ...at(0), tca, best: tca != null ? at(tca) : at(0), dir: v.heading ?? cog };
   }
+}
+// The one to look at: a real ship going past close by, now or within 20 minutes (further ahead, ships
+// turn). It stays the same one until it has passed.
+let passMMSI = null;
+function passing() {
+  const near = LIVE.vessels.filter(v => v.length >= 40 && v.type_name !== 'Pleasure craft' && v.view?.tca != null && v.sog >= 1 && v.view.best.km < 6 && v.view.tca > -180 && v.view.tca < 1200);
+  const rank = v => (v.view.tca < -45 ? 1e4 : 0) + Math.abs(v.view.tca);
+  const pick = near.find(v => v.mmsi === passMMSI && v.view.tca > -45) || near.sort((a, b) => rank(a) - rank(b))[0] || null;
+  passMMSI = pick?.mmsi ?? null;
+  return pick;
+}
+
+// ---------------------------------------------------------------- Water panel
+const POINTS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+const compass = b => POINTS[Math.round(((b % 360) + 360) % 360 / 45) % 8];
+const inTime = s => s >= 90 ? `about ${Math.round(s / 60)} min` : s >= 60 ? 'about a minute' : `${Math.round(s / 10) * 10} s`;
+// A ship as it looks from here: how wide in degrees, how high for that width, and which way it points.
+function looks(v) {
+  const rel = Math.sin((v.view.dir - v.view.brg) * RAD), side = Math.max(.28, Math.abs(rel)); // end on, it is still as wide as its beam
+  return { rel, deg: 2 * Math.atan(side * (v.length || 25) / 2000 / Math.max(.05, v.view.km)) / RAD, tall: PROF[profileOf(v)][0] / 200 / side * Math.min(1, .5 + Math.abs(rel) / 2) };
+}
+function horizon(t) { // the horizon around the ship, 100 degrees of it or, for one far away, zoomed in; all to one scale
+  const near = LIVE.vessels.filter(v => v.view && v.view.km < 32).sort((a, b) => b.view.km - a.view.km);
+  const me = looks(t), wide = 3.6, ppd = Math.min(Math.max(wide, Math.min(60, 70 / me.deg)), 70 / (me.deg * me.tall)); // pixels per degree
+  const mid = t.view.brg, X = b => 180 + ((((b - mid) % 360) + 540) % 360 - 180) * ppd;
+  let o = `<svg class="hz" viewBox="0 0 360 118" role="img" aria-label="${esc(nameOf(t))} as seen from your antenna, looking ${compass(mid)}"><rect y="78" width="360" height="40" style="fill:var(--accent2);opacity:.13"/><path d="M0 78H360" style="stroke:var(--accent2);opacity:.45"/>`;
+  for (const v of near) {
+    const x = X(v.view.brg);
+    if (x < -60 || x > 420) continue;
+    const { rel, deg, tall } = looks(v), [H, art] = PROF[profileOf(v)], w = Math.max(4, deg * ppd), h = w * tall;
+    const y = 79 + Math.min(20, 9 / (v.view.km + .15)), on = v === t;
+    o += `<svg x="${(x - w / 2).toFixed(1)}" y="${(y - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" viewBox="0 0 200 ${H}" preserveAspectRatio="none" style="fill:${on ? 'var(--strong)' : 'var(--muted)'};opacity:${on ? 1 : .75}"><g${rel < 0 ? ' transform="translate(200 0) scale(-1 1)"' : ''}>${art}</g></svg>`;
+  }
+  for (let i = 0; i < 8; i++) { const x = X(i * 45); if (x > 14 && x < 346) o += `<text x="${x.toFixed(1)}" y="111">${['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][i]}</text>`; }
+  if (ppd > wide * 1.5) o += `<text x="352" y="14" style="text-anchor:end">zoomed in ${Math.round(ppd / wide)}×</text>`;
+  return o + '</svg>';
+}
+function passHTML() {
+  const v = passing();
+  if (!v) return `<span class="lbl">Passing by</span><h2>Quiet for now</h2><p class="what">No ship passes close in the next 20 minutes.</p>`;
+  const { tca: t, best, brg, km } = v.view, fists = Math.round(2 * Math.atan(v.length / 2000 / Math.max(best.km, .05)) / RAD / 10), across = Math.sin((v.cog - brg) * RAD);
+  return `<span class="lbl">${Math.abs(t) < 45 ? 'Passing now' : t > 0 ? 'Next to pass' : 'Just passed'}</span><h2>${esc(nameOf(v))}</h2><p class="what">${esc([whatIs(v), v.country, `${v.length} m long`].filter(Boolean).join(', '))}</p>${horizon(v)}
+    <p class="look">Look ${compass(brg)}, ${dist(km)} away</p><p class="fists">${Math.abs(across) > .35 ? `Moving to the ${across > 0 ? 'right' : 'left'}` : t > 0 ? 'Coming towards you' : 'Going away from you'}</p>
+    <p class="when">${t > 45 ? `Closest in <b>${inTime(t)}</b>: ${dist(best.km)} from you${fists >= 1 ? `, as wide as ${fists} fist${fists > 1 ? 's' : ''} at arm’s length` : ''}.` : t > -45 ? '<b>At its closest.</b>' : 'Heading away.'}
+      <button class="linkbtn" data-mmsi="${v.mmsi}" data-k="over">Open its card</button></p>`;
+}
+
+const STATUS = { 1: 'at anchor', 2: 'not under command', 5: 'moored', 6: 'aground', 7: 'fishing' };
+const going = v => moving(v) ? `${v.sog.toFixed(v.sog < 10 ? 1 : 0)} kn` : isStation(v) ? '' : v.sog == null && !STATUS[v.status] ? '–' : STATUS[v.status] || 'still';
+const why = n => n ? `<span class="why${bad(n) ? ' bad' : ''}">${esc(n.text)}</span>` : '';
+const place = v => v.port || v.destination || '';
+function rowHTML(v) {
+  const pic = isStation(v) || v.distress ? `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="fill:${typeColor(v)};stroke:${typeColor(v)}">${v.distress ? BEACON : v.class === 'aton' ? DIAMOND : TOWER}</svg>` : side(profileOf(v), Math.round(20 + Math.min(300, v.length || 20) * .1));
+  return `<li><button class="row${v.mmsi === selected ? ' sel' : ''}" data-mmsi="${v.mmsi}" data-k="r${v.mmsi}"><span class="pf">${pic}</span>
+    <span><b>${esc(nameOf(v))}</b>${why(v.notable)}<span class="s">${flagHTML(v)}${esc([whatIs(v), place(v) ? `to ${place(v)}` : ''].filter(Boolean).join(', '))}</span></span>
+    <span class="r"><span data-v="km-${v.mmsi}" style="color:inherit"></span><span data-v="go-${v.mmsi}"></span></span></button></li>`;
+}
+const matches = (v, q) => [v.name, mmsi9(v.mmsi), v.callsign, v.type_name, typeName(v), v.destination, v.port, v.country].some(x => x && String(x).toUpperCase().includes(q));
+const RANK = ['distress', 'trouble', 'biggest', 'pilot', 'warship', 'cruise', 'tall_ship', 'towing', 'rare_type', 'first_visit'], MAX_HOT = 6;
+let order = new Map(), orderedAt = 0; // the rows keep their places for a while: they must not move under the pointer
+const known = () => COLL?.since ? Date.now() - new Date(COLL.since) : 0;
+function renderWater() {
+  const located = !!home(), over = $('over');
+  if (located && !over.matches(':active')) paint(over, passHTML());
+  if (Date.now() - orderedAt > 15000 || LIVE.vessels.some(v => !order.has(v.mmsi))) {
+    order = new Map([...LIVE.vessels].sort((x, y) => (x.range_km ?? 1e9) - (y.range_km ?? 1e9) || x.mmsi - y.mmsi).map((v, i) => [v.mmsi, i]));
+    orderedAt = Date.now();
+  }
+  const by = [...LIVE.vessels].sort((x, y) => order.get(x.mmsi) - order.get(y.mmsi)), q = $('q-live').value.trim().toUpperCase();
+  $('over-block').hidden = !located || !!q; $('hot-block').hidden = !!q; // while filtering, the matches come first
+  const hot = by.filter(v => v.notable).sort((x, y) => RANK.indexOf(x.notable.kind) - RANK.indexOf(y.notable.kind)).filter((v, i) => i < MAX_HOT || bad(v.notable));
+  const ships = by.filter(v => !isStation(v)), rest = q ? by.filter(v => matches(v, q)) : ships.filter(v => !hot.includes(v)), stations = by.filter(isStation);
+  paint($('hot'), hot.map(rowHTML).join(''));
+  $('hot-none').hidden = hot.length > 0;
+  $('hot-none').textContent = COLL && known() < 7 * DAY_MS ? 'Nothing unusual now. From its second week, this station also points out first visits and record sizes.' : 'Nothing unusual now.';
+  $('rest-n').textContent = q ? `Matching (${rest.length})` : `Everything else (${rest.length})`;
+  paint($('rest'), rest.map(rowHTML).join(''));
+  $('rest-none').hidden = rest.length > 0;
+  $('rest-none').textContent = q ? 'No ships match.' : LIVE.receivers.length ? hot.length ? 'No other ships now.' : 'Listening… no ships heard in the last 15 minutes.' : 'No radio is listening.';
+  if (!renderWater.touched && LIVE.vessels.length) $('rest-wrap').open = !hot.length;
+  $('st-block').hidden = !stations.length || !!q;
+  $('st-n').textContent = `Buoys and base stations (${stations.length})`;
+  paint($('stations'), stations.map(rowHTML).join(''));
+  for (const v of LIVE.vessels) { fill($('p-water'), 'km-' + v.mmsi, dist(v.range_km)); fill($('p-water'), 'go-' + v.mmsi, going(v)); }
+}
+$('rest-wrap').firstElementChild.addEventListener('click', () => { renderWater.touched = true; });
+$('q-live').addEventListener('input', () => renderWater());
+
+// ---------------------------------------------------------------- the card of one ship
+let detailTimer = null;
+async function select(mmsi, passageID = null, from = mode) {
+  if (from !== 'water') cameFrom = from; else if (!selected) cameFrom = 'water';
+  selected = mmsi; detailPassage = passageID; DETAIL = null; follow = false;
+  selTrack?.remove(); selTrack = null;
+  if (mode !== 'water') show('water');
+  $('p-water').hidden = true; $('p-card').hidden = false; $('side').scrollTop = 0;
+  render();
+  clearInterval(detailTimer);
+  await loadDetail(true);
+  if (!passageID && selected === mmsi) detailTimer = setInterval(() => { if (!document.hidden) loadDetail(false); }, 10000);
+}
+function unselect() {
+  const back = cameFrom;
+  selected = null; DETAIL = null; detailPassage = null; follow = false; cameFrom = 'water';
+  clearInterval(detailTimer);
+  selTrack?.remove(); selTrack = null;
+  $('p-card').hidden = true; $('p-water').hidden = false;
+  if (back !== 'water') show(back); else render();
+}
+async function loadDetail(zoom) {
+  const mmsi = selected, id = detailPassage;
+  if (!mmsi) return;
+  let d;
+  try { d = id ? await getJSON(`api/passages/${id}`) : await getJSON(`api/vessels/${mmsi}`); }
+  catch (e) { d = { error: e.message }; }
+  if (mmsi !== selected || id !== detailPassage) return; // another one was opened meanwhile
+  DETAIL = d;
+  drawTrack(zoom);
+  renderCard();
+}
+function drawTrack(zoom) {
+  const pts = (DETAIL?.track || []).map(p => [p.lat, p.lon]), live = detailPassage ? null : liveOf(selected);
+  selTrack?.remove(); selTrack = null;
+  if (live?.lat != null) pts.push([live.lat, live.lon]);
+  if (pts.length > 1) selTrack = L.polyline(pts, { color: token('--primary'), weight: 3, opacity: .9, interactive: false }).addTo(sea);
+  if (!zoom) return;
+  if (live?.lat != null) { if (!map.getBounds().pad(-.08).contains([live.lat, live.lon])) map.panTo([live.lat, live.lon]); }
+  else if (selTrack) map.fitBounds(selTrack.getBounds(), { padding: [40, 40], maxZoom: 13 });
+}
+
+const ord = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+// How often it was heard in each of the last 12 months.
+function months(rows) {
+  const now = new Date(), of = new Map((rows || []).map(r => [r.month, r.count]));
+  const ms = Array.from({ length: 12 }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1); return { d, n: of.get(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`) || 0 }; });
+  const mx = Math.max(1, ...ms.map(m => m.n)), name = m => m.d.toLocaleDateString([], { month: 'long', year: 'numeric' });
+  return `<div class="months" role="img" aria-label="Visits by month: ${esc(ms.filter(m => m.n).map(m => `${name(m)} ${m.n}`).join(', '))}">${ms.map(m => `<i class="${m.n ? '' : 'z'}" title="${esc(`${name(m)}: ${m.n}`)}" style="height:${m.n ? 20 + m.n / mx * 80 : 0}%"></i>`).join('')}</div>
+    <div class="months-x" aria-hidden="true">${ms.map(m => `<span>${esc(m.d.toLocaleDateString([], { month: 'narrow' }))}</span>`).join('')}</div>`;
+}
+const facts = rows => `<dl class="tech">${rows.map(([k, v, live]) => `<div><dt>${esc(k)}</dt><dd${live ? ` data-v="${live}"` : ''}>${esc(v ?? '–')}</dd></div>`).join('')}</dl>`;
+const PITCH = [105, 68], BUS = 12; // m: a football pitch and a city bus, for a feel of the size
+function scale(v) { // the ship beside things whose size you know, all to the same scale
+  const big = v.length >= PITCH[0], unit = big ? PITCH[0] : BUS, k = 340 / Math.max(v.length, unit), w = v.length * k, [H, art] = PROF[profileOf(v)], h = w * H / 200;
+  const tall = big ? PITCH[1] * k * .45 : 3 * k, n = Math.ceil(v.length / unit - .05), r = v.length / unit;
+  const bits = Array.from({ length: n }, (_, i) => `<rect x="${(i * unit * k + .75).toFixed(1)}" y="${(h + 9).toFixed(1)}" width="${Math.max(3, Math.min(unit, v.length - i * unit) * k - 3).toFixed(1)}" height="${tall.toFixed(1)}" rx="${big ? 1 : 3}"/>`
+    + (big && v.length - i * unit > unit * .6 ? `<path d="M${((i + .5) * unit * k).toFixed(1)} ${(h + 9).toFixed(1)}v${tall.toFixed(1)}"/>` : '')).join('');
+  const words = big ? `${r.toFixed(1).replace('.0', '')} football pitch${r >= 1.05 ? 'es end to end' : ''}` : Math.round(r) <= 1 ? 'a city bus' : `${Math.round(r)} city buses in a row`;
+  return `<svg class="scale" viewBox="0 0 344 ${(h + 11 + tall).toFixed(1)}" role="img" aria-label="Its length against ${big ? 'football pitches' : 'city buses'}"><svg width="${w.toFixed(1)}" height="${h.toFixed(1)}" viewBox="0 0 200 ${H}" style="fill:var(--text-soft)">${art}</svg><g class="pitch">${bits}</g></svg>
+    <p><b style="color:var(--strong)">${v.length} m long${v.beam ? `, ${v.beam} m wide` : ''}.</b> About as long as ${words}.</p>`;
+}
+// How much deeper it sits than on the visit before, which tells whether it is loaded.
+function depth(v, now, id) {
+  const was = (DETAIL?.passages || []).find(p => p.id !== id && p.draught > 0 && new Date(p.start) < Date.now());
+  if (!now || !was || !['Cargo', 'Tanker'].includes(v.type_name)) return '';
+  const d = now - was.draught;
+  return Math.abs(d) < .5 ? '' : `<p style="margin-top:8px">Sits ${Math.abs(d).toFixed(1)} m ${d > 0 ? 'deeper' : 'higher'} than ${esc(onDate(was.start))}, so it is probably carrying ${d > 0 ? 'more' : 'less'}.</p>`;
+}
+// An ETA as AIS gives it (MM-DD HH:MM, in UTC, without a year), in the time here.
+function etaText(eta) {
+  const m = /^(\d\d)-(\d\d) (\d\d):(\d\d)$/.exec(eta || '');
+  if (!m || m[1] === '00' || m[2] === '00') return '';
+  const now = new Date(), at = y => new Date(Date.UTC(y, m[1] - 1, m[2], m[3], m[4]));
+  return fmtTime([-1, 0, 1].map(i => at(now.getUTCFullYear() + i)).sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0]);
+}
+const BACK = { water: 'Water', collection: 'Collection', replay: 'Replay' };
+function renderCard() {
+  const box = $('p-card'), live = detailPassage ? null : liveOf(selected), stored = DETAIL?.vessel || {}, ps = detailPassage ? DETAIL?.passage : null;
+  const v = { ...stored, ...(live || {}), mmsi: selected };
+  if (ps) { v.name = ps.name || v.name; v.destination = ps.destination; v.port = DETAIL.port; }
+  const back = `<button class="back" data-back data-k="back">← ${BACK[cameFrom]}</button>`;
+  if (DETAIL?.error && !live) { paint(box, `<div class="block">${back}<p class="note">${esc(DETAIL.error)}</p></div>`); return; }
+  if (!DETAIL && !live) { paint(box, `<div class="block">${back}<p class="note">Loading…</p></div>`); return; }
+  const ship = !isStation(v) && !v.distress && v.class !== 'sar', prof = profileOf(v), last = DETAIL?.passages?.[0], n = stored.passages || 0;
+  const past = (DETAIL?.passages || []).filter(p => p.id !== live?.passage_id);
+  let h = ship ? `<div class="c-hero sea">${back}${side(prof, prof === 'sail' || prof === 'yacht' ? 120 : PROF[prof][0] > 75 ? 150 : 260)}${ps ? `<span class="from">${esc(fmtTime(ps.start))}</span>` : ''}</div>` : `<div class="block">${back}</div>`;
+  h += `<div class="block c-title"><h2>${esc(nameOf(v))}</h2><p>${esc(whatIs(v))} ${flagHTML(v)}${esc(v.country || '')}</p>${live?.notable ? `<p class="c-why${bad(live.notable) ? ' bad' : ''}">${esc(live.notable.text)}</p>` : ''}</div>`;
+  if (ship && v.destination) { // a destination in letters already says what the crew entered
+    const eta = live ? etaText(live.eta) : '';
+    h += `<div class="block voy"><div><small>${live && moving(live) ? 'Heading for' : 'Destination'}</small><b>${esc(place(v))}</b></div>${eta ? `<div class="to"><small>Expected</small><b>${esc(eta)}</b></div>` : ''}
+      <p class="note">${v.port ? `As the crew entered it: “${esc(v.destination)}”.` : 'As the crew entered it.'}</p></div>`;
+  }
+  if (ship && v.length && v.length <= 460) h += `<div class="block">${scale(v)}${depth(v, ps ? ps.draught : live ? live.draught : 0, ps?.id ?? live?.passage_id)}</div>`;
+  if (live) h += `<div class="block"><dl class="three" style="margin:0">${ship ? '<div><dt>Speed</dt><dd data-v="sog"></dd></div>' : ''}<div><dt>Distance</dt><dd data-v="km"></dd></div>${ship ? '<div><dt>Depth in water</dt><dd data-v="dr"></dd></div>' : ''}</dl></div>`;
+  else if (ps) h += `<div class="block"><dl class="three" style="margin:0"><div><dt>Top speed</dt><dd>${ps.max_speed_kn ? ps.max_speed_kn.toFixed(1) : '–'} <small>kn</small></dd></div><div><dt>Heard for</dt><dd>${dur(ps.start, ps.end)}</dd></div><div><dt>Farthest</dt><dd>${ps.max_range_km ? n0(ps.max_range_km) : '–'} <small>km</small></dd></div></dl>
+    ${DETAIL.track?.length ? '' : '<p class="note">The track of this passage is no longer kept.</p>'}</div>`;
+  else h += `<div class="block"><p class="soft">Not heard now. ${last ? `Last heard ${esc(fmtTime(last.end))}; its track is on the map while it is kept.` : ''}</p></div>`;
+  if (n && ship) h += `<div class="block"><p>${n === 1 ? `<b style="color:var(--strong)">Its ${live ? 'first' : 'only'} visit</b>${live ? '' : ' so far'}.` : live ? `<b style="color:var(--strong)">Its ${ord(n)} visit</b>, first ${esc(onDate(stored.first_seen))}.` : `<b style="color:var(--strong)">${plural(n, 'visit')}</b>, first ${esc(onDate(stored.first_seen))}.`}</p>${n > 1 ? months(DETAIL.by_month) : ''}</div>`;
+  h += `<div class="block acts"${isStation(v) ? ' hidden' : ''}>${live?.lat != null && ship ? `<button class="primary" id="c-follow" aria-pressed="${follow}">${follow ? 'Stop following' : 'Follow on the map'}</button>` : ''}
+    <button id="c-back" title="Makes a task in the Planner that alerts you the next time it is heard">Tell me when it’s back</button></div>`;
+  if (past.length && !ps) h += `<div class="block"><details data-k="past"><summary>Earlier passages (${past.length === 25 ? 'the last 25' : past.length})</summary><ul class="past">${past.map(p =>
+    `<li><button data-mmsi="${p.mmsi}" data-passage="${p.id}" data-k="p${p.id}"><span>${esc(fmtTime(p.start))}</span><span>${esc(p.destination || '')}</span><span class="r">${dur(p.start, p.end)}</span></button></li>`).join('')}</ul></details></div>`;
+  h += `<div class="block"><details data-k="tech"><summary>Technical details</summary>${facts([
+    ['MMSI', mmsi9(v.mmsi)], ...(ship ? [['IMO number', v.imo || null], ['Call sign', v.callsign]] : []), ['Transponder', CLASS_DESC[v.class]], ...(v.ship_type ? [[v.class === 'aton' ? 'Aid type code' : 'Type code', v.ship_type]] : []),
+    ...(live ? [...(ship ? [['Status', live.status_text], ['Course', '', 'cog'], ['Heading', '', 'hdg'], ['ETA (UTC)', live.eta]] : []), ['Position', '', 'pos'], ['Signal', '', 'sig'], ['Heard since', fmtTime(live.first_seen)], ['Messages', '', 'msg'], ['Heard by', (live.radios || []).map(Diphy.radioName).join(', ')]]
+      : ps ? [['Depth in water', ps.draught ? `${ps.draught.toFixed(1)} m` : null], ['Messages', n0(ps.messages)], ['Positions', n0(ps.positions)], ['Heard by', (ps.radios || '').split(',').filter(Boolean).map(Diphy.radioName).join(', ')]] : []),
+  ].map(([k, x, l]) => [k, x || (l ? '' : null), l]))}</details></div>`;
+  paint(box, h);
+  if (!live) return;
+  const one = (k, x, u) => fill(box, k, x == null ? '–' : `${x} <small>${u}</small>`);
+  if (moving(live) || live.sog == null) one('sog', live.sog == null ? null : live.sog.toFixed(1), 'kn'); else fill(box, 'sog', `<small>${going(live)}</small>`);
+  one('km', live.range_km == null ? null : live.range_km.toFixed(live.range_km < 10 ? 1 : 0), 'km'); one('dr', live.draught ? live.draught.toFixed(1) : null, 'm');
+  fill(box, 'cog', live.cog != null && moving(live) ? `${Math.round(live.cog)}°` : '–'); fill(box, 'hdg', live.heading != null ? `${live.heading}°` : '–');
+  fill(box, 'pos', live.lat != null ? `${live.lat.toFixed(4)}, ${live.lon.toFixed(4)}` : 'none'); fill(box, 'sig', live.signal ? `${live.signal.toFixed(1)} dB` : '–'); fill(box, 'msg', n0(live.messages));
+}
+// A Planner task on this ship. The Planner knows it by its Logbook entry.
+async function tellMe() {
+  const key = 'ais/mmsi/' + selected, v = { mmsi: selected, ...DETAIL?.vessel, ...liveOf(selected) };
+  try {
+    const e = ((await getJSON(`/api/labs/entities?${new URLSearchParams({ kind: 'vessel', q: key, limit: 10 })}`)).entities || []).find(x => x.key === key);
+    if (!e) return toast('It is not in the Logbook yet: it gets there within a few minutes of being heard. Try again then.');
+    location.href = `/planner/?${new URLSearchParams({ new: `entity=${e.id}`, name: `${nameOf(v)} is back` })}`;
+  } catch (e) { toast('Could not reach the Logbook: ' + e.message); }
+}
+
+// ---------------------------------------------------------------- Collection
+let collTab = 'types', ships = { type: '', country: '', q: '', sort: '' }, SHIPS = null;
+async function loadCollection() {
+  try { COLL = await getJSON('api/collection'); } catch (e) { if (!COLL) paint($('coll'), `<div class="coll-in"><p class="soft">Could not load the collection: ${esc(e.message)}</p></div>`); return; }
+  $('tc-coll').textContent = COLL.vessels ? n0(COLL.vessels) : '';
+  if (mode === 'collection') renderCollection();
+}
+const isNew = t => known() > 7 * DAY_MS && Date.now() - new Date(t.first_seen) < 7 * DAY_MS;
+function typeCard(t) {
+  const prof = profileOf({ ...t, length: t.longest }), pic = `<span class="pic">${side(prof, prof === 'sail' || prof === 'yacht' ? 62 : PROF[prof][0] > 75 ? 84 : 124)}</span>`;
+  return t.passages ? `<button class="card" data-type="${esc(t.type_name)}" data-k="t${esc(t.type_name)}">${pic}<b>${esc(typeName(t))}</b><small>${isNew(t) ? '<span class="new">New</span>, ' : ''}${plural(t.vessels, 'ship')}${t.longest ? `, up to ${t.longest} m` : ''}</small></button>`
+    : `<div class="card miss">${pic}<b>${esc(typeName(t))}</b><small>not seen yet</small></div>`;
+}
+function renderCollection() {
+  if (!COLL) return paint($('coll'), '<div class="coll-in"><p class="soft">Loading…</p></div>');
+  const have = new Map(COLL.types.map(t => [t.type_name, t])), fresh = [...COLL.types.filter(isNew).map(typeName), ...COLL.flags.filter(isNew).map(f => f.country)];
+  const top = `<div class="coll-top"><div><h2>${COLL.vessels ? `${plural(COLL.vessels, 'ship')} seen` : 'Nothing seen yet'}</h2>
+      <p>${COLL.vessels ? `${plural(COLL.types.length, 'type')} under ${plural(COLL.flags.length, 'flag')} since ${esc(dateOf(COLL.since))}.` : 'Every ship this station hears is added here.'}
+      ${fresh.length ? `New this week: ${esc(fresh.slice(0, 4).join(', '))}${fresh.length > 4 ? ` and ${fresh.length - 4} more` : ''}.` : ''}</p></div><span class="spacer"></span>
+    <div class="seg" role="group" aria-label="Collection by">${[['types', 'Types'], ['flags', 'Flags'], ['ships', 'Ships']].map(([k, l]) => `<button data-ct="${k}" data-k="ct-${k}" aria-pressed="${k === collTab}">${l}</button>`).join('')}</div></div>`;
+  if (collTab === 'ships') return renderShips(top);
+  let body;
+  if (collTab === 'types') {
+    const group = (name, ts, count) => ts.length ? `<section class="grp"><div class="grp-h"><h3>${esc(name)}</h3><span>${count}</span></div><div class="cards">${ts.map(typeCard).join('')}</div></section>` : '';
+    body = FAMILIES.map(([name, ts]) => { const n = ts.filter(t => have.has(t)).length; return group(name, ts.map(t => have.get(t) || { type_name: t }), n === ts.length ? `all ${n}` : `${n} of ${ts.length}`); }).join('');
+    const listed = new Set(FAMILIES.flatMap(f => f[1])), left = COLL.types.filter(t => !listed.has(t.type_name));
+    body += group('Everything else', left, left.length);
+  } else body = COLL.flags.length ? `<div class="flags">${COLL.flags.map(f => `<button class="fl" data-country="${esc(f.country_code)}" data-k="f${esc(f.country_code)}"><span aria-hidden="true">${flagOf(f.country_code)}</span><span><b>${esc(f.country)}</b><small>${isNew(f) ? '<span class="new">New</span>, ' : ''}${plural(f.vessels, 'ship')}</small></span></button>`).join('')}</div>`
+    : '<p class="soft" style="margin-top:18px">No flags heard yet.</p>';
+  paint($('coll'), `<div class="coll-in">${top}${body}</div>`);
+}
+function renderShips(top) {
+  const only = ships.type ? typeName({ type_name: ships.type }) : COLL.flags.find(f => f.country_code === ships.country)?.country;
+  if (!$('q-ships')) {
+    paint($('coll'), `<div class="coll-in"><div id="f-top"></div><div class="coll-find"><input type="search" id="q-ships" placeholder="Name, MMSI, IMO number, call sign, destination" aria-label="Search ships" />
+      <select id="f-sort" aria-label="Order"><option value="">Heard most often</option><option value="length">Longest</option></select><button id="f-only" hidden></button><span class="soft" id="f-n"></span></div><div id="f-rows"></div></div>`);
+    $('q-ships').value = ships.q; $('f-sort').value = ships.sort;
+  }
+  paint($('f-top'), top);
+  $('f-only').hidden = !only; $('f-only').textContent = `${only} ✕`; $('f-only').title = 'Show every ship';
+  if (!SHIPS) return;
+  $('f-n').textContent = SHIPS.error || (SHIPS.total > SHIPS.vessels.length ? `The first ${SHIPS.vessels.length} of ${n0(SHIPS.total)}. Search to find the others.` : plural(SHIPS.total, 'ship'));
+  const longest = Math.max(1, ...(SHIPS.vessels || []).map(v => v.length)), lined = ships.sort === 'length'; // by length: drawn to scale, one under the other
+  paint($('f-rows'), SHIPS.vessels?.length ? `<table><thead><tr><th>Ship</th><th>Type</th>${lined ? '<th class="opt-col">To scale</th>' : ''}<th class="num">Length</th><th class="num">Visits</th><th class="num opt-col">First seen</th><th class="num">Last seen</th></tr></thead><tbody>${SHIPS.vessels.map(v =>
+    `<tr><td>${flagHTML(v)}<button class="linkbtn" data-mmsi="${v.mmsi}" data-k="s${v.mmsi}">${esc(nameOf(v))}</button></td><td>${esc(typeName(v) || '–')}</td>${lined ? `<td class="opt-col line">${side(profileOf(v), Math.max(6, Math.round(v.length / longest * 260)))}</td>` : ''}<td class="num">${v.length ? `${v.length} m` : '–'}</td><td class="num">${n0(v.passages)}</td><td class="num opt-col">${esc(dateOf(v.first_seen))}</td><td class="num">${esc(dateOf(v.last_seen))}</td></tr>`).join('')}</tbody></table>` : '');
+}
+async function loadShips() {
+  const p = new URLSearchParams(Object.entries(ships).filter(([, v]) => v)), key = p.toString();
+  loadShips.key = key;
+  let j;
+  try { j = await getJSON('api/vessels?' + p); } catch (e) { j = { error: 'Could not load: ' + e.message }; }
+  if (loadShips.key !== key) return; // typed on meanwhile
+  SHIPS = j;
+  if (mode === 'collection' && collTab === 'ships') renderCollection();
+}
+function openShips(f) { ships = { type: '', country: '', q: '', sort: ships.sort, ...f }; SHIPS = null; collTab = 'ships'; $('coll')._html = null; $('coll').innerHTML = ''; renderCollection(); $('coll').scrollTop = 0; loadShips(); }
+let shipsTimer;
+$('coll').addEventListener('input', e => { if (e.target.id === 'q-ships') { ships.q = e.target.value.trim(); clearTimeout(shipsTimer); shipsTimer = setTimeout(loadShips, 250); } });
+$('coll').addEventListener('change', e => { if (e.target.id === 'f-sort') { ships.sort = e.target.value; loadShips(); } });
+$('coll').addEventListener('click', e => {
+  const ct = e.target.closest('[data-ct]'), ty = e.target.closest('[data-type]'), fl = e.target.closest('[data-country]');
+  if (ty) openShips({ type: ty.dataset.type });
+  else if (fl) openShips({ country: fl.dataset.country });
+  else if (e.target.closest('#f-only')) openShips({ q: ships.q });
+  else if (ct?.dataset.ct === 'ships') { openShips({}); $('coll').querySelector('[data-ct="ships"]').focus(); }
+  else if (ct) { collTab = ct.dataset.ct; renderCollection(); $('coll').querySelector(`[data-ct="${collTab}"]`).focus(); }
+});
+
+// ---------------------------------------------------------------- Replay: a day played back
+const replay = Replay.create(map, {
+  els: { play: $('play'), clock: $('clock'), scrub: $('scrub'), hist: $('hist') },
+  counted: 'ships here', trail: 3600, seconds: 60,
+  color: (_, p) => p.color ??= typeColor(p), label: p => [nameOf(p), whatIs(p)],
+  icon(ctx, p, sog, head, hot) {
+    const L0 = pxOf(p, p.points[0][1]), lies = sog != null && sog < .5;
+    if (p.hullAt !== L0) { p.hull = new Path2D(hull(p, L0)); p.hullAt = L0; }
+    ctx.rotate(head ?? 0);
+    ctx.lineWidth = lies ? 2 : 1; ctx.strokeStyle = lies ? (p.color ??= typeColor(p)) : 'rgba(0,0,0,.6)';
+    ctx.fillStyle = lies ? token('--cv-tile') : hot ? token('--primary') : p.color ??= typeColor(p);
+    ctx.fill(p.hull); ctx.stroke(p.hull);
+  },
+  onPick: () => renderDay(),
+});
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dayStart = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const shift = (s, n) => { const d = dayStart(s); d.setDate(d.getDate() + n); return iso(d); };
+let DAY = null, dayQuery = '', KEEP = 14; // the day shown, and how many days positions are kept
+async function loadDay(date, autoplay = true) {
+  const from = dayStart(date), to = dayStart(shift(date, 1)), seconds = (to - from) / 1000;
+  const mine = loadDay.at = date;
+  DAY = { date, loading: true, passages: [] };
+  replay.load(from, seconds, []); renderDay();
+  let j;
+  try { j = await getJSON(`api/day?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`); } catch (e) { j = { error: e.message, passages: [] }; }
+  if (loadDay.at !== mine) return;
+  const s = t => (new Date(t) - from) / 1000;
+  DAY = { date, error: j.error, passages: j.passages.map(p => Object.assign(p, { from: p.start, to: p.end, start: Math.max(0, s(p.start)), end: Math.min(seconds, s(p.end)) })) };
+  replay.load(from, seconds, DAY.passages, s(Date.now()));
+  replay.seek(Math.min(s(Date.now()), 8 * 3600));
+  renderDay();
+  if (autoplay && mode === 'replay' && DAY.passages.some(p => p.points.length) && !matchMedia('(prefers-reduced-motion: reduce)').matches) replay.play(true);
+}
+// The moments worth jumping to.
+function moments() {
+  const ps = DAY.passages, out = [], used = new Set(), types = new Map((COLL?.types || []).map(t => [t.type_name, t]));
+  const add = (label, p, big, small, at) => { used.add(p.id); out.push({ label, id: p.id, big, small, at: at ?? (p.start + p.end) / 2 }); };
+  const top = (of, max) => ps.filter(p => p.points.length && of(p) > 0 && of(p) <= max).sort((a, b) => of(b) - of(a) || used.has(a.id) - used.has(b.id))[0];
+  const day0 = dayStart(DAY.date), before = COLL?.since ? (day0 - new Date(COLL.since)) / DAY_MS : 0;
+  const fresh = before >= 7 && ps.find(p => { const t = types.get(p.type_name), d = t && new Date(t.first_seen); return d >= day0 && d < dayStart(shift(DAY.date, 1)); });
+  if (fresh) add('New to your collection', fresh, typeName(fresh), nameOf(fresh));
+  const big = top(p => p.length, 460), fast = top(p => p.max_speed_kn, 60), far = top(p => p.max_range_km, 1000);
+  if (big) add('Biggest', big, nameOf(big), `${big.length} m, ${whatIs(big).toLowerCase()}`);
+  if (fast) add('Fastest', fast, `${fast.max_speed_kn.toFixed(1)} kn`, `${nameOf(fast)}, ${whatIs(fast).toLowerCase()}`, fast.points.reduce((m, p) => p[3] > m[3] ? p : m)[0]);
+  if (far) {
+    const h = home(), end = h && far.points.reduce((m, p) => { const d = map.distance([h.lat, h.lon], [p[1], p[2]]); return d > m[0] ? [d, p[0]] : m; }, [0, null])[1];
+    add('Farthest', far, `${n0(far.max_range_km)} km`, nameOf(far), end);
+  }
+  const begun = ps.filter(p => p.start > 0);
+  if (begun.length > 5) {
+    const hrs = Array(25).fill(0); for (const p of begun) hrs[Math.floor(p.start / 3600)]++;
+    const b = hrs.indexOf(Math.max(...hrs));
+    out.push({ label: 'Busiest hour', id: null, big: `${replay.timeAt(b * 3600)} to ${replay.timeAt(b * 3600 + 3600)}`, small: plural(hrs[b], 'arrival'), at: b * 3600 + 1800 });
+  }
+  return out;
+}
+const MAX_ROWS = 200;
+function renderDay() {
+  if (!DAY || mode !== 'replay') return;
+  const today = iso(new Date()), title = dayStart(DAY.date).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  if (!$('d-date')) {
+    paint($('p-day'), `<div class="block"><h2 class="big" id="d-title"></h2><p class="soft" id="d-sum" style="margin-top:3px"></p>
+        <div class="dayhead"><button id="d-prev" title="The day before" aria-label="The day before">←</button><input type="date" id="d-date" aria-label="Day" /><button id="d-next" title="The day after" aria-label="The day after">→</button></div></div>
+      <div id="d-pick"></div><div id="d-moments"></div>
+      <div class="block" id="d-list"><details data-k="list"><summary>All ships that day</summary><div class="find"><input type="search" id="q-day" placeholder="Name, MMSI, call sign, type, destination" aria-label="Filter the day's ships" /></div><ul class="past" id="d-rows"></ul><p class="note" id="d-more"></p></details></div>`);
+    $('q-day').value = dayQuery;
+  }
+  $('d-title').textContent = title;
+  const drawn = DAY.passages.filter(p => p.points.length).length, gone = KEEP > 0 && (dayStart(today) - dayStart(DAY.date)) / DAY_MS > KEEP, n = new Set(DAY.passages.map(p => p.mmsi)).size;
+  $('d-sum').textContent = DAY.loading ? 'Loading…' : DAY.error ? 'Could not load the day: ' + DAY.error : !n ? 'No ships heard.' : plural(n, 'ship') + ' heard'
+    + (drawn ? '' : gone ? `. Positions are kept for ${KEEP} days, so this day can no longer be played.` : ', none with a position.');
+  $('d-date').value = DAY.date; $('d-date').max = today; $('d-next').disabled = DAY.date >= today;
+  const ms = moments(), p = DAY.passages.find(x => x.id === replay.picked);
+  paint($('d-moments'), ms.length ? `<div class="block"><h3 class="lbl" style="margin-bottom:4px">Moments</h3><ul class="recap" style="margin:0 -8px">${ms.map((m, i) =>
+    `<li><button data-moment="${m.at}" data-id="${m.id ?? ''}" data-k="m${i}"><small>${esc(m.label)}</small><b>${esc(m.big)}</b><small>${esc(m.small)}</small></button></li>`).join('')}</ul></div>` : '');
+  paint($('d-pick'), p ? `<div class="block"><h3 class="lbl">On the map</h3><p><b style="color:var(--strong)">${esc(nameOf(p))}</b></p><p class="soft">${esc([whatIs(p), p.length ? `${p.length} m` : '', `${hhmm(p.from)} to ${hhmm(p.to)}`].filter(Boolean).join(', '))}</p>
+    <button class="linkbtn" data-mmsi="${p.mmsi}" data-passage="${p.id}" data-k="pick">Open its card</button></div>` : '');
+  const q = dayQuery.toUpperCase(), rows = DAY.passages.filter(x => !q || matches(x, q));
+  $('d-list').hidden = !DAY.passages.length;
+  paint($('d-rows'), rows.slice(0, MAX_ROWS).map(x => `<li><button class="${x.id === replay.picked ? 'sel' : ''}" data-moment="${(x.start + x.end) / 2}" data-id="${x.id}" data-k="d${x.id}"><span>${flagHTML(x)}${esc(nameOf(x))} <span class="r">${esc(typeName(x))}</span></span><span class="r">${x.start > 0 ? esc(hhmm(x.from)) : ''}</span><span class="r">${x.length ? x.length + ' m' : ''}</span></button></li>`).join(''));
+  $('d-more').textContent = rows.length > MAX_ROWS ? `${n0(rows.length - MAX_ROWS)} more: filter to find them.` : rows.length ? '' : 'No ships match.';
+}
+$('p-day').addEventListener('input', e => { if (e.target.id === 'q-day') { dayQuery = e.target.value.trim(); renderDay(); } });
+$('p-day').addEventListener('change', e => { if (e.target.id === 'd-date' && /^\d{4}-\d\d-\d\d$/.test(e.target.value) && e.target.value <= iso(new Date())) loadDay(e.target.value); });
+$('p-day').addEventListener('click', e => {
+  const m = e.target.closest('[data-moment]');
+  if (e.target.closest('#d-prev')) loadDay(shift(DAY.date, -1));
+  else if (e.target.closest('#d-next')) loadDay(shift(DAY.date, 1));
+  else if (m) { replay.pick(m.dataset.id ? +m.dataset.id : null); replay.seek(+m.dataset.moment); renderDay(); }
+});
+
+// ---------------------------------------------------------------- views
+function show(v) {
+  if (!['water', 'collection', 'replay'].includes(v)) v = 'water';
+  const was = mode;
+  mode = v;
+  for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-selected', String(b.dataset.view === v));
+  history.replaceState(null, '', v === 'water' ? location.pathname + location.search : '#' + v);
+  const coll = v === 'collection';
+  $('coll').hidden = !coll; $('map-wrap').hidden = $('side').hidden = $('aside-resizer').hidden = coll;
+  $('deck').hidden = v !== 'replay'; $('legend').classList.toggle('up', v === 'replay'); $('p-day').hidden = v !== 'replay';
+  $('p-water').hidden = v !== 'water' || !!selected; $('p-card').hidden = v !== 'water' || !selected;
+  if (v === 'water') sea.addTo(map); else sea.remove();
+  renderEmpty();
+  if (coll) { replay.show(false); renderCollection(); loadCollection(); if (collTab === 'ships') loadShips(); return; }
+  map.invalidateSize();
+  replay.show(v === 'replay');
+  if (v === 'replay') {
+    const h = home();
+    if (was !== 'replay' && h) map.setView([h.lat, h.lon], 10, { animate: false });
+    if (!DAY) loadDay(shift(iso(new Date()), -1)).then(() => { if (!DAY.passages.length && mode === 'replay' && !DAY.error) loadDay(iso(new Date())); });
+    else renderDay();
+  } else render();
+}
+for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => {
+  if (b.dataset.view === 'water' && selected) { cameFrom = 'water'; unselect(); }
+  show(b.dataset.view);
+};
+function render() {
+  if (mode !== 'water') return;
+  drawWater(); renderEmpty();
+  if (selected) renderCard(); else renderWater();
 }
 
 let RADIOS = [];
 function renderEmpty() {
   const box = $('empty');
   if (LIVE.receivers.length) {
-    const noLoc = LIVE.receivers.every(r => r.lat == null);
-    box.hidden = !noLoc;
-    box.innerHTML = noLoc ? 'Set the antenna location (Labs → Radios → <b>Settings for Vessels</b>) to see ranges and the receiver on the map.' : '';
+    box.hidden = mode !== 'water' || !!home();
+    paint(box, 'Set the antenna location (Labs → Radios → <b>Settings for Vessels</b>) to see what passes by, ranges, and the receiver on the map.');
     return;
   }
-  box.hidden = false;
+  box.hidden = mode !== 'water';
   const waiting = RADIOS.find(r => r.state === 'waiting' || r.state === 'backoff' || r.state === 'starting');
-  box.innerHTML = waiting
-    ? `Radio <b>${esc(waiting.name)}</b>: ${esc(waiting.state === 'starting' ? 'starting AIS-catcher…' : waiting.error || waiting.state)}`
-    : 'No radio is listening for AIS. Press <b>R</b> to open the radios and set <b>Used by → Vessels</b> on an RTL-SDR or HackRF with an antenna for 162 MHz.';
+  paint(box, waiting
+    ? `Radio <b>${esc(Diphy.radioName(waiting.name))}</b>: ${esc(waiting.state === 'starting' ? 'starting AIS-catcher…' : waiting.error || waiting.state)}`
+    : 'No radio is listening for AIS. Press <b>R</b> to open the radios and set <b>Used by → Vessels</b> on an RTL-SDR or HackRF with an antenna for 162 MHz.');
 }
 
-// ---------------------------------------------------------------- selection and detail
-let DETAIL = null;   // /api/vessels/{mmsi} or /api/passages/{id}
-let detailPassage = null;
-let detailTimer = null;
-
-async function select(mmsi, passageID) {
-  selected = mmsi;
-  detailPassage = passageID || null;
-  clearInterval(detailTimer);
-  await loadDetail(true);
-  if (!passageID) detailTimer = setInterval(() => loadDetail(false), 10000);
-  render();
-}
-function unselect() {
-  selected = null; DETAIL = null; detailPassage = null;
-  clearInterval(detailTimer);
-  selTrack?.remove(); selTrack = null;
-  $('detail').hidden = true;
-  render();
-}
-
-async function loadDetail(zoom) {
-  if (!selected) return;
-  try {
-    DETAIL = detailPassage ? await getJSON(`api/passages/${detailPassage}`) : await getJSON(`api/vessels/${selected}`);
-  } catch (e) { DETAIL = { error: e.message }; }
-  drawTrack(zoom);
-  renderDetail();
-}
-
-function drawTrack(zoom) {
-  selTrack?.remove(); selTrack = null;
-  const pts = (DETAIL?.track || []).map(p => [p.lat, p.lon]);
-  const live = LIVE.vessels.find(v => v.mmsi === selected);
-  if (!detailPassage && live?.lat != null) pts.push([live.lat, live.lon]);
-  if (pts.length > 1) {
-    selTrack = L.polyline(pts, { color: token('--primary') || '#2196f3', weight: 3, opacity: .9 }).addTo(map);
-    if (zoom && detailPassage) map.fitBounds(selTrack.getBounds(), { padding: [40, 40], maxZoom: 13 });
-  }
-  if (zoom && !detailPassage && live?.lat != null && !map.getBounds().contains([live.lat, live.lon])) map.panTo([live.lat, live.lon]);
-}
-
-function renderDetail() {
-  const box = $('detail');
-  if (!selected) { box.hidden = true; return; }
-  box.hidden = false;
-  if (DETAIL?.error) { box.innerHTML = `<div class="d-top"><h2>${esc(mmsi9(selected))}</h2><button id="d-close" aria-label="Close">✕</button></div><p class="d-note">${esc(DETAIL.error)}</p>`; return; }
-  const live = detailPassage ? null : LIVE.vessels.find(v => v.mmsi === selected);
-  const stored = DETAIL?.vessel || {};
-  const ps = detailPassage ? DETAIL?.passage : null;
-  const v = { mmsi: selected, ...stored, ...(live || {}) };
-  const name = ps ? (ps.name || nameOf(v)) : nameOf(v);
-  const size = v.length ? `${v.length} × ${v.beam || '?'} m` : '–';
-  const desc = [v.type_name, CLASS_DESC[v.class]].filter(Boolean).join(' · ');
-  const cells = ps ? [
-    ['Started', fmtTime(ps.start)], ['Lasted', dur(ps.start, ps.end)], ['Destination', ps.destination || '–'],
-    ['Top speed', ps.max_speed_kn ? `${ps.max_speed_kn.toFixed(1)} kn` : '–'], ['Max range', ps.max_range_km ? `${Math.round(ps.max_range_km)} km` : '–'],
-    ['Size', size], ['Messages', fmtInt(ps.messages)], ['Positions', fmtInt(ps.positions)], ['Radios', ps.radios || '–'],
-  ] : isStation(v) ? [
-    ['MMSI', mmsi9(v.mmsi)], ['Country', v.country || '–'], ['Range', v.range_km != null ? `${v.range_km.toFixed(1)} km` : '–'],
-    ['Position', v.lat != null ? `${v.lat.toFixed(4)}, ${v.lon.toFixed(4)}` : 'none'],
-    ['Signal', v.signal ? `${v.signal.toFixed(1)} dB` : '–'], ['Messages', fmtInt(v.messages)],
-  ] : [
-    ['Status', v.status_text || '–'], ['Speed', v.sog != null ? `${v.sog.toFixed(1)} kn` : '–'],
-    ['Course', v.cog != null ? `${Math.round(v.cog)}°` : '–'], ['Heading', v.heading != null ? `${v.heading}°` : '–'],
-    ['Destination', v.destination || '–'], ['ETA (UTC)', v.eta || '–'],
-    ['Size', size], ['Draught', v.draught ? `${v.draught.toFixed(1)} m` : '–'], ['Call sign', v.callsign || '–'],
-    ['MMSI', mmsi9(v.mmsi)], ['IMO', v.imo || '–'], ['Range', v.range_km != null ? `${v.range_km.toFixed(1)} km` : '–'],
-    ['Position', v.lat != null ? `${v.lat.toFixed(4)}, ${v.lon.toFixed(4)}` : 'none'],
-    ['Signal', v.signal ? `${v.signal.toFixed(1)} dB` : '–'], ['Messages', fmtInt(v.messages)],
-  ];
-  const passages = DETAIL?.passages || [];
-  box.innerHTML = `<div class="d-top"><h2 title="${esc(name)}">${esc(name)}</h2>
-      <span class="sub">${flagOf(v.country_code) ? `<span class="flag">${flagOf(v.country_code)}</span>` : ''}${esc(v.country || mmsi9(v.mmsi))}</span>
-      ${v.distress ? '<span class="emergency-badge">distress beacon</span>' : ''}
-      <button id="d-close" aria-label="Close" title="Close (Esc)">✕</button></div>
-    <div class="d-desc">${esc(desc || (ps ? 'Stored passage' : ''))}</div>
-    <dl class="d-grid">${cells.map(([k, val]) => `<div><dt>${esc(k)}</dt><dd title="${esc(val)}">${esc(val)}</dd></div>`).join('')}</dl>
-    <div class="d-note">${ps ? `Track: ${(DETAIL.track || []).length} stored positions.` :
-      `${live ? `Heard by ${esc((live.radios || []).join(', '))} · since ${esc(fmtTime(live.first_seen))}` : 'Not heard in the last 15 minutes.'}` +
-      (stored.passages ? ` · ${stored.passages} passage${stored.passages === 1 ? '' : 's'} since ${esc(fmtTime(stored.first_seen))}` : '')}</div>
-    ${passages.length > 1 ? `<details class="d-flights"><summary>Earlier passages (${passages.length - 1})</summary><ul>${passages.slice(1).map(p =>
-      `<li data-passage="${p.id}">${esc(fmtTime(p.start))} · ${dur(p.start, p.end)}${p.destination ? ` · to ${esc(p.destination)}` : ''}${p.max_range_km ? ` · ${Math.round(p.max_range_km)} km` : ''}</li>`).join('')}</ul></details>` : ''}`;
-}
-
-$('detail').addEventListener('click', e => {
-  if (e.target.closest('#d-close')) return unselect();
-  const li = e.target.closest('li[data-passage]');
-  if (li) select(selected, Number(li.dataset.passage));
-});
-
-// ---------------------------------------------------------------- history
-let histTimer = null;
-async function loadHistory() {
-  const q = $('q-hist').value.trim(), hours = $('h-hours').value;
-  let j;
-  try { j = await getJSON(`api/passages?hours=${hours}&q=${encodeURIComponent(q)}`); }
-  catch (e) { $('hist-hint').hidden = false; $('hist-hint').textContent = 'Could not load passages: ' + e.message; return; }
-  $('t-hist').textContent = j.passages.length ? `· ${j.passages.length}` : '';
-  $('hist-rows').innerHTML = j.passages.map(p => `<tr class="ac${p.id === detailPassage ? ' sel' : ''}" data-mmsi="${p.mmsi}" data-passage="${p.id}" tabindex="0">
-      <td class="nm"><span class="swatch" style="background:${typeColor(p)}"></span><span class="flag">${flagOf(p.country_code)}</span><span class="cs">${esc(p.name || nameOf(p))}</span>
-        ${p.open ? ' <span class="sub">· live</span>' : ''}</td>
-      <td class="ty">${esc(p.type_name || CLASS_NAME[p.class] || '')}</td>
-      <td>${esc(fmtTime(p.start))} <span class="sub">${dur(p.start, p.end)}</span></td>
-      <td class="num">${p.max_speed_kn ? p.max_speed_kn.toFixed(1) : '–'}</td>
-      <td class="num">${p.max_range_km ? Math.round(p.max_range_km) : '–'}</td></tr>`).join('');
-  $('hist-hint').hidden = j.passages.length > 0;
-  $('hist-hint').textContent = q ? 'No passages match.' : 'No passages in this period yet.';
-}
-
-function showTab(which) {
-  const live = which === 'live';
-  $('tab-live').setAttribute('aria-selected', String(live));
-  $('tab-hist').setAttribute('aria-selected', String(!live));
-  $('pane-live').hidden = !live;
-  $('pane-hist').hidden = live;
-  clearInterval(histTimer);
-  if (!live) { loadHistory(); histTimer = setInterval(loadHistory, 30000); }
-}
-$('tab-live').onclick = () => showTab('live');
-$('tab-hist').onclick = () => showTab('hist');
-let qTimer;
-$('q-hist').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(loadHistory, 250); });
-$('h-hours').addEventListener('change', loadHistory);
-$('q-live').addEventListener('input', () => renderList(LIVE.vessels.filter(shown)));
-
-function rowAction(e) {
-  const tr = e.target.closest('tr[data-mmsi]');
-  if (!tr) return;
-  const mmsi = Number(tr.dataset.mmsi);
-  if (tr.dataset.passage) select(mmsi, Number(tr.dataset.passage)).then(loadHistory);
-  else if (mmsi === selected && !detailPassage) unselect();
-  else select(mmsi);
-}
-for (const id of ['live-rows', 'hist-rows']) {
-  $(id).addEventListener('click', rowAction);
-  $(id).addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); rowAction(e); } });
-}
-for (const th of document.querySelectorAll('#pane-live th[data-sort]')) {
-  th.addEventListener('click', () => {
-    if (sortKey === th.dataset.sort) sortDir = -sortDir; else { sortKey = th.dataset.sort; sortDir = 1; }
-    renderList(LIVE.vessels.filter(shown));
-  });
-}
-
-// ---------------------------------------------------------------- radios dropdown
 const radioPill = $('radio-pill'), radioPop = $('radio-pop');
 async function loadRadios() {
   try { RADIOS = (await getJSON('api/radios')).radios; } catch { return; }
@@ -638,31 +1027,65 @@ function fitAll() {
   if (pts.length === 1) map.setView(pts[0], 11);
   else if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 13 });
 }
+function setFollow(on) {
+  follow = on;
+  const v = liveOf(selected);
+  if (on && v?.lat != null) map.setView([v.lat, v.lon], Math.max(map.getZoom(), 13));
+  renderCard();
+}
 $('fit').onclick = fitAll;
-$('opt-labels').onchange = render;
-$('opt-trails').onchange = render;
-$('opt-stations').onchange = render;
+$('opt-labels').onchange = $('opt-trails').onchange = $('opt-stations').onchange = render;
+document.addEventListener('click', e => {
+  const p = e.target.closest('[data-mmsi]');
+  if (p) select(+p.dataset.mmsi, p.dataset.passage ? +p.dataset.passage : null);
+  else if (e.target.closest('[data-back]')) unselect();
+  else if (e.target.closest('#c-follow')) setFollow(!follow);
+  else if (e.target.closest('#c-back')) tellMe();
+});
+map.on('click', () => { if (mode === 'water' && selected) unselect(); });
+map.on('dragstart', () => { if (follow) setFollow(false); });
 document.addEventListener('keydown', e => {
   if (e.target.closest('.howto')) return; // the guide handles its own keys
-  if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
-  if (e.key === 'Escape') { if (!radioPop.hidden) toggleRadios(false); else if (selected) unselect(); }
-  else if (e.key === 'f' || e.key === 'F') fitAll();
-  else if (e.key === 'l' || e.key === 'L') { $('opt-labels').checked = !$('opt-labels').checked; render(); }
-  else if (e.key === '/') { e.preventDefault(); showTab('live'); $('q-live').focus(); }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.matches('input:not([type="range"]), select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
+  const key = e.key.toLowerCase();
+  if (key === 'escape') { if (!radioPop.hidden) toggleRadios(false); else if (mode === 'water' && selected) unselect(); }
+  else if (key === ' ' && mode === 'replay' && !e.target.closest('button, summary, a')) { e.preventDefault(); replay.play(!replay.playing); }
+  else if (key === '/') {
+    e.preventDefault();
+    if (mode === 'collection') { if (collTab !== 'ships') openShips({}); $('q-ships').focus(); }
+    else if (mode === 'replay') { $('d-list').firstElementChild.open = true; $('q-day').focus(); }
+    else { if (selected) { cameFrom = 'water'; unselect(); } renderWater.touched = true; $('rest-wrap').open = true; $('q-live').focus(); }
+  }
+  else if (mode !== 'water') return;
+  else if (key === 'f') fitAll();
+  else if (key === 'l') { $('opt-labels').checked = !$('opt-labels').checked; render(); }
 });
-map.on('click', () => { if (selected) unselect(); });
+(function resizer() { // drag, or the arrow keys; a double-click resets it
+  const h = $('aside-resizer'), KEY = 'vessels.side', side = $('side');
+  const set = w => { w = Math.max(300, Math.min(640, innerWidth - 320, w)); side.style.width = w + 'px'; try { localStorage.setItem(KEY, w); } catch { /* not remembered */ } map.invalidateSize(); };
+  const w0 = (() => { try { return +localStorage.getItem(KEY); } catch { return 0; } })();
+  if (w0) side.style.width = w0 + 'px';
+  h.onpointerdown = e => { h.setPointerCapture(e.pointerId); h.classList.add('drag'); h.onpointermove = m => set(innerWidth - m.clientX); };
+  h.onpointerup = h.onpointercancel = () => { h.classList.remove('drag'); h.onpointermove = null; };
+  h.ondblclick = () => set(380);
+  h.onkeydown = e => { const d = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (d) { e.preventDefault(); set(side.offsetWidth + d); } };
+})();
+
+legend();
+Diphy.onTheme(() => { legend(); drawReceivers(); drawTrack(false); render(); for (const p of DAY?.passages || []) p.color = null; replay.repaint(); });
 
 // Poll while the page is visible.
-let pollTimer = null, radioTimer = null;
+let timers = null;
 function startPolling() {
-  if (pollTimer) return;
-  poll(); loadRadios();
-  pollTimer = setInterval(poll, 2000);
-  radioTimer = setInterval(loadRadios, 5000);
+  if (timers) return;
+  poll(); loadRadios(); loadCollection();
+  timers = [setInterval(poll, 2000), setInterval(loadRadios, 5000), setInterval(loadCollection, 5 * 60000)];
 }
-function stopPolling() { clearInterval(pollTimer); clearInterval(radioTimer); pollTimer = radioTimer = null; }
+function stopPolling() { for (const t of timers || []) clearInterval(t); timers = null; replay.play(false); }
 document.addEventListener('visibilitychange', () => document.hidden ? stopPolling() : startPolling());
 startPolling();
+if (location.hash) show(location.hash.slice(1));
 </script>
 </body>
 </html>

@@ -48,6 +48,7 @@ type Passage struct {
 	End         time.Time `gorm:"index" json:"end"`
 	Messages    int64     `json:"messages"`
 	Positions   int       `json:"positions"`
+	Draught     float64   `json:"draught"` // m, the last one reported (0: none, or a passage from before it was kept)
 	MaxSpeedKn  float64   `json:"max_speed_kn"`
 	MaxRangeKm  float64   `json:"max_range_km"`
 	MaxSignal   float64   `json:"max_signal"`

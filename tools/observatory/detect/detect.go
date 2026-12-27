@@ -30,6 +30,7 @@ type Detection struct {
 	Lo, Hi     float64
 	PeakBinIdx int
 	Burst      bool // found only by the max detector: on for a small part of the look
+	Wide       bool // a whole wide carrier, put together by Join
 }
 
 const (
@@ -122,7 +123,7 @@ func Find(s *Sweep, floor []float32, threshold float64) []Detection {
 				break
 			}
 		}
-		for _, r := range split(s.P, a, b) {
+		for _, r := range split(s.P, a, b, splitDb) {
 			out = append(out, measure(s, floor, r[0], r[1]))
 		}
 		i = b
@@ -135,9 +136,9 @@ const (
 	obwDb   = 26 // occupied bandwidth: span within this many dB of the peak
 )
 
-// split breaks a run at valleys at least splitDb below the lower of the peaks on
+// split breaks a run at valleys at least dip (dB) below the lower of the peaks on
 // either side, so adjacent channels (e.g. FM stations) are reported separately.
-func split(p []float32, a, b int) [][2]int {
+func split(p []float32, a, b int, dip float64) [][2]int {
 	if b-a < 2 {
 		return [][2]int{{a, b}}
 	}
@@ -157,7 +158,7 @@ func split(p []float32, a, b int) [][2]int {
 		}
 		right[i] = m
 	}
-	best, depth := -1, float64(splitDb)
+	best, depth := -1, dip
 	for i := 1; i < n-1; i++ {
 		v := float64(p[a+i])
 		if math.IsNaN(v) {
@@ -170,7 +171,7 @@ func split(p []float32, a, b int) [][2]int {
 	if best < 0 {
 		return [][2]int{{a, b}}
 	}
-	return append(split(p, a, a+best-1), split(p, a+best+1, b)...)
+	return append(split(p, a, a+best-1, dip), split(p, a+best+1, b, dip)...)
 }
 
 func measure(s *Sweep, floor []float32, a, b int) Detection {

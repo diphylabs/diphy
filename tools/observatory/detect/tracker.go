@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"math/bits"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -186,12 +187,45 @@ func (t *Tracker) nearest(fc, bw, step float64) int {
 			continue
 		}
 		s := &t.tracks[j].m
+		if narrower(bw, s) {
+			continue // in the place of a wide carrier, not the carrier
+		}
 		d := math.Abs(s.CenterHz - fc)
 		if d <= math.Max(s.BandwidthHz, bw)/2+1.5*step && d < bestD {
 			best, bestD = j, d
 		}
 	}
 	return best
+}
+
+// narrower reports whether an emission bw wide is too narrow to be s, a wide carrier.
+func narrower(bw float64, s *model.Signal) bool {
+	return bw < s.BandwidthHz/2 && ident.WideCarrier(s.CenterHz, s.BandwidthHz)
+}
+
+// match returns the index of the track that d is of, or -1; piece says that it is part
+// of a wide carrier that is on the air, seen in a sweep that did not show it whole.
+func (t *Tracker) match(d Detection, step float64) (j int, piece bool) {
+	if d.Wide {
+		// The nearest of about its width: what was tracked inside it are pieces.
+		j, best := -1, math.Inf(1)
+		for i, tr := range t.tracks {
+			s := &tr.m
+			if off := math.Abs(s.CenterHz - d.Fc); off <= d.Bw/4 && off < best && s.BandwidthHz >= d.Bw/2 && s.BandwidthHz <= 2*d.Bw {
+				j, best = i, off
+			}
+		}
+		return j, false
+	}
+	if j = t.nearest(d.Fc, d.Bw, step); j >= 0 {
+		return j, false
+	}
+	for _, tr := range t.tracks {
+		if s := &tr.m; s.Active && math.Abs(s.CenterHz-d.Fc) <= s.BandwidthHz/2 && narrower(d.Bw, s) {
+			return -1, true
+		}
+	}
+	return -1, false
 }
 
 // HandleFrame updates tracks from one processed sweep.
@@ -217,7 +251,10 @@ func (t *Tracker) HandleFrame(f Frame) {
 	hit := map[*track]bool{}
 	candHit := map[*candidate]bool{}
 	for _, d := range f.Detections {
-		j := t.nearest(d.Fc, d.Bw, f.Step)
+		j, piece := t.match(d, f.Step)
+		if piece {
+			continue
+		}
 		// A signal in the Logbook is followed wherever it is; anything else inside what is followed.
 		if !t.inLocks(d.Fc) && (j < 0 || !t.tracks[j].m.Logged) {
 			continue
@@ -229,6 +266,11 @@ func (t *Tracker) HandleFrame(f Frame) {
 				t.update(tr, d, dev, now)
 			}
 			continue
+		}
+		if d.Wide { // its pieces, from sweeps that did not show it whole, are not signals
+			t.cands = slices.DeleteFunc(t.cands, func(c *candidate) bool {
+				return c.hits >= 0 && !candHit[c] && c.d.Bw < d.Bw/2 && c.d.Fc >= d.Lo && c.d.Fc <= d.Hi
+			})
 		}
 		if c := t.matchCandidate(d, f.Step); c != nil {
 			if candHit[c] {

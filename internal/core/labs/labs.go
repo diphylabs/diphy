@@ -159,7 +159,7 @@ var Catalog = []Tool{
 		Uses: []string{"Motus", "RTL-SDR", "HackRF"}, Covers: "150.09M-150.11M", Hears: []string{"wildlife"}},
 	{ID: "science", Name: "Science", Group: "Analyse", Status: Offline, Path: "/tools/science/", Icon: "dish", Experimental: true,
 		Summary: "Hydrogen line, meteor echoes and the ionosphere, measured over time.", Range: "HF – 1420 MHz",
-		Uses: []string{"astropy", "RTL-SDR", "HackRF"}},
+		Uses: []string{"astropy", "RTL-SDR", "HackRF"}, Hears: []string{"measurement"}},
 	{ID: "exposure", Name: "Exposure", Group: "Monitor", Status: Offline, Path: "/tools/exposure/", Icon: "gauge",
 		Summary: "Estimated cellular field around the antenna, against the EU, US and Chinese limits.", Range: "700 – 2000 MHz",
 		Uses: []string{"Observatory sweeps"}, Radioless: true},

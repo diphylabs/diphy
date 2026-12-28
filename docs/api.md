@@ -67,6 +67,7 @@ The Receiver, under `/tools/receiver/`:
 | | |
 |---|---|
 | `GET /api/radios` | the radios assigned to the Receiver, their state and listeners, whether OpenWebRX+ is up, and the bookings on now |
+| `GET /api/spacings` | how channels are spaced in each band (`lo`, `hi`, `name`, `step`, `base`: one of the channels, 0 when they are multiples of the step, `view`: how much the page shows on arriving, all in Hz) |
 | `GET /api/channels`, `POST /api/channels` | the channels saved to the Logbook; save or change one: `{"freq_hz", "lo_hz", "hi_hz", "mode", "decoder", "name", "log_decodes", "log_recordings"}` |
 | `POST /api/channels/recording?key=&freq=&start=` | keep a WAV recording (the body) on a saved channel |
 | `GET /api/recordings/{file}` | a kept recording (WAV), or a picture a booking received (PNG) |

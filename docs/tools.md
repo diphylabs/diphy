@@ -229,11 +229,13 @@ A question that names something the Logbook knows, such as "listen to Klara Radi
 
 1. In Labs, set **Used by → Receiver** on a radio. Under **Settings for Receiver** you can set the start frequency and mode, sample rate (the width of the waterfall), gain, and antenna location.
 2. **Tuning:**
-   - Pick a band preset (FM broadcast, airband, 2 m and APRS, marine VHF, AIS, 70 cm, PMR446, ISM 433/868, CB, 20/40/80 m with FT8, medium wave), or click, drag or scroll on the waterfall.
+   - Pick a band preset (FM broadcast, airband, 2 m and APRS, marine VHF, AIS, 70 cm, PMR446, ISM 433/868, CB, 20/40/80 m with FT8, medium wave), or click a signal on the waterfall: the dial goes to its middle, or to the nearest channel where there is no signal.
    - Scroll on a digit of the frequency display to change that digit, or click it to type a frequency. A frequency outside the waterfall retunes the radio.
-   - Choose the tuning step (Ctrl+←/→ change it). Zoom with ↑/↓, Ctrl+wheel or the zoom buttons; a zoomed view follows the channel.
-   - Drag the passband's edges to resize it and its middle to move it, or type the edges.
-   - `[` and `]` jump to the previous or next signal; PageUp and PageDown move the radio's centre.
+   - Scroll to tune: about 20 notches cross what is in view, at any zoom, and always land on a channel (Shift: one channel a notch, like ←/→). The step is the band's channel spacing (**Auto**: 100 kHz in FM broadcast, 8.33 kHz in the airband, 12.5 kHz on PMR446…, region 1), or one you choose (Ctrl+←/→); another band starts from Auto again.
+   - Zoom with ↑/↓, Ctrl+wheel, a pinch or the zoom buttons. The waterfall keeps what it has heard, and a strip on top shows everything the radio hears with the part in view framed.
+   - Drag the waterfall (or swipe sideways) to look around without tuning; **Back to…** returns to the dial. Past what the radio hears it moves the radio, unless someone else is listening too.
+   - Drag the passband's edges to resize it (on the tuner bar under the waterfall, its middle moves it), or type the edges.
+   - **Next signal** (`]`, and `[` for the previous one) jumps from signal to signal; PageUp and PageDown move the radio's centre.
    - Links open the Receiver tuned: `/tools/receiver/?f=121.5&mode=am` (MHz; add `&dec=bpsk31` for a decoder). The address bar follows as you tune, and **Copy link** copies it. The **Home** band is where the radio's Labs settings start it.
 3. **Listening:** **Listen** starts the audio. Next to it are mute (Space), volume, squelch with **Auto** (A) and **Off** (D), noise reduction (N), and a recorder (R) that saves the audio as a WAV file (or keeps it in the Logbook, below). The S-meter shows the channel level, with the squelch marked in red.
 4. **Waterfall** (in **View**): colours from the signal palette, floor and top levels (`,` `.` `<` `>`), auto now (Z) or continuously (X), and toggles for the spectrum (V) and the band plan and bookmarks (B).

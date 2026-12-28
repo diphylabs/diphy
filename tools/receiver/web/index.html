@@ -86,16 +86,22 @@
   #band-name { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* The display stack: spectrum, waterfall (newest line at the bottom), tuner bar, scale. */
-  .stack { flex: 1; position: relative; min-height: 0; background: var(--cv-plot-bg); --spec-h: 24%; --tuner-h: 22px; --axis-h: 60px; --foot-h: calc(var(--tuner-h) + var(--axis-h)); }
+  .stack { flex: 1; position: relative; min-height: 0; background: var(--cv-plot-bg); --nav-h: 0px; --spec-h: 24%; --tuner-h: 22px; --axis-h: 60px; --foot-h: calc(var(--tuner-h) + var(--axis-h)); }
   .stack.nospec { --spec-h: 0px; }
+  .stack.zoomed { --nav-h: 20px; } /* zoomed in: everything the radio hears, in a strip on top */
   .stack canvas { position: absolute; left: 0; width: 100%; display: block; }
-  #spec { top: 0; height: var(--spec-h); }
-  #wf { top: var(--spec-h); height: calc(100% - var(--spec-h) - var(--foot-h)); image-rendering: pixelated; }
-  #ovl { top: 0; height: calc(100% - var(--foot-h)); cursor: crosshair; touch-action: none; }
+  #nav { top: 0; height: var(--nav-h); cursor: pointer; touch-action: none; }
+  .stack:not(.zoomed) #nav { display: none; }
+  #spec { top: var(--nav-h); height: var(--spec-h); }
+  #wf { top: calc(var(--nav-h) + var(--spec-h)); height: calc(100% - var(--nav-h) - var(--spec-h) - var(--foot-h)); image-rendering: pixelated; background: var(--cv-wf-bg); }
+  #ovl { top: var(--nav-h); height: calc(100% - var(--nav-h) - var(--foot-h)); cursor: crosshair; touch-action: pan-y; } /* a finger moves along the band; up and down scrolls the page */
   #tuner { bottom: var(--axis-h); height: var(--tuner-h); cursor: pointer; touch-action: none; z-index: 2; }
   #axis { bottom: 0; height: var(--axis-h); cursor: pointer; z-index: 2; }
   #ovl.edge, #tuner.edge { cursor: ew-resize; }
-  #ovl.move, #tuner.move { cursor: grab; }
+  #tuner.move { cursor: grab; }
+  #ovl.pan { cursor: grabbing; }
+  #back { position: absolute; z-index: 3; left: 50%; top: 38%; transform: translateX(-50%); font-variant-numeric: tabular-nums; }
+  #back[hidden] { display: none; }
   #banner { position: absolute; z-index: 5; left: 50%; top: 40%; transform: translate(-50%, -50%); max-width: min(520px, calc(100% - 32px));
     background: var(--panel); border: 1px solid var(--line-hi); border-radius: 10px; padding: 12px 16px; box-shadow: 0 8px 24px var(--shadow); }
   #banner[hidden] { display: none; }
@@ -259,6 +265,7 @@
     #bands-btn { width: 100%; } #band-name { flex: 1; text-align: left; max-width: none; }
     .tool-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .tool-btn { min-height: 30px; }
+    .tuned { flex-wrap: wrap; row-gap: 6px; } .tuned > .seg { flex: none; }
     .head-tools .pop-wrap { position: static; }
     .scope-head .pop { left: 8px; right: 8px; width: auto; }
     #mode-note { display: none; }
@@ -337,7 +344,8 @@ Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.g
         <button type="button" id="dial" title="Tuned frequency: scroll on a digit to change it, click or press Enter to type one" aria-label="Tuned frequency"></button>
         <input id="dial-edit" hidden aria-label="Tuned frequency in MHz" inputmode="decimal" />
         <span class="unit">MHz</span>
-        <select id="step" aria-label="Tuning step" title="Tuning step (Ctrl+←/→)"></select>
+        <select id="step" aria-label="Tuning step" title="Tuning step: Auto is the channel spacing of the band (Ctrl+←/→)"></select>
+        <div class="seg" role="group" aria-label="Signals"><button id="seek-prev" title="Previous signal ([)" aria-label="Previous signal">‹</button><button id="seek-next" title="Next signal (])">Next signal ›</button></div>
         <span id="mode-note" aria-live="off"></span>
       </div>
       <div class="head-tools">
@@ -367,13 +375,14 @@ Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.g
         </div>
         <a class="tool-btn" id="bk-btn" href="/planner/?book=receiver" title="Have a radio record or decode this at a set time">
           <svg class="ico" aria-hidden="true"><use href="#i-plan" /></svg><span class="tool-word">Schedule</span><i id="bk-dot" role="img" aria-label="A task is on" hidden></i></a>
-        <div class="seg" role="group" aria-label="Zoom"><button id="zoom-out" title="Zoom out (↓)" aria-label="Zoom out">−</button><button id="zoom-lvl" disabled class="num" style="min-width:42px">×1</button><button id="zoom-in" title="Zoom in (↑)" aria-label="Zoom in">+</button></div>
+        <div class="seg" role="group" aria-label="Zoom"><button id="zoom-out" title="Zoom out (↓)" aria-label="Zoom out">−</button><button id="zoom-lvl" class="num" style="min-width:72px" title="How much is in view. Click to see all the radio hears">–</button><button id="zoom-in" title="Zoom in (↑)" aria-label="Zoom in">+</button></div>
         <button class="tool-btn" id="share" title="Copy a link that opens the Receiver on this frequency and mode"><svg class="ico" aria-hidden="true"><use href="#i-link" /></svg><span class="tool-word">Copy link</span></button>
       </div>
     </div>
     <div class="stack" id="stack">
+      <canvas id="nav" aria-hidden="true" title="All the radio hears; the frame is what is shown below. Click or drag to move it"></canvas>
       <canvas id="spec" aria-hidden="true"></canvas><canvas id="wf" aria-hidden="true"></canvas>
-      <canvas id="ovl" role="img" aria-label="Waterfall. Click to tune, drag the passband to move or resize it. From the keyboard: arrow keys tune and zoom, press H for all shortcuts."></canvas>
+      <canvas id="ovl" role="img" aria-label="Waterfall. Click a signal to tune to it, drag to move along the band, scroll to tune. From the keyboard: arrow keys tune and zoom, press H for all shortcuts."></canvas>
       <canvas id="tuner" aria-hidden="true" title="The passband: drag its edges to resize it, its middle to move it; scroll to tune"></canvas>
       <canvas id="axis" aria-hidden="true"></canvas>
       <div id="gate" hidden>
@@ -384,6 +393,7 @@ Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.g
           <button id="gate-skip">Just watch for now</button>
         </div>
       </div>
+      <button id="back" class="primary" hidden></button>
       <div id="banner" hidden></div>
       <div id="toasts" role="status" aria-live="polite"></div>
     </div>
@@ -498,19 +508,20 @@ function sizeCanvas(c) {
 let PAL = null;
 function setPal() { PAL = new Uint8ClampedArray(768); Diphy.colormap().forEach((rgb, i) => PAL.set(rgb, i * 3)); }
 setPal();
-Diphy.onPalette(() => { setPal(); clearWaterfall(); });
+Diphy.onPalette(() => { setPal(); redrawView(); });
 
 // ============================================================ state
 const CFG = {};                          // OpenWebRX+ config, merged from its updates
 let MODES = [], FEATURES = {}, PROFILES = [], BOOKMARKS = { server: [], dial: [] }, BANDS = [], RADIOS = [];
 let demod = null, started = false, ws = null;
 let fft = null, avgDb = null, lvlLo = -110, lvlHi = -40, lvlCont = store.get('lvlCont', true);
-let zoom = 1, viewMid = 0;               // zoom factor and the view's centre (Hz from the radio's centre)
+let zoom = 1, viewMid = 0;               // zoom factor (1: all the radio hears) and the view's centre (Hz from the radio's centre)
 let smeterDb = -150;
 let showSpec = store.get('spec', true), showBands = store.get('bands', true);
 const AUDIO_RATE = 12000, HD_RATE = 48000;
 const STEPS = [1, 10, 50, 100, 500, 1000, 2500, 5000, 6250, 8330, 9000, 10000, 12500, 25000, 50000, 100000, 1000000];
-let step = 1000;
+let SPACINGS = [], stepSel = 'auto';     // the channels of each band, and the step chosen ('auto', or Hz)
+let listeners = 1;                       // people on this receiver, this page included
 let secCfg = null, secOffset = 1500;     // the decoder's own waterfall and the signal picked on it
 
 // ============================================================ radios
@@ -602,11 +613,22 @@ function renderBands() {
     `<div class="band-group"><h3>${esc(g === 'Home' ? 'Start here' : g)}</h3><div class="chips">${btns.join('')}</div></div>`).join('')
     || '<p class="hint">No bands yet: the receiver is starting.</p>';
   const now = mine.find(p => p.id === cur);
-  $('band-name').textContent = now ? label(now) : 'Bands';
+  presetName = now ? label(now) : '';
+  renderBandName();
+}
+// The button names the preset while the dial is in its band, then the band the dial is in.
+let presetName = '', presetHz = 0;
+function renderBandName() {
+  const f = demod && CFG.center_freq ? dialHz() : 0, here = spacingAt(f), home = spacingAt(presetHz);
+  const inPreset = !f || (here || home ? here === home : Math.abs(f - presetHz) < CFG.samp_rate);
+  const name = inPreset && presetName || here?.name || 'Bands';
+  if ($('band-name').textContent !== name) $('band-name').textContent = name;
 }
 $('band-list').addEventListener('click', e => {
   const b = e.target.closest('[data-p]'); if (!b) return;
-  stopScan(); send({ type: 'selectprofile', params: { profile: b.dataset.p } });
+  stopScan();
+  if (b.dataset.p === `${CFG.sdr_id}|${CFG.profile_id}` && presetHz) { tuneTo(presetHz); showBand(presetHz); } // already on it: back to its start
+  else send({ type: 'selectprofile', params: { profile: b.dataset.p } });
   togglePop('bands-btn', false);
 });
 
@@ -651,7 +673,7 @@ function onText(raw) {
     case 'dial_frequencies': BOOKMARKS.dial = m.value; drawAxis(); break;
     case 'bands': BANDS = m.value; drawAxis(); break;
     case 'smeter': onSmeter(m.value); break;
-    case 'clients': $('st-users').textContent = m.value; break;
+    case 'clients': listeners = +m.value || 1; $('st-users').textContent = m.value; break;
     case 'cpuusage': $('st-cpu').textContent = `${Math.round(m.value * 100)} %`; break;
     case 'temperature': $('st-temp-wrap').hidden = !m.value; $('st-temp').textContent = `${Math.round(m.value)} °C`; break;
     case 'metadata': onMeta(m.value); break;
@@ -666,14 +688,14 @@ function onText(raw) {
 
 function onConfig(c) {
   const profileChanged = ('sdr_id' in c && c.sdr_id !== CFG.sdr_id) || ('profile_id' in c && c.profile_id !== CFG.profile_id);
-  const moved = ('center_freq' in c && c.center_freq !== CFG.center_freq) || ('samp_rate' in c && c.samp_rate !== CFG.samp_rate);
+  const rateChanged = 'samp_rate' in c && c.samp_rate !== CFG.samp_rate;
+  const moved = ('center_freq' in c && c.center_freq !== CFG.center_freq) || rateChanged;
+  const was = CFG.center_freq || 0;
   Object.assign(CFG, c);
-  if (moved) { avgDb = null; clearWaterfall(); }
-  if (moved && carry !== null && demod && !profileChanged) {
-    demod.offset = Math.max(-CFG.samp_rate / 2, Math.min(CFG.samp_rate / 2, carry - CFG.center_freq)); viewMid = demod.offset; pushDsp();
-  }
-  if (moved) carry = null;
-  if ('tuning_step' in c && (profileChanged || !demod)) setStep(+c.tuning_step || 1000);
+  if (moved) avgDb = null;
+  if (rateChanged) hist.count = 0;
+  if (moved && demod && !profileChanged) radioMoved(was);
+  if (profileChanged) { pending = null; backTo = null; }
   if ('waterfall_levels' in c && c.waterfall_levels && !lvlCont) { lvlLo = c.waterfall_levels.min; lvlHi = c.waterfall_levels.max; syncLevels(); }
   if (CFG.sdr_id) $('radio').value = CFG.sdr_id;
   if (profileChanged) renderBands();
@@ -682,11 +704,12 @@ function onConfig(c) {
     const mod = CFG.start_mod || 'nfm';
     demod = { mod, digi: '', offset: CFG.start_offset_freq ?? 0, squelch: demod?.squelch ?? -150, nr: demod?.nr ?? 0,
       dmr: 3, service: 0, ...bandpassFor(mod, '') };
-    zoom = 1; viewMid = 0; $('zoom-lvl').textContent = '×1';
+    presetHz = CFG.center_freq + demod.offset;
+    setStep('auto'); showBand(presetHz);
     resetMeta(); clearDecoded(true);
   }
   if (CFG.center_freq && CFG.samp_rate) { $('banner').hidden = true; setPill('ok', 'live'); startDsp(); }
-  renderDemod(); drawAxis(); applyLink();
+  renderDemod(); redrawView(); applyLink();
   renderRxInfo();
   loadRadios();
 }
@@ -729,25 +752,50 @@ function onBinary(buf) {
 }
 
 // ============================================================ waterfall and spectrum (with zoom)
-const specC = $('spec'), axisC = $('axis'), wfC = $('wf'), ovlC = $('ovl'), tunerC = $('tuner');
-function view() { // visible offsets [lo, hi] from the radio's centre
-  const sr = CFG.samp_rate || 1, half = sr / 2 / zoom;
-  const mid = Math.max(-sr / 2 + half, Math.min(sr / 2 - half, viewMid));
-  return [mid - half, mid + half];
+const specC = $('spec'), axisC = $('axis'), wfC = $('wf'), ovlC = $('ovl'), tunerC = $('tuner'), navC = $('nav');
+const spanHz = () => (CFG.samp_rate || 1) / zoom;
+function view() { // visible offsets [lo, hi] from the radio's centre; past its edge only while moving there
+  const half = spanHz() / 2;
+  return [viewMid - half, viewMid + half];
 }
-function setZoom(z, around) {
-  z = Math.max(1, Math.min(32, z));
-  if (z === zoom) return;
-  zoom = z; viewMid = around ?? demod?.offset ?? 0;
-  $('zoom-lvl').textContent = `×${zoom}`;
-  clearWaterfall(); drawSpectrum(); drawAxis(); drawOverlay();
+function clampView() { const room = Math.max(0, ((CFG.samp_rate || 1) - spanHz()) / 2); viewMid = Math.max(-room, Math.min(room, viewMid)); }
+function setView(z, mid) {
+  const max = Math.max(1, (fft?.length || 4096) / 96); // closer than this, a bin of the spectrum is a block
+  zoom = Math.max(1, Math.min(max, z)); if (zoom < 1.02) zoom = 1;
+  viewMid = mid;
+  if (!drag && !panTimer) clampView();
+  redrawView();
 }
+// Zoom, keeping what is at one place on the screen (r: -0.5 left, 0.5 right) where it is: the pointer, or the dial.
+function setZoom(z, r) {
+  if (!CFG.samp_rate) return;
+  if (r === undefined) { r = demod ? (demod.offset - viewMid) / spanHz() : 0; if (Math.abs(r) > 0.5) r = 0; }
+  const f = viewMid + r * spanHz(), max = Math.max(1, (fft?.length || 4096) / 96);
+  z = Math.max(1, Math.min(max, z));
+  setView(z, f - r * CFG.samp_rate / z);
+}
+// Arriving somewhere: as much around it as suits its band, with the dial in the middle.
+function showBand(f) { const v = spacingAt(f)?.view; setView(v ? (CFG.samp_rate || v) / v : 1, f - (CFG.center_freq || 0)); }
 $('zoom-in').onclick = () => setZoom(zoom * 2);
 $('zoom-out').onclick = () => setZoom(zoom / 2);
-function keepInView() { // a zoomed view follows the channel
-  if (zoom === 1 || !demod) return;
-  const [lo, hi] = view(), m = (hi - lo) * 0.1;
-  if (demod.offset < lo + m || demod.offset > hi - m) { viewMid = demod.offset; clearWaterfall(); drawAxis(); }
+$('zoom-lvl').onclick = () => setView(1, 0);
+let drawQueued = false;
+function redrawView() { // the view changed: everything drawn along the frequency axis, once a frame
+  $('zoom-lvl').textContent = CFG.samp_rate ? fmtHz(spanHz(), spanHz() >= 1e6 ? 2 : 0) : '–';
+  $('zoom-out').disabled = zoom === 1;
+  $('stack').classList.toggle('zoomed', zoom > 1);
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => { drawQueued = false; repaintWaterfall(); drawSpectrum(); drawAxis(); drawNav(); renderBack(); });
+}
+function keepInView() { // a zoomed view follows the channel as it nears the edge
+  if (!demod || zoom === 1) return;
+  const [lo, hi] = view(), m = spanHz() * 0.08;
+  if (demod.offset < lo || demod.offset > hi) viewMid = demod.offset;
+  else if (demod.offset < lo + m) viewMid -= lo + m - demod.offset;
+  else if (demod.offset > hi - m) viewMid += demod.offset - hi + m;
+  else return;
+  clampView(); redrawView();
 }
 function binsInView(n) { const sr = CFG.samp_rate || 1, [lo, hi] = view(); return [(lo + sr / 2) / sr * n, (hi + sr / 2) / sr * n]; }
 
@@ -756,11 +804,12 @@ function onFft(db) {
   if (!avgDb || avgDb.length !== n) avgDb = Float32Array.from(db);
   else for (let i = 0; i < n; i++) avgDb[i] += 0.35 * (db[i] - avgDb[i]);
   fft = db;
+  noiseDb = null;
   if (lvlCont) autoLevels(db, 0.1);
-  drawWfRow(db); drawSpectrum();
+  drawWfRow(db); drawSpectrum(); drawNav();
 }
 function autoLevels(db, a) {
-  const [b0, b1] = binsInView(db.length), part = Array.from(db.slice(Math.floor(b0), Math.ceil(b1))).sort((x, y) => x - y);
+  const [b0, b1] = binsInView(db.length), part = Array.from(db.slice(Math.max(0, Math.floor(b0)), Math.max(0, Math.ceil(b1)))).sort((x, y) => x - y);
   if (!part.length) return;
   const floor = part[Math.floor(part.length * 0.2)], top = part[Math.floor(part.length * 0.998)];
   lvlLo += a * ((floor - 6) - lvlLo); lvlHi += a * (Math.max(floor + 30, top + 3) - lvlHi);
@@ -777,21 +826,68 @@ $('lvl-auto').onclick = () => { if (fft) autoLevels(fft, 1); };
 $('lvl-cont').onclick = () => setCont(!lvlCont);
 setCont(lvlCont);
 
-let wfRow = null;
-function clearWaterfall() { const ctx = wfC.getContext('2d'); ctx.fillStyle = token('--cv-wf-bg'); ctx.fillRect(0, 0, wfC.width, wfC.height); }
-function drawWfRow(db) {
-  if (sizeCanvas(wfC)) clearWaterfall();
-  const ctx = wfC.getContext('2d'), w = wfC.width, h = wfC.height, n = db.length, L = PAL;
-  ctx.drawImage(wfC, 0, 1, w, h - 1, 0, 0, w, h - 1); // the newest line is at the bottom, by the tuner bar; time rises
-  if (!wfRow || wfRow.width !== w) wfRow = ctx.createImageData(w, 1);
-  const d = wfRow.data, span = lvlHi - lvlLo || 1, [b0, b1] = binsInView(n), per = (b1 - b0) / w;
-  for (let x = 0; x < w; x++) {
-    const a = Math.floor(b0 + x * per), b = Math.max(a + 1, Math.floor(b0 + (x + 1) * per));
-    let v = -999; for (let i = a; i < b && i < n; i++) v = Math.max(v, db[i]);
-    const k = Math.max(0, Math.min(255, Math.round((v - lvlLo) / span * 255))) * 3;
-    d[x * 4] = L[k]; d[x * 4 + 1] = L[k + 1]; d[x * 4 + 2] = L[k + 2]; d[x * 4 + 3] = 255;
+// The waterfall's last rows, kept as received, so zooming and moving redraw it from them
+// instead of starting over. A row knows the radio's centre, so what two positions of the
+// radio both heard stays in place when it moves.
+const HIST_ROWS = 1200, HIST_DB = 1.5; // levels in 1/1.5 dB from -170 dB
+const hist = { n: 0, count: 0, next: 0, rows: null, centre: new Float64Array(HIST_ROWS) };
+function keepRow(db) {
+  if (hist.n !== db.length) { hist.n = db.length; hist.rows = new Uint8Array(HIST_ROWS * db.length); hist.count = hist.next = 0; }
+  const o = hist.next * hist.n;
+  for (let i = 0; i < hist.n; i++) hist.rows[o + i] = Math.max(0, Math.min(255, (db[i] + 170) * HIST_DB));
+  hist.centre[hist.next] = CFG.center_freq;
+  hist.next = (hist.next + 1) % HIST_ROWS; hist.count = Math.min(HIST_ROWS, hist.count + 1);
+}
+// One kept row, coloured into the pixels d from p on; clear where the radio did not hear.
+function paintRow(k, d, p, w) {
+  const n = hist.n, o = k * n, sr = CFG.samp_rate, L = PAL, [lo, hi] = view(), per = (hi - lo) / sr * n / w;
+  const b0 = (CFG.center_freq + lo - hist.centre[k] + sr / 2) / sr * n, scale = 255 / (lvlHi - lvlLo || 1);
+  for (let x = 0; x < w; x++, p += 4) {
+    const a = Math.floor(b0 + x * per), b = Math.min(n, Math.max(a + 1, Math.floor(b0 + (x + 1) * per)));
+    if (a < 0 || a >= n) { d[p + 3] = 0; continue; }
+    let v = 0; for (let i = a; i < b; i++) if (hist.rows[o + i] > v) v = hist.rows[o + i];
+    const c = Math.max(0, Math.min(255, Math.round((v / HIST_DB - 170 - lvlLo) * scale))) * 3;
+    d[p] = L[c]; d[p + 1] = L[c + 1]; d[p + 2] = L[c + 2]; d[p + 3] = 255;
   }
+}
+let wfRow = null;
+function repaintWaterfall() {
+  sizeCanvas(wfC);
+  const ctx = wfC.getContext('2d'), w = wfC.width, h = wfC.height, rows = Math.min(h, hist.count);
+  ctx.clearRect(0, 0, w, h);
+  if (!rows || !CFG.samp_rate) return;
+  const img = ctx.createImageData(w, rows);
+  for (let y = 0; y < rows; y++) paintRow((hist.next - rows + y + HIST_ROWS) % HIST_ROWS, img.data, y * w * 4, w);
+  ctx.putImageData(img, 0, h - rows);
+}
+function drawWfRow(db) {
+  keepRow(db);
+  if (sizeCanvas(wfC)) return repaintWaterfall();
+  const ctx = wfC.getContext('2d'), w = wfC.width, h = wfC.height;
+  ctx.globalCompositeOperation = 'copy'; // what the radio did not hear is clear, and must stay so
+  ctx.drawImage(wfC, 0, -1); // the newest line is at the bottom, by the tuner bar; time rises
+  ctx.globalCompositeOperation = 'source-over';
+  if (!wfRow || wfRow.width !== w) wfRow = ctx.createImageData(w, 1);
+  paintRow((hist.next - 1 + HIST_ROWS) % HIST_ROWS, wfRow.data, 0, w);
   ctx.putImageData(wfRow, 0, h - 1);
+}
+// Zoomed in: the whole of what the radio hears in a strip, with the part in view framed.
+let navRow = null;
+function drawNav() {
+  if (zoom === 1 || !avgDb || !CFG.samp_rate) return;
+  sizeCanvas(navC);
+  const ctx = navC.getContext('2d'), w = navC.width, h = navC.height, k = dpr(), n = avgDb.length, sr = CFG.samp_rate;
+  if (!navRow || navRow.width !== w || navRow.height !== h) navRow = ctx.createImageData(w, h);
+  const d = navRow.data;
+  for (let x = 0; x < w; x++) {
+    let v = -999; for (let i = Math.floor(x / w * n), b = Math.max(i + 1, Math.floor((x + 1) / w * n)); i < b; i++) v = Math.max(v, avgDb[i]);
+    const c = Math.max(0, Math.min(255, Math.round((v - lvlLo) / (lvlHi - lvlLo || 1) * 255))) * 3;
+    for (let y = 0; y < h; y++) { const p = (y * w + x) * 4; d[p] = PAL[c]; d[p + 1] = PAL[c + 1]; d[p + 2] = PAL[c + 2]; d[p + 3] = 255; }
+  }
+  ctx.putImageData(navRow, 0, 0);
+  const [lo, hi] = view(), x0 = (lo + sr / 2) / sr * w, x1 = Math.max(x0 + 6 * k, (hi + sr / 2) / sr * w);
+  ctx.fillStyle = token('--cv-shade'); ctx.fillRect(0, 0, x0, h); ctx.fillRect(x1, 0, w - x1, h);
+  ctx.strokeStyle = token('--cv-frame'); ctx.lineWidth = 1.5 * k; ctx.strokeRect(x0, k, x1 - x0, h - 2 * k);
 }
 function drawSpectrum() {
   if (!showSpec) return drawOverlay();
@@ -808,11 +904,13 @@ function drawSpectrum() {
     ctx.fillText(`${v} dB`, 4 * k, y(v) - 2 * k);
   }
   const n = avgDb.length, [b0, b1] = binsInView(n), per = (b1 - b0) / w;
+  let on = false;
   ctx.beginPath();
   for (let x = 0; x < w; x++) {
     const a = Math.floor(b0 + x * per), b = Math.max(a + 1, Math.floor(b0 + (x + 1) * per));
+    if (a < 0 || a >= n) { on = false; continue; } // past what the radio hears
     let v = -999; for (let i = a; i < b && i < n; i++) v = Math.max(v, avgDb[i]);
-    x ? ctx.lineTo(x, y(v)) : ctx.moveTo(x, y(v));
+    on ? ctx.lineTo(x, y(v)) : ctx.moveTo(x, y(v)); on = true;
   }
   ctx.strokeStyle = token('--cv-avg'); ctx.lineWidth = 1.2 * k; ctx.stroke();
   drawOverlay();
@@ -897,7 +995,7 @@ axisC.addEventListener('click', e => {
   const r = axisC.getBoundingClientRect(), x = (e.clientX - r.left) * dpr();
   const hit = bookmarkHits.find(b => x >= b.x0 && x <= b.x1);
   stopScan();
-  if (hit) tuneBookmark(hit.m); else setOffset(offAt(e));
+  if (hit) tuneBookmark(hit.m); else setOffset(landing(offAt(e), 0), { still: true });
 });
 function tuneBookmark(m) {
   const mode = modeOf(m.mod);
@@ -925,7 +1023,23 @@ function drawOverlay() {
     for (const x of [xa, xb]) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
     ctx.globalAlpha = 1;
   }
+  drawHover(ctx, w, h, k);
   if (scan.on) { ctx.fillStyle = token('--secondary'); ctx.font = `${11 * k}px "Red Hat Text", ui-sans-serif, system-ui`; ctx.fillText('scanning…', xc + 6 * k, 14 * k); }
+}
+// Under the mouse: where a click would tune to, and the saved channel there.
+let hover = null; // { off, y } while the mouse is over the display
+function drawHover(ctx, w, h, k) {
+  if (!hover || drag || !avgDb) return;
+  const off = landing(hover.off, clickReach()), x = xOfOff(off), f = CFG.center_freq + off, known = channelAt(f)?.name;
+  const text = (f / 1e6).toFixed(4) + (known ? `  ${known}` : '');
+  ctx.save();
+  ctx.strokeStyle = token('--cv-cursor'); ctx.lineWidth = k; ctx.setLineDash([3 * k, 4 * k]);
+  ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); ctx.setLineDash([]);
+  ctx.font = `${12 * k}px "Red Hat Text", ui-sans-serif, system-ui`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const tw = ctx.measureText(text).width + 16 * k, tx = x + 10 * k + tw > w ? x - 10 * k - tw : x + 10 * k, ty = Math.max(4 * k, Math.min(h - 28 * k, hover.y * k - 34 * k));
+  ctx.fillStyle = token('--cv-label-bg'); ctx.beginPath(); ctx.roundRect(tx, ty, tw, 24 * k, 6 * k); ctx.fill();
+  ctx.fillStyle = token('--cv-label-text'); ctx.fillText(text, tx + 8 * k, ty + 12.5 * k);
+  ctx.restore();
 }
 // Tuner bar, under the waterfall: the passband as a trapezoid whose sloped sides are its handles.
 function drawTuner() {
@@ -948,85 +1062,239 @@ function drawTuner() {
 }
 
 // ============================================================ tuning
-function setStep(s) {
-  step = s;
-  if (![...$('step').options].some(o => +o.value === s)) {
-    const opt = document.createElement('option'); opt.value = s; opt.textContent = fmtHz(s, s < 1000 ? 0 : 2); $('step').append(opt);
-  }
-  $('step').value = String(s);
+// The step is the band's channel spacing (Auto), counted from one of its channels, or one chosen by hand.
+const spacingAt = f => SPACINGS.find(b => f >= b.lo && f <= b.hi);
+const MODE_STEP = { wfm: 1e5, nfm: 12500, am: 5000 }; // where no band is known
+const autoStep = () => spacingAt(dialHz())?.step ?? MODE_STEP[demod?.mod] ?? 500;
+function channels() { // [step, a channel to count from]
+  const b = spacingAt(dialHz()), st = stepSel === 'auto' ? autoStep() : stepSel;
+  return [st, b && st === b.step ? b.base : 0];
 }
-$('step').innerHTML = STEPS.map(s => `<option value="${s}">${fmtHz(s, s % 1000 ? (s < 1000 ? 0 : 2) : 0)}</option>`).join('');
-$('step').onchange = () => { step = +$('step').value; };
-setStep(step);
+function snap(f) { const [st, base] = channels(); return Math.round(base + Math.round((f - base) / st) * st); }
+const stepName = s => s < 1000 ? `${s} Hz` : `${+(s / 1000).toFixed(2)} kHz`;
+$('step').innerHTML = '<option value="auto">Auto</option>' + STEPS.map(s => `<option value="${s}">${stepName(s)}</option>`).join('');
+$('step').onchange = () => setStep($('step').value === 'auto' ? 'auto' : +$('step').value);
+function setStep(s) { stepSel = s; $('step').value = String(s); renderStep(); }
+let stepBand; // the band the step was chosen in: another one starts from Auto again
+function renderStep() {
+  if (!demod || !CFG.center_freq) return;
+  const b = spacingAt(dialHz());
+  if (b !== stepBand) { stepBand = b; if (stepSel !== 'auto') { stepSel = 'auto'; $('step').value = 'auto'; } }
+  const t = `Auto: ${stepName(autoStep())}`, o = $('step').options[0];
+  if (o.textContent !== t) o.textContent = t;
+}
 function stepBy(dir) {
-  const opts = [...$('step').options].map(o => +o.value).sort((a, b) => a - b), i = opts.indexOf(step);
-  setStep(opts[Math.max(0, Math.min(opts.length - 1, i + dir))]);
+  const [st] = channels(), i = STEPS.findIndex(s => s >= st - 1), exact = Math.abs(STEPS[i] - st) < 1;
+  setStep(STEPS[Math.max(0, Math.min(STEPS.length - 1, dir > 0 && !exact ? i : i + dir))]);
 }
-function setOffset(off, snap = true) {
+
+// setOffset tunes inside what the radio hears; still leaves the view where it is.
+function setOffset(off, { still = false } = {}) {
   if (!demod || !CFG.samp_rate) return;
-  const abs = snap ? Math.round((CFG.center_freq + off) / step) * step : Math.round(CFG.center_freq + off);
-  demod.offset = Math.max(-CFG.samp_rate / 2, Math.min(CFG.samp_rate / 2, abs - CFG.center_freq));
-  keepInView(); renderDemod(); pushDsp();
+  demod.offset = Math.max(-CFG.samp_rate / 2, Math.min(CFG.samp_rate / 2, Math.round(CFG.center_freq + off) - CFG.center_freq));
+  backTo = null;
+  if (pending) { pending.f = dialHz(); pending.back = null; } // the radio is moving: this is where the dial goes
+  if (!still) keepInView();
+  renderDemod(); renderBack(); pushDsp();
 }
-// Stepping past the edge of what the radio covers moves the radio on, the way SDR++ does:
-// the dial keeps its frequency, which then sits near the other side of the new span.
-let carry = null; // that frequency, until the radio has moved
-function stepTune(delta) {
-  if (!demod || !CFG.samp_rate) return;
-  const sr = CFG.samp_rate, abs = Math.round((CFG.center_freq + demod.offset + delta) / step) * step, off = abs - CFG.center_freq;
-  if (Math.abs(off) <= sr * 0.45) return setOffset(off, false);
-  if (carry !== null) return; // already moving
-  carry = abs;
-  setTimeout(() => { carry = null; }, 5000); // the radio did not move (not allowed there)
-  send({ type: 'setfrequency', params: { frequency: Math.round(abs - Math.sign(off) * sr * 0.35) } });
+// Moving the radio itself: the dial goes to f once it has moved. Everyone listening moves with it.
+let pending = null, backTo = null; // { f, focus, back } until then; a frequency left by looking elsewhere
+const lowest = () => CFG.samp_rate / 2 + 1e5; // the radio's span stays above 0 Hz
+function moveRadio(centre, f, { focus = false, back = null } = {}) {
+  centre = Math.round(Math.max(lowest(), centre));
+  if (pending) clearTimeout(pending.timer);
+  if (Math.abs(centre - CFG.center_freq) < 1) { pending = null; clampView(); redrawView(); return setOffset(f - CFG.center_freq); }
+  pending = { f, focus, back, timer: setTimeout(() => { pending = null; clampView(); redrawView(); }, 5000) }; // it did not move (not allowed there)
+  send({ type: 'setfrequency', params: { frequency: centre } });
+}
+// The radio has moved, from here or by someone else: the dial keeps its frequency if the radio still hears it.
+function radioMoved(was) {
+  const p = pending, sr = CFG.samp_rate, f = p?.f ?? was + demod.offset, off = f - CFG.center_freq;
+  if (p) clearTimeout(p.timer);
+  pending = null;
+  if (p || Math.abs(off) <= sr / 2) demod.offset = Math.max(-sr / 2, Math.min(sr / 2, off));
+  backTo = p?.back ?? null;
+  viewMid = p?.focus ? demod.offset : viewMid + was - CFG.center_freq; // the view stays on its frequencies
+  if (!drag) clampView();
+  pushDsp();
+}
+// Stepping goes to the channel, and past the edge of what the radio hears moves the radio on, with the
+// dial near the side it came from.
+function stepChannels(n) {
+  if (!demod || !CFG.samp_rate || pending) return;
+  const [st] = channels(), f = dialHz(), here = snap(f);
+  if (Math.abs(here - f) > 1 && (here - f) * n > 0) n -= Math.sign(n); // off the channels: the first step is onto one
+  const to = snap(here + n * st), off = to - CFG.center_freq, sr = CFG.samp_rate;
+  if (Math.abs(off) <= sr * 0.45) return setOffset(off);
+  moveRadio(to + Math.sign(off) * sr * 0.3, to);
 }
 function tuneTo(f) {
   if (!CFG.samp_rate || !demod) return;
-  const off = f - CFG.center_freq;
-  if (Math.abs(off) <= CFG.samp_rate * 0.45) return setOffset(off, false);
-  demod.offset = 0; viewMid = 0;                       // outside the waterfall: retune the radio
-  send({ type: 'setfrequency', params: { frequency: Math.round(f) } });
-  renderDemod(); pushDsp();
+  const off = f - CFG.center_freq, sr = CFG.samp_rate;
+  if (Math.abs(off) <= sr * 0.45 && !pending) return setOffset(off);
+  // Outside what the radio hears: move it, with its centre (and the spike some radios have there) beside the passband.
+  const half = hasFilter() ? Math.max(Math.abs(demod.low), Math.abs(demod.high)) : demod.ifHalf;
+  moveRadio(f + Math.max(sr * 0.1, Math.min(sr * 0.4, half + 15e3)), f, { focus: true });
 }
 
-// Dragging on the waterfall and on the tuner bar: an edge resizes the passband, its body moves it,
-// anywhere else tunes there. The tuner bar's handles are the sloped sides, just outside each edge.
+// Where a click lands: the middle of the signal under it (its channel, when it is on one), or the
+// nearest channel where there is none.
+let noiseDb = null;
+function noiseFloor() { return noiseDb ??= Array.from(avgDb).sort((a, b) => a - b)[Math.floor(avgDb.length * 0.3)]; }
+const clickReach = () => 12 / Math.max(1, ovlC.clientWidth) * spanHz();
+function signalAt(off, reach) { // the strongest signal within reach: its middle, as an offset
+  if (!avgDb) return null;
+  const n = avgDb.length, bin = CFG.samp_rate / n, at = o => Math.floor((o + CFG.samp_rate / 2) / bin), floor = noiseFloor();
+  let p = -1;
+  for (let i = Math.max(1, at(off - reach)), end = Math.min(n - 2, at(off + reach)); i <= end; i++) if (avgDb[i] > floor + 10 && (p < 0 || avgDb[i] > avgDb[p])) p = i;
+  if (p < 0) return null;
+  const edge = floor + (avgDb[p] - floor) * 0.45, gap = Math.max(1, Math.round((hasFilter() ? demod.high - demod.low : 0) * 0.08 / bin));
+  let a = p, b = p;
+  for (let i = p - 1; i >= 0 && a - i <= gap; i--) if (avgDb[i] > edge) a = i;
+  for (let i = p + 1; i < n && i - b <= gap; i++) if (avgDb[i] > edge) b = i;
+  return ((a + b) / 2 + 0.5) * bin - CFG.samp_rate / 2;
+}
+function landing(off, reach) {
+  const c = CFG.center_freq, near = snap(c + off) - c, hf = modeOf(demod.digi)?.underlying?.some(u => u === 'usb' || u === 'lsb');
+  const sig = hasFilter() && !hf ? signalAt(off, reach) : null; // decoders on a sideband (FT8…) want the dial on the channel
+  if (sig === null) return near;
+  const mid = (demod.low + demod.high) / 2;
+  if (Math.abs(mid) > 100) return Math.round((c + sig - mid) / 10) * 10 - c; // a sideband: the signal in the middle of the passband
+  const ch = snap(c + sig) - c;
+  const st = channels()[0], fine = Math.max(10, st / 10); // a signal between channels: near enough to its middle, on a round figure
+  return Math.abs(ch - sig) < st * 0.4 ? ch : Math.round((c + sig) / fine) * fine - c;
+}
+
+// Looking around without tuning: the dial stays, and Back returns to it.
+let panTimer = null;
+function panTo(mid) {
+  const over = Math.abs(mid) + spanHz() / 2 - CFG.samp_rate / 2;
+  viewMid = mid;
+  if (over > 0 && listeners > 1) { // the radio is shared: looking around does not take it from the others
+    clampView();
+    if (over > spanHz() * 0.1) onceShared();
+  }
+  redrawView();
+}
+let sharedTold = 0;
+function onceShared() {
+  if (Date.now() - sharedTold < 15000) return;
+  sharedTold = Date.now();
+  notice('', 'Someone else is listening too, so dragging does not move the radio past what it hears. Scroll past the edge, or pick a band, to move it.');
+}
+function settleView() { // the view was let go: the radio follows it when it went past what the radio hears
+  panTimer = null;
+  if (!demod || !CFG.samp_rate || pending) return;
+  const sr = CFG.samp_rate, span = spanHz(), over = Math.abs(viewMid) + span / 2 - sr / 2;
+  if (over < span * 0.03) { clampView(); return redrawView(); }
+  const mid = CFG.center_freq + viewMid, room = (sr - span) / 2, f = dialHz();
+  const centre = Math.max(lowest(), Math.max(mid - room, Math.min(mid + room, f))); // as near the dial as the view allows
+  if (Math.abs(f - centre) <= sr * 0.48) return moveRadio(centre, f, { back: backTo });
+  // Too far to go on hearing it: the dial comes along, to the side of the view it came from.
+  const to = snap(Math.max(centre - sr * 0.45, Math.min(centre + sr * 0.45, mid + Math.sign(f - mid) * span * 0.4)));
+  moveRadio(centre, to, { back: backTo ?? f });
+}
+function renderBack() {
+  const off = !!demod && !!CFG.center_freq && (backTo !== null || demod.offset < view()[0] || demod.offset > view()[1]);
+  $('back').hidden = !off || !!pending || !!drag || !$('gate').hidden;
+  if (off) $('back').textContent = `Back to ${((backTo ?? dialHz()) / 1e6).toFixed(4)} MHz`;
+}
+$('back').onclick = () => {
+  const f = backTo ?? dialHz(), off = f - CFG.center_freq;
+  if (Math.abs(off) <= CFG.samp_rate * 0.48) { viewMid = off; clampView(); setOffset(off, { still: true }); redrawView(); } else tuneTo(f);
+};
+
+// On the waterfall a click tunes and a drag moves along the band (two fingers zoom); the passband's edges
+// resize it there and on the tuner bar, whose middle moves it. The bar's handles are the sloped sides, just
+// outside each edge.
 let drag = null;
 const offAt = e => { const r = e.currentTarget.getBoundingClientRect(), [lo, hi] = view(); return lo + (e.clientX - r.left) / r.width * (hi - lo); };
 function hitTest(e) {
-  if (!demod || !hasFilter()) return 'tune';
-  const el = e.currentTarget, r = el.getBoundingClientRect(), k = dpr(), x = (e.clientX - r.left) * k, w = r.width * k;
-  const [a, b] = passband(), xa = xOfOff(a, w), xb = xOfOff(b, w), bar = el === tunerC;
+  const el = e.currentTarget, bar = el === tunerC, free = bar ? 'tune' : 'pan';
+  if (!demod || !hasFilter()) return free;
+  const r = el.getBoundingClientRect(), k = dpr(), x = (e.clientX - r.left) * k, w = r.width * k;
+  const [a, b] = passband(), xa = xOfOff(a, w), xb = xOfOff(b, w);
+  if (!bar && xb - xa < 18 * k) return free; // too narrow to grab here: the tuner bar has handles
   if (bar ? x > xa - 15 * k && x < xa + 3 * k : Math.abs(x - xa) < 6 * k) return 'low';
   if (bar ? x > xb - 3 * k && x < xb + 15 * k : Math.abs(x - xb) < 6 * k) return 'high';
-  if (x > xa && x < xb) return 'move';
-  return 'tune';
+  return bar && x > xa && x < xb ? 'move' : free;
 }
+const fingers = new Map(); // pointers down on the waterfall, for pinching
+let pinch = 0;
+const pinchWidth = () => { const [a, b] = [...fingers.values()]; return Math.max(20, Math.abs(a - b)); };
 for (const el of [ovlC, tunerC]) {
   el.addEventListener('pointerdown', e => {
-    if (!demod) return;
+    if (!demod || e.button > 0) return;
     stopScan();
-    const kind = hitTest(e), off = offAt(e);
-    drag = { kind, start: off, offset: demod.offset, low: demod.low, high: demod.high };
     el.setPointerCapture(e.pointerId);
-    if (kind === 'tune') setOffset(off);
+    if (el === ovlC) fingers.set(e.pointerId, e.clientX);
+    if (fingers.size === 2) { drag = null; pinch = pinchWidth(); return; }
+    const kind = hitTest(e), off = offAt(e);
+    drag = { kind, start: off, x: e.clientX, mid: viewMid, offset: demod.offset, low: demod.low, high: demod.high, moved: false };
+    if (kind === 'tune') setOffset(landing(off, 0), { still: true });
   });
   el.addEventListener('pointermove', e => {
-    if (!drag) { const k = hitTest(e); el.className = k === 'low' || k === 'high' ? 'edge' : k === 'move' ? 'move' : ''; return; }
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e.clientX);
+    if (fingers.size === 2) {
+      const d = pinchWidth(), r = el.getBoundingClientRect(), [a, b] = [...fingers.values()];
+      setZoom(zoom * d / pinch, ((a + b) / 2 - r.left) / r.width - 0.5); pinch = d;
+      return;
+    }
+    if (!drag) {
+      const k = hitTest(e);
+      el.className = k === 'low' || k === 'high' ? 'edge' : k === 'move' ? 'move' : '';
+      hover = el === ovlC && k === 'pan' && e.pointerType === 'mouse' ? { off: offAt(e), y: e.offsetY } : null;
+      return drawOverlay();
+    }
     const off = offAt(e), d = off - drag.start;
-    if (drag.kind === 'tune') setOffset(off);
-    else if (drag.kind === 'move') setOffset(drag.offset + d);
+    if (drag.kind === 'pan') {
+      if (!drag.moved && Math.abs(e.clientX - drag.x) < 5) return; // a click with a shaky hand
+      drag.moved = true; el.className = 'pan';
+      panTo(drag.mid - (e.clientX - drag.x) / el.clientWidth * spanHz());
+    } else if (drag.kind === 'tune') setOffset(landing(off, 0), { still: true });
+    else if (drag.kind === 'move') setOffset(snap(CFG.center_freq + drag.offset + d) - CFG.center_freq, { still: true });
     else if (drag.kind === 'low') { demod.low = Math.min(drag.high - 50, Math.round(drag.low + d)); renderDemod(); pushDsp(); }
     else { demod.high = Math.max(drag.low + 50, Math.round(drag.high + d)); renderDemod(); pushDsp(); }
   });
-  el.addEventListener('pointerup', () => { drag = null; });
-  el.addEventListener('wheel', e => {
-    e.preventDefault(); if (!demod) return;
-    if (e.ctrlKey || e.metaKey) return setZoom(e.deltaY < 0 ? zoom * 2 : zoom / 2, offAt(e));
-    stopScan();
-    stepTune(-Math.sign(e.deltaY) * step * (e.shiftKey ? 10 : 1));
-  }, { passive: false });
+  const end = e => {
+    fingers.delete(e.pointerId);
+    const g = drag; drag = null; el.className = '';
+    if (g?.kind === 'pan') {
+      if (g.moved) settleView(); else if (e.type === 'pointerup') setOffset(landing(offAt(e), clickReach()), { still: true });
+    }
+    renderBack();
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('pointerleave', () => { hover = null; drawOverlay(); });
 }
+// Scrolling: what is on screen sets how fast (20 notches cross it, at any zoom), the channels set where it
+// lands. Shift goes one channel a notch, Ctrl or a pinch zooms at the pointer, sideways looks around.
+let wheelHz = 0, wheelAt = 0;
+function onWheel(e) {
+  e.preventDefault(); if (!demod || !CFG.samp_rate) return;
+  const r = e.currentTarget.getBoundingClientRect(), unit = e.deltaMode ? 33 : 1, dx = e.deltaX * unit, dy = e.deltaY * unit;
+  if (e.ctrlKey || e.metaKey) { // a pinch comes as many small deltas, a wheel as few large ones
+    return setZoom(zoom * Math.exp(-Math.max(-120, Math.min(120, dy)) * (Math.abs(dy) < 40 ? 0.012 : 0.0035)), (e.clientX - r.left) / r.width - 0.5);
+  }
+  if (!e.shiftKey && Math.abs(dx) > Math.abs(dy)) {
+    clearTimeout(panTimer); panTimer = setTimeout(settleView, 250);
+    return panTo(viewMid + dx / r.width * spanHz());
+  }
+  const d = -(dy || dx), [st] = channels(), hz = d * (e.shiftKey ? st / 100 : Math.max(spanHz() / 2400, st / 100)), now = performance.now(); // macOS sends Shift as sideways
+  if (!d) return;
+  stopScan();
+  if (Math.abs(d) >= 100) { wheelHz = 0; return stepChannels(Math.sign(d) * Math.max(1, Math.round(Math.abs(hz) / st))); } // a wheel's notch
+  if (now - wheelAt > 400 || hz * wheelHz < 0) wheelHz = 0;
+  wheelAt = now; wheelHz += hz;
+  const n = Math.trunc(wheelHz / st);
+  if (n) { wheelHz -= n * st; stepChannels(n); }
+}
+for (const el of [ovlC, tunerC, axisC]) el.addEventListener('wheel', onWheel, { passive: false });
+// The strip of everything the radio hears: click or drag to bring a part of it into view.
+const navTo = e => { const r = navC.getBoundingClientRect(); setView(zoom, ((e.clientX - r.left) / r.width - 0.5) * CFG.samp_rate); };
+navC.addEventListener('pointerdown', e => { navC.setPointerCapture(e.pointerId); navTo(e); });
+navC.addEventListener('pointermove', e => { if (navC.hasPointerCapture(e.pointerId)) navTo(e); });
 
 // Frequency display: scroll on a digit to change it, click to type.
 function renderDial() {
@@ -1046,7 +1314,7 @@ $('dial').addEventListener('wheel', e => {
   e.preventDefault();
   const d = e.target.closest('.d'); if (!d || !demod) return;
   stopScan();
-  tuneTo(CFG.center_freq + demod.offset - Math.sign(e.deltaY) * +d.dataset.p);
+  if (e.deltaY) tuneTo((pending?.f ?? dialHz()) - Math.sign(e.deltaY) * +d.dataset.p);
 }, { passive: false });
 $('dial').addEventListener('click', () => {
   if (!demod) return;
@@ -1060,26 +1328,41 @@ function closeDialEdit(apply) {
 }
 $('dial-edit').addEventListener('keydown', e => { if (e.key === 'Enter') closeDialEdit(true); if (e.key === 'Escape') closeDialEdit(false); });
 $('dial-edit').addEventListener('blur', () => closeDialEdit(false));
+// Moves the radio's centre; the dial stays, or keeps its place beside the centre when it would be out of reach.
+function moveCentre(c) { const f = dialHz(); moveRadio(c, Math.abs(f - c) <= CFG.samp_rate * 0.45 ? f : snap(Math.max(lowest(), c) + demod.offset)); }
 $('centre').addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
   const v = parseFloat($('centre').value.replace(',', '.'));
-  if (v > 0) send({ type: 'setfrequency', params: { frequency: Math.round(v * 1e6) } });
+  if (v > 0 && demod) moveCentre(v * 1e6);
   $('centre').blur();
 });
 
-// Previous / next signal: the nearest run of bins well above the floor beyond the passband.
+// Previous / next signal: the nearest run of bins well above the floor beyond the passband. With none
+// left the radio moves on, unless someone else is listening to it.
 function seekSignal(dir) {
-  if (!avgDb || !demod) return;
-  const n = avgDb.length, sr = CFG.samp_rate, s = Array.from(avgDb).sort((a, b) => a - b), thr = s[Math.floor(n * 0.3)] + 10;
-  const binOf = off => Math.round((off + sr / 2) / sr * n), [a, b] = passband();
+  if (!avgDb || !demod || pending) return;
+  const n = avgDb.length, sr = CFG.samp_rate, bin = sr / n, thr = noiseFloor() + 10;
+  const binOf = off => Math.floor((off + sr / 2) / bin), [a, b] = passband();
   let i = dir > 0 ? binOf(b) + 1 : binOf(a) - 1;
-  while (i > 0 && i < n - 1 && avgDb[i] > thr) i += dir;          // leave the current signal
-  while (i > 0 && i < n - 1 && avgDb[i] <= thr) i += dir;         // find the next one
-  if (i <= 0 || i >= n - 1) return notice('', 'No other signal in view');
-  let j = i; while (j > 0 && j < n - 1 && avgDb[j] > thr) j += dir;
-  const off = (i + j) / 2 / n * sr - sr / 2;
-  setOffset(off - (hasFilter() ? (demod.low + demod.high) / 2 : 0));
+  const inside = () => i > 0 && i < n - 1;
+  while (inside() && avgDb[i] > thr) i += dir;          // leave the current signal
+  for (; ;) {
+    while (inside() && avgDb[i] <= thr) i += dir;       // find the next one
+    if (!inside()) break;
+    let j = i, top = i; while (j > 0 && j < n - 1 && avgDb[j] > thr) { if (avgDb[j] > avgDb[top]) top = j; j += dir; }
+    const off = landing((top + 0.5) * bin - sr / 2, bin * 2);
+    if ((off - demod.offset) * dir > Math.min(channels()[0], b - a) * 0.5) return setOffset(off);
+    i = j;
+  }
+  const edge = CFG.center_freq + dir * sr / 2;
+  if (listeners > 1) return notice('', `No more signals up to ${fmtHz(edge, 2)}, where the radio stops hearing. Someone else is listening too: scroll past the edge to move it.`);
+  const centre = Math.max(lowest(), CFG.center_freq + dir * sr * 0.8);
+  if (centre === CFG.center_freq) return notice('', 'No more signals this way');
+  notice('', `No more signals up to ${fmtHz(edge, 2)}: the radio moved on. Press again to look there.`);
+  moveRadio(centre, snap(centre - dir * sr * 0.42), { focus: true });
 }
+$('seek-prev').onclick = () => { stopScan(); seekSignal(-1); };
+$('seek-next').onclick = () => { stopScan(); seekSignal(1); };
 
 // ============================================================ modes
 const IMAGE_MODES = new Set(['sstv', 'fax']);
@@ -1214,6 +1497,7 @@ function renderDemod() {
   press($('nr-tile'), demod.nr > 0);
   renderDecState();
   if ($('dial-edit').hidden) renderDial();
+  renderStep(); renderBandName();
   renderGate(); saveLink(); renderChannel();
   drawOverlay();
 }
@@ -1244,7 +1528,7 @@ function applyLink() {
   const mod = link.get('mode'), dec = link.get('dec'), f = parseFloat(link.get('f'));
   if (dec && modeOf(dec)?.type === 'digimode') setMode(modeOf(mod)?.type === 'analog' ? mod : modeOf(dec).underlying?.[0] || 'usb', dec);
   else if (mod && modeOf(mod)?.type === 'analog') setMode(mod, '');
-  if (f > 0) tuneTo(f * 1e6);
+  if (f > 0) { tuneTo(f * 1e6); showBand(f * 1e6); }
   const bw = parseFloat(link.get('bw')), ifr = modeOf(demod.digi || demod.mod)?.ifRate;
   if (bw > 0 && hasFilter() && demod.low < 0 && demod.high > 0) {
     const half = Math.round(Math.max(250, Math.min(bw, ifr || Infinity) / 2));
@@ -1794,7 +2078,7 @@ function applyToggles() {
   $('stack').classList.toggle('nospec', !showSpec);
   document.body.classList.toggle('big', bigWf);
   press($('t-spec'), showSpec); press($('t-bands'), showBands); press($('t-big'), bigWf);
-  requestAnimationFrame(() => { clearWaterfall(); drawSpectrum(); drawAxis(); });
+  redrawView();
 }
 $('t-spec').onclick = () => { showSpec = !showSpec; store.set('spec', showSpec); applyToggles(); };
 $('t-bands').onclick = () => { showBands = !showBands; store.set('bands', showBands); applyToggles(); };
@@ -1815,7 +2099,7 @@ function switchVfo(to) {
     setMode(v.mod, v.digi);
     tuneTo(v.f);
     if (hasFilter() && v.low !== null) { demod.low = v.low; demod.high = v.high; }
-    if (v.zoom !== zoom) setZoom(v.zoom, demod.offset); else keepInView();
+    setView(v.zoom, (pending?.f ?? dialHz()) - CFG.center_freq);
     renderDemod(); pushDsp();
   }
   for (const b of $('vfo').children) press(b, b.dataset.v === vfo.cur);
@@ -1834,12 +2118,12 @@ document.addEventListener('keydown', e => {
   const sr = CFG.samp_rate || 0;
   let done = true;
   switch (k) {
-    case 'ArrowLeft': stopScan(); ctrl ? stepBy(-1) : e.shiftKey ? nudgeBand(-1, 0) : stepTune(-step); break;
-    case 'ArrowRight': stopScan(); ctrl ? stepBy(1) : e.shiftKey ? nudgeBand(1, 0) : stepTune(step); break;
+    case 'ArrowLeft': stopScan(); ctrl ? stepBy(-1) : e.shiftKey ? nudgeBand(-1, 0) : stepChannels(-1); break;
+    case 'ArrowRight': stopScan(); ctrl ? stepBy(1) : e.shiftKey ? nudgeBand(1, 0) : stepChannels(1); break;
     case 'ArrowUp': if (ctrl) { $('vol').value = Math.min(100, +$('vol').value + 5); sendVolume(); } else if (e.shiftKey) nudgeBand(0, 1); else setZoom(zoom * 2); break;
     case 'ArrowDown': if (ctrl) { $('vol').value = Math.max(0, +$('vol').value - 5); sendVolume(); } else if (e.shiftKey) nudgeBand(0, -1); else setZoom(zoom / 2); break;
-    case 'PageUp': send({ type: 'setfrequency', params: { frequency: Math.round(CFG.center_freq + sr * 0.8) } }); break;
-    case 'PageDown': send({ type: 'setfrequency', params: { frequency: Math.round(CFG.center_freq - sr * 0.8) } }); break;
+    case 'PageUp': moveCentre(CFG.center_freq + sr * 0.8); break;
+    case 'PageDown': moveCentre(CFG.center_freq - sr * 0.8); break;
     case '[': stopScan(); seekSignal(-1); break;
     case ']': stopScan(); seekSignal(1); break;
     case '{': setSquelch(demod.squelch - 1); break;
@@ -1874,12 +2158,15 @@ function renderRxInfo() {
 }
 setInterval(() => { netRate = Math.round(netBytes / 1024); netBytes = 0; $('st-net').textContent = `${netRate} kB/s`; renderRxInfo(); }, 1000);
 
-new ResizeObserver(() => { clearWaterfall(); drawSpectrum(); drawAxis(); drawOverlay(); }).observe($('stack'));
+new ResizeObserver(redrawView).observe($('stack'));
 document.fonts?.ready.then(() => { drawAxis(); drawSpectrum(); }); // canvas text in Red Hat once it has loaded
-Diphy.onTheme(() => { clearWaterfall(); drawSpectrum(); drawAxis(); drawOverlay(); });
+Diphy.onTheme(redrawView);
 renderBookmarks();
-loadRadios();
-setInterval(loadRadios, 5000);
+// The bands' channels first, so the page opens on the right step; without them each mode has its own.
+fetch('api/spacings').then(r => r.json()).then(j => { SPACINGS = j.bands || []; }).catch(() => {}).finally(() => {
+  loadRadios();
+  setInterval(loadRadios, 5000);
+});
 loadChannels();
 setInterval(loadChannels, 30000);
 </script>

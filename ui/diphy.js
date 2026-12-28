@@ -551,6 +551,9 @@
     radios();
   });
 
+  // The credit in the corner of a Leaflet map: Leaflet, with the Earth in place of the flag it adds by default.
+  const mapCredit = map => map.attributionControl.setPrefix('<a href="https://leafletjs.com" title="Leaflet, the library that draws this map"><img src="/ui/earth.png" width="14" height="14" alt="" style="vertical-align:-3px;margin-right:3px">Leaflet</a>');
+
   window.Diphy = { THEME_KEY, THEMES, storedTheme, currentTheme, setTheme, onTheme, ask, askKey, radios,
-    PALETTES, palette, setPalette, onPalette, colormap, gradient, view, signedIn, signOut, ICONS, iconSVG, toolState, xpTag, radioPill, radioName, alerts };
+    PALETTES, palette, setPalette, onPalette, colormap, gradient, view, signedIn, signOut, ICONS, iconSVG, toolState, xpTag, radioPill, radioName, alerts, mapCredit };
 })();

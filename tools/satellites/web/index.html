@@ -470,7 +470,7 @@ function curve(pts, o) {
 
 // ---------------------------------------------------------------- map
 const map = L.map('map', { zoomControl: true, attributionControl: true, zoomSnap: .5, minZoom: 1, maxZoom: 9, maxBounds: [[-85, -1e5], [85, 1e5]], maxBoundsViscosity: 1 }).setView([52.31, 4.77], 3);
-map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');  // credit Leaflet, without the flag it adds by default
+Diphy.mapCredit(map);
 // Base map: the one Labs keeps (the server's MAP_STYLE_URL, /map/style.json unless
 // set otherwise), drawn by MapLibre GL from PMTiles: a world map, and street detail
 // where a regional extract is installed. It needs no internet and stays bright in

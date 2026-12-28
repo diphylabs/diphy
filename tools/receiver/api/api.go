@@ -35,12 +35,19 @@ type Server struct {
 
 func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/radios", s.radios)
+	mux.HandleFunc("GET /api/spacings", s.spacings)
 	mux.HandleFunc("GET /api/ws", s.ws)
 	mux.HandleFunc("GET /api/channels", s.channels)
 	mux.HandleFunc("POST /api/channels", s.saveChannel)
 	mux.HandleFunc("POST /api/channels/recording", s.recording)
 	mux.HandleFunc("POST /api/channels/refresh", s.refreshChannels)
 	mux.HandleFunc("GET /api/recordings/{name}", s.serveRecording)
+}
+
+// spacings is how far apart channels are in each band (the page's tuning steps), and where
+// each band preset starts.
+func (s *Server) spacings(w http.ResponseWriter, _ *http.Request) {
+	httpx.WriteJSON(w, 200, map[string]any{"bands": owrx.Spacings, "presets": owrx.Bands})
 }
 
 // channels lists the channels saved to the Logbook, and whether recordings are kept.

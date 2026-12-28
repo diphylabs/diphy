@@ -27,31 +27,30 @@ type Radio struct {
 
 // Band is a preset offered as an OpenWebRX+ profile.
 type Band struct {
-	ID     string
-	Name   string
-	Centre float64 // Hz
-	Start  float64 // Hz, the first tuned frequency
-	Mode   string  // OpenWebRX+ modulation: wfm, nfm, am, usb, lsb ...
-	Step   int     // tuning step (Hz)
-	HF     bool    // below 30 MHz
+	ID     string  `json:"id"`
+	Name   string  `json:"name"`
+	Centre float64 `json:"-"`     // Hz
+	Start  float64 `json:"start"` // Hz, the first tuned frequency
+	Mode   string  `json:"mode"`  // OpenWebRX+ modulation: wfm, nfm, am, usb, lsb ...
+	HF     bool    `json:"-"`     // below 30 MHz
 }
 
 // Bands are the presets every radio gets (after its own start profile).
 var Bands = []Band{
-	{ID: "fm", Name: "FM broadcast", Centre: 98e6, Start: 98e6, Mode: "wfm", Step: 100000},
-	{ID: "air", Name: "Airband", Centre: 122.5e6, Start: 121.5e6, Mode: "am", Step: 25000},
-	{ID: "2m", Name: "2 m amateur (APRS 144.800)", Centre: 145e6, Start: 144.8e6, Mode: "nfm", Step: 12500},
-	{ID: "marine", Name: "Marine VHF", Centre: 156.8e6, Start: 156.8e6, Mode: "nfm", Step: 25000},
-	{ID: "ais", Name: "AIS", Centre: 162e6, Start: 161.975e6, Mode: "nfm", Step: 25000},
-	{ID: "70cm", Name: "70 cm amateur", Centre: 438.8e6, Start: 439.275e6, Mode: "nfm", Step: 12500},
-	{ID: "pmr", Name: "PMR446", Centre: 446.1e6, Start: 446.00625e6, Mode: "nfm", Step: 12500},
-	{ID: "ism433", Name: "ISM 433 MHz (sensors)", Centre: 433.92e6, Start: 433.92e6, Mode: "nfm", Step: 25000},
-	{ID: "ism868", Name: "ISM 868 MHz (sensors)", Centre: 868.3e6, Start: 868.3e6, Mode: "nfm", Step: 25000},
-	{ID: "cb", Name: "CB 27 MHz", Centre: 27.2e6, Start: 27.185e6, Mode: "am", Step: 10000, HF: true},
-	{ID: "20m", Name: "20 m amateur (FT8 14.074)", Centre: 14.15e6, Start: 14.074e6, Mode: "usb", Step: 500, HF: true},
-	{ID: "40m", Name: "40 m amateur (FT8 7.074)", Centre: 7.1e6, Start: 7.074e6, Mode: "usb", Step: 500, HF: true},
-	{ID: "80m", Name: "80 m amateur", Centre: 3.65e6, Start: 3.7e6, Mode: "lsb", Step: 500, HF: true},
-	{ID: "mw", Name: "Medium wave", Centre: 1.1e6, Start: 1.215e6, Mode: "am", Step: 9000, HF: true},
+	{ID: "fm", Name: "FM broadcast", Centre: 98e6, Start: 98e6, Mode: "wfm"},
+	{ID: "air", Name: "Airband", Centre: 122.5e6, Start: 121.5e6, Mode: "am"},
+	{ID: "2m", Name: "2 m amateur (APRS 144.800)", Centre: 145e6, Start: 144.8e6, Mode: "nfm"},
+	{ID: "marine", Name: "Marine VHF", Centre: 156.8e6, Start: 156.8e6, Mode: "nfm"},
+	{ID: "ais", Name: "AIS", Centre: 162e6, Start: 161.975e6, Mode: "nfm"},
+	{ID: "70cm", Name: "70 cm amateur", Centre: 438.8e6, Start: 439.275e6, Mode: "nfm"},
+	{ID: "pmr", Name: "PMR446", Centre: 446.1e6, Start: 446.00625e6, Mode: "nfm"},
+	{ID: "ism433", Name: "ISM 433 MHz (sensors)", Centre: 433.92e6, Start: 433.92e6, Mode: "nfm"},
+	{ID: "ism868", Name: "ISM 868 MHz (sensors)", Centre: 868.3e6, Start: 868.3e6, Mode: "nfm"},
+	{ID: "cb", Name: "CB 27 MHz", Centre: 27.2e6, Start: 27.185e6, Mode: "am", HF: true},
+	{ID: "20m", Name: "20 m amateur (FT8 14.074)", Centre: 14.15e6, Start: 14.074e6, Mode: "usb", HF: true},
+	{ID: "40m", Name: "40 m amateur (FT8 7.074)", Centre: 7.1e6, Start: 7.074e6, Mode: "usb", HF: true},
+	{ID: "80m", Name: "80 m amateur", Centre: 3.65e6, Start: 3.7e6, Mode: "lsb", HF: true},
+	{ID: "mw", Name: "Medium wave", Centre: 1.1e6, Start: 1.215e6, Mode: "am", HF: true},
 }
 
 // Global is the receiver-wide part of the settings.
@@ -184,7 +183,7 @@ func sdrFor(r Radio) (map[string]any, error) {
 			return nil, fmt.Errorf("gain %q: want auto, a value in dB, or stages like LNA=32,VGA=20", gain)
 		}
 	}
-	profiles := ordered{{"start", profile(homeName(start, mode), start, start, mode, stepFor(mode), rate)}}
+	profiles := ordered{{"start", profile(homeName(start, mode), start, start, mode, stepAt(start, mode), rate)}}
 	for _, b := range Bands { // HF too: a HackRF reaches 1 MHz, an RTL-SDR Blog V4 does HF
 		c := b.Centre
 		if math.Abs(b.Start-c) > 0.4*rate { // a narrower radio: centre on the start frequency
@@ -193,7 +192,7 @@ func sdrFor(r Radio) (map[string]any, error) {
 		if c-rate/2 < 100e3 { // keep the span above 0 Hz
 			c = rate/2 + 100e3
 		}
-		profiles = append(profiles, kv{b.ID, profile(b.Name, c, b.Start, b.Mode, b.Step, rate)})
+		profiles = append(profiles, kv{b.ID, profile(b.Name, c, b.Start, b.Mode, stepAt(b.Start, b.Mode), rate)})
 	}
 	sdr := map[string]any{
 		"name":          r.Name,
@@ -268,7 +267,7 @@ func stepFor(mode string) int {
 	case "wfm":
 		return 100000
 	case "am":
-		return 9000
+		return 5000
 	case "nfm":
 		return 12500
 	}

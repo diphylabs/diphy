@@ -9,6 +9,10 @@
 <script src="/ui/howto.js"></script>
 <style>
   /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css. */
+  /* One colour per sensor in the comparison chart, in this order: told apart by colour-blind
+     eyes, on each theme's panel. The names and numbers under the chart say the same. */
+  :root { --s0: #338ced; --s1: #e76624; --s2: #00a888; --s3: #d28e05; --s4: #e24d8b; --s5: #0aac23; }
+  :root[data-theme="daylight"] { --s0: #257de0; --s1: #f47230; --s2: #00b894; --s3: #f2a600; --s4: #ee7fac; --s5: #008a17; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font: 13px/1.4 var(--font); }
@@ -39,28 +43,119 @@
   .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--strong); }
   .seg .n { font-variant-numeric: tabular-nums; color: var(--muted); margin-left: 3px; }
   .seg button[aria-pressed="true"] .n { color: var(--text-soft); }
-  #scroll { flex: 1; overflow-y: auto; padding: 4px 16px 18px; }
+  #how { margin-left: auto; }
+  #how svg { width: 15px; height: 15px; display: block; }
+  #how button { padding: 5px 9px; }
+  #scroll { flex: 1; overflow-y: auto; padding: 0 16px 24px; }
+  #list { max-width: 1500px; margin: 0 auto; }
+  .primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); font-weight: 600; }
 
   h2.group { font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--heading);
-    margin: 14px 0 8px; display: flex; align-items: center; gap: 8px; }
+    margin: 18px 0 8px; min-height: 26px; display: flex; align-items: center; gap: 8px; }
+  h2.group button { margin-left: auto; font-size: 12px; letter-spacing: 0; text-transform: none; font-weight: 500; }
+  h2.group button[aria-pressed="true"] { background: var(--seg-on); color: var(--strong); }
   h2.group .n { color: var(--muted); letter-spacing: 0; font-weight: 500; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px; }
-  .card { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 9px 11px 8px; border-radius: 8px;
-    background: var(--card); border: 1px solid var(--line); color: var(--text); min-width: 0; }
-  .card:hover { border-color: var(--line-hi); }
-  .card[aria-pressed="true"] { border-color: var(--primary); background: var(--sel-bg); }
-  .card.stray { opacity: .62; border-style: dashed; }
-  .c-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .c-name { color: var(--strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .c-ch { color: var(--muted); font-size: 11px; white-space: nowrap; }
-  .c-top .sdot { margin-left: auto; }
-  .c-main { font-family: var(--font-display); font-size: 22px; font-weight: 600; color: var(--strong); font-variant-numeric: tabular-nums;
-    line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .c-main small { font-size: 13px; font-weight: 600; color: var(--text-soft); margin-left: 2px; }
-  .c-sub { color: var(--text-soft); font-size: 12px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 17px; }
-  .c-meta { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; display: flex; gap: 6px; flex-wrap: wrap; }
-  .batt { display: inline-flex; align-items: center; gap: 3px; color: var(--err-soft); font-size: 11px; font-weight: 600; }
+  /* What a click opens is its name's button, stretched over the whole tile or row, under the star. */
+  .c-open { all: unset; cursor: pointer; color: var(--strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .c-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+  .star { all: unset; cursor: pointer; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 5px; color: var(--dot-off); flex: none; }
+  .star:hover { color: var(--text); }
+  .star[aria-pressed="true"] { color: var(--star); }
+  .star:focus-visible { outline: 2px solid var(--accent2); }
+  .star svg { width: 16px; height: 16px; }
+  .star[aria-pressed="true"] svg { fill: currentColor; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); gap: 12px; }
+  .tile { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 10px 14px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
+  .tile:hover { border-color: var(--line-hi); }
+  .tile.on { border-color: var(--primary); }
+  .tile:has(.c-open:focus-visible), .row:has(.c-open:focus-visible) { outline: 2px solid var(--accent2); outline-offset: 1px; }
+  .t-top { display: flex; align-items: center; gap: 7px; min-height: 28px; }
+  .t-top .c-open { font-size: 14px; }
+  .tile .star, .row .star { position: relative; z-index: 1; margin-left: auto; }
+  .tile .star { margin-right: -6px; }
+  .pen { all: unset; cursor: pointer; position: relative; z-index: 1; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; color: var(--muted); flex: none; }
+  .pen svg { width: 14px; height: 14px; }
+  .pen:hover { color: var(--strong); background: var(--panel2); }
+  .pen:focus-visible { outline: 2px solid var(--accent2); }
+  @media (hover: hover) { .tile:not(:hover) .pen:not(:focus-visible), .row:not(:hover) .pen:not(:focus-visible) { opacity: 0; } }
+  .t-id { color: var(--muted); font-size: 11.5px; min-height: 16px; margin: -3px 0 4px 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t-main { font-family: var(--font-display); font-size: 38px; font-weight: 600; line-height: 1.1; color: var(--strong); font-variant-numeric: tabular-nums;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t-main small { font-size: 17px; color: var(--text-soft); margin-left: 3px; }
+  .silent .t-main { color: var(--muted); }
+  .t-trend { color: var(--text-soft); font-size: 12.5px; min-height: 18px; font-variant-numeric: tabular-nums; }
+  .spark { display: block; width: 100%; height: 48px; margin: 8px 0 3px; overflow: visible; }
+  .spark .ln { fill: none; stroke: var(--accent2); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .spark .ar { fill: var(--accent2); opacity: .1; }
+  .t-range { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .t-also { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 10px 0 8px; }
+  .t-also dt { color: var(--muted); font-size: 11.5px; }
+  .t-also dd { margin: 0; color: var(--strong); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .c-meta { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; display: flex; gap: 2px 8px; flex-wrap: wrap; margin-top: auto; align-items: center; }
+  .panel { margin: 0 0 12px; padding: 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
+  .p-head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  .p-head h2 { margin: 0; font-size: 15px; font-weight: 600; font-family: var(--font-display); color: var(--strong); }
+  .p-head .seg:last-child { margin-left: auto; }
+  .p-head .seg { max-width: 100%; overflow-x: auto; }
+  #cmp-plot { height: 260px; }
+  #cmp-plot svg { display: block; width: 100%; height: 260px; overflow: visible; touch-action: pan-y; border-radius: 4px; }
+  #cmp-plot .l { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; transition: opacity .12s; }
+  #cmp-plot .dot { stroke: var(--panel); stroke-width: 2; }
+  #cmp-plot .grid { stroke: var(--cv-plot-grid); } #cmp-plot .xh { stroke: var(--cv-hover); }
+  #cmp-plot text { fill: var(--cv-axis-text); font-size: 11px; font-variant-numeric: tabular-nums; }
+  #cmp-plot .nm { fill: var(--text-soft); font-size: 12px; }
+  #cmp-plot svg.hot g[data-line]:not(.hot) { opacity: .2; }
+  .cmp { margin-top: 10px; }
+  .cmp th { position: static; background: none; }
+  .cmp th:not(:first-child), .cmp td:not(:first-child) { text-align: right; }
+  .cmp td { color: var(--strong); }
+  .cmp td:first-child { width: 60%; white-space: normal; }
+  .cmp button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; min-height: 24px; color: var(--text); }
+  .cmp button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; border-radius: 3px; }
+  .key { width: 16px; height: 3px; border-radius: 2px; flex: none; background: var(--k); }
+  .cmp button[aria-pressed="false"] { color: var(--muted); }
+  .cmp button[aria-pressed="false"] .key { background: transparent; box-shadow: inset 0 0 0 1px var(--dot-off); }
+  .cmp tr:hover td { background: var(--row-hover); }
+
+  .nameform { grid-column: 1 / -1; position: relative; z-index: 1; padding: 4px 0 6px; }
+  .nameform .in { display: flex; gap: 6px; }
+  .nameform input { flex: 1; min-width: 0; font-size: 14px; padding: 6px 10px; }
+  .nameform .sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .nameform .sug button { border: 1px dashed var(--line-hi); background: transparent; border-radius: 999px; padding: 3px 11px; color: var(--text-soft); }
+  .nameform .sug button:hover { border-style: solid; color: var(--text); }
+
+  /* The same as a list: a line each. */
+  .rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+  .row { position: relative; display: grid; grid-template-columns: 8px minmax(150px, 1.5fr) 124px minmax(120px, 2fr) 130px 26px 88px auto; align-items: center; gap: 4px 12px; padding: 5px 8px 5px 14px; min-height: 46px; }
+  .more { margin: 8px 0 0; }
+  .row + .row { border-top: 1px solid var(--row-line); }
+  .row:hover { background: var(--row-hover); }
+  .row.on { background: var(--sel-bg); }
+  .row .who { min-width: 0; display: flex; flex-direction: column; }
+  .row .who small, .row .also, .row .ago { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .row .who small:empty { display: none; }
+  .row .also { color: var(--text-soft); font-size: 12px; }
+  .row .v { font: 600 17px/1.2 var(--font-display); color: var(--strong); font-variant-numeric: tabular-nums; }
+  .row .v small { font-size: 12px; color: var(--text-soft); margin-left: 2px; }
+  .row .spark { height: 24px; margin: 0; }
+  .row .spark .ln { stroke-width: 1.5; }
+  .row .nm { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+  .bars i { width: 4px; border-radius: 1px; background: var(--dot-off2); }
+  .bars i:nth-child(1) { height: 5px; } .bars i:nth-child(2) { height: 9px; } .bars i:nth-child(3) { height: 14px; }
+  .bars i.f { background: var(--text-soft); }
+  @media (max-width: 1100px) { .row { grid-template-columns: 8px minmax(130px, 1.5fr) 116px minmax(100px, 1.6fr) 26px 88px auto; } .row .sp { display: none; } }
+  .batt, .gone { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; }
+  .batt { color: var(--err-soft); }
+  .gone { color: var(--warn); }
   .batt svg { width: 13px; height: 13px; }
+  .fold { display: flex; align-items: center; gap: 8px; width: 100%; margin: 18px 0 0; padding: 11px 14px; border-radius: 10px; text-align: left; background: var(--panel); color: var(--text-soft); }
+  .fold b { color: var(--strong); font-weight: 600; }
+  .fold svg { width: 12px; height: 12px; flex: none; transition: transform .15s; }
+  .fold[aria-expanded="true"] { margin-bottom: 8px; }
+  .fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .new { color: var(--primary); font-size: 11px; font-weight: 600; }
   .hint { color: var(--muted); padding: 14px 0; max-width: 70ch; }
   .hint a, .empty a { color: var(--primary); }
   .empty { margin: 18px 0; padding: 12px 14px; max-width: 620px; border: 1px solid var(--line-hi); border-radius: 10px; background: var(--panel); }
@@ -70,42 +165,77 @@
     padding: 5px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; z-index: 1; }
   th.num, td.num { text-align: right; }
   td { padding: 5px 6px; border-bottom: 1px solid var(--row-line); white-space: nowrap; }
-  td.vals { white-space: normal; color: var(--text-soft); }
-  tr.row { cursor: pointer; }
-  tr.row:hover td { background: var(--row-hover); }
-  tr.row.sel td { background: var(--sel-bg); }
-  td .cs { color: var(--strong); font-weight: 600; }
-  td .sub { color: var(--muted); font-size: 11.5px; }
 
-  aside { width: 440px; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
-  aside[hidden] { display: none; }
+  aside { width: 440px; flex: none; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  aside[hidden], #side-resizer[hidden] { display: none; }
+  #side-resizer { flex: none; width: 8px; margin: 0 -4px; position: relative; cursor: col-resize; z-index: 6; touch-action: none; }
+  #side-resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background .15s; }
+  #side-resizer:hover::after, #side-resizer:focus-visible::after, #side-resizer.dragging::after { background: var(--primary); }
+  body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; }
   #detail { flex: 1; overflow-y: auto; padding: 12px 14px 18px; }
-  .d-top { display: flex; align-items: baseline; gap: 8px; }
+  .d-top { display: flex; align-items: center; gap: 6px; }
   .d-top h2 { margin: 0; font-size: 17px; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .d-top button { margin-left: auto; padding: 1px 8px; }
-  .d-desc { color: var(--text-soft); margin: 2px 0 10px; }
-  .d-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 10px; margin: 0; }
-  .d-grid div { min-width: 0; }
-  .d-grid dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
-  .d-grid dd { margin: 0; color: var(--strong); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d-top #d-close { margin-left: auto; min-width: 28px; min-height: 28px; padding: 1px 8px; }
+  .d-top .star { width: 28px; height: 28px; margin-left: -6px; }
+  .d-top .star svg { width: 18px; height: 18px; }
+  .d-desc { color: var(--text-soft); margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 2px 10px; }
+  .link { all: unset; cursor: pointer; color: var(--primary); }
+  .link:hover { text-decoration: underline; }
+  .link:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border-radius: 3px; }
+  .d-top .link { font-size: 12px; min-height: 24px; line-height: 24px; white-space: nowrap; }
+  .d-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; margin: 8px 0; }
+  .d-grid dt { color: var(--muted); font-size: 11px; }
+  .d-grid dd { margin: 0; color: var(--strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  #detail details { border-top: 1px solid var(--row-line); margin-top: 14px; padding-top: 8px; }
+  #detail details + details { margin-top: 8px; }
+  #detail summary { cursor: pointer; color: var(--text-soft); min-height: 24px; line-height: 24px; }
+  .d-link { display: flex; gap: 6px; margin-top: 6px; }
+  .d-link select { flex: 1; min-width: 0; }
   .d-sec { display: flex; align-items: center; gap: 8px; margin: 16px 0 6px; }
   .d-sec h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--heading); }
   .d-sec .seg { margin-left: auto; }
   .d-note { color: var(--muted); font-size: 11.5px; margin-top: 8px; }
-  .chart { margin: 4px 0 10px; }
-  .chart-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
-  .chart-head b { color: var(--strong); font-weight: 600; }
-  .chart-head .rng { margin-left: auto; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-  .chart svg { display: block; width: 100%; height: 96px; overflow: visible; touch-action: pan-y; }
-  .chart .ln { fill: none; stroke: var(--accent2); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-  .chart .pt { stroke: var(--accent2); stroke-width: 8; stroke-linecap: round; }
-  .chart .grid { stroke: var(--cv-plot-grid); stroke-width: 1; }
-  .chart .ax { fill: var(--cv-axis-text); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-  .chart .xh { stroke: var(--cv-hover); stroke-width: 1; }
+  /* The values as tiles; the one picked fills the chart under them. */
+  .vals { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin: 14px 0 0; }
+  .val { display: flex; flex-direction: column; min-width: 0; text-align: left; padding: 8px 10px 7px; border-radius: 8px; background: var(--stat); border-color: transparent; }
+  .val:hover { border-color: var(--line-hi); }
+  .val[aria-pressed="true"] { background: var(--sel-bg); border-color: var(--primary); }
+  .val span { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .val b { font: 600 20px/1.25 var(--font-display); color: var(--strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .val b small { font-size: 12.5px; color: var(--text-soft); margin-left: 2px; }
+  .val .spark { height: 20px; margin: 5px 0 0; }
+  .val .spark .b { fill: var(--accent2); }
+  .val .spark .ln { stroke-width: 1.5; }
+  .g-head { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; margin: 18px 0 4px; }
+  .g-head h3 { margin: 0; font: 600 15px/1.3 var(--font-display); color: var(--strong); }
+  .g-head .t-trend { min-height: 0; }
+  .g-head .seg { margin-left: auto; }
+  #plot { height: 220px; }
+  #plot svg { display: block; width: 100%; height: 220px; overflow: visible; touch-action: pan-y; border-radius: 4px; }
+  #plot .ln { fill: none; stroke: var(--accent2); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  #plot .ar { fill: var(--accent2); opacity: .1; } #plot .bd { fill: var(--accent2); opacity: .24; }
+  #plot .pt { fill: var(--accent2); stroke: var(--panel); stroke-width: 2; }
+  #plot .grid { stroke: var(--cv-plot-grid); } #plot .xh { stroke: var(--cv-hover); }
+  #plot text { fill: var(--cv-axis-text); font-size: 11px; font-variant-numeric: tabular-nums; }
+  #plot .ex { fill: var(--strong); font-weight: 600; font-size: 12px; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+  #plot .bar { fill: var(--accent2); } #plot .col:hover .bar, #plot .col.on .bar { opacity: .7; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px 14px; margin: 8px 0 0; padding: 10px 0 0; border-top: 1px solid var(--row-line); }
+  .stats dt { color: var(--muted); font-size: 11.5px; }
+  .stats dd { margin: 0; color: var(--strong); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stats small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  .strip { position: relative; height: 26px; margin: 8px 0 3px; border-radius: 5px; background: var(--stat); overflow: hidden; }
+  .tile .strip { height: 20px; margin: 20px 0 8px; }
+  .strip i { position: absolute; top: 0; bottom: 0; min-width: 2px; background: var(--accent2); }
+  .ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .say { margin: 0 0 2px; color: var(--text-soft); }
+  .say b { color: var(--strong); }
+  #detail .t-also { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--row-line); }
   #tip { position: fixed; z-index: 50; pointer-events: none; background: var(--tooltip-bg); border: 1px solid var(--line-hi);
     border-radius: 6px; padding: 4px 8px; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--text); box-shadow: 0 8px 24px var(--shadow); }
   #tip b { color: var(--strong); }
-  #tip[hidden] { display: none; }
+  #tip[hidden], #toast[hidden] { display: none; }
+  #toast { position: fixed; z-index: 80; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--tooltip-bg); border: 1px solid var(--line-hi);
+    border-radius: 8px; padding: 9px 14px; max-width: min(460px, calc(100vw - 32px)); }
   .changes { list-style: none; margin: 0; padding: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
   .changes li { display: flex; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--row-line); }
   .changes time { color: var(--muted); white-space: nowrap; }
@@ -117,22 +247,33 @@
     main { flex-direction: column; overflow-y: auto; }
     #board { flex: none; }
     #scroll { overflow: visible; }
-    aside { width: auto; border-left: 0; border-top: 1px solid var(--line); flex: none; }
-    #detail { overflow: visible; }
+    /* A small screen: the detail covers the page, and closes back to where the list was. */
+    aside { position: fixed; inset: 0; z-index: 30; width: auto !important; border-left: 0; }
+    #side-resizer { display: none; }
+    #detail { overscroll-behavior: contain; }
+    .d-top #d-close { min-width: 40px; min-height: 40px; }
     body { overflow: auto; }
+    body.detail { overflow: hidden; }
   }
-  @media (max-width: 640px) { .d-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 460px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 720px) {
+    #when { order: -2; } #how { order: -1; }
+    .d-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .row { grid-template-columns: 8px minmax(0, 1fr) auto auto; padding: 8px 8px 8px 12px; }
+    .row .also { grid-column: 2 / 4; grid-row: 2; } .row .sg, .row:not(.old) .ago { display: none; } .row.old .ago { grid-column: 2 / 4; grid-row: 3; }
+    .row .v { grid-column: 3; }
+    .row .star { grid-column: 4; grid-row: 1; }
+    .cmp .avg { display: none; }
+  }
 </style>
 </head>
 <body>
 <header>
   <h1 class="crumbs"><a href="/" title="Diphy Labs: all tools">Diphy Labs</a><span aria-hidden="true">/</span>Sensors</h1>
   <div class="hgroup">
-    <span class="stat"><b id="s-sensors">0</b> sensors</span>
-    <span class="stat"><b id="s-rate">0</b> msg/min</span>
+    <span class="stat"><b id="s-sensors">0</b> heard now</span>
     <span class="stat"><b id="s-new">0</b> new today</span>
-    <span class="stat"><b id="s-known">0</b> known</span>
+    <span class="stat"><b id="s-rate">0</b> messages/min</span>
+    <span class="stat"><b id="s-known">0</b> in all</span>
   </div>
   <span class="spacer"></span>
   <div class="hgroup">
@@ -168,21 +309,25 @@ Howto.button('sensors', document.getElementById('howto-mount'));
 <main>
   <section id="board" aria-label="Sensors">
     <div class="bar">
-      <div class="seg" role="group" aria-label="Show">
-        <button type="button" id="tab-live" aria-pressed="true" title="Heard in the last 30 minutes">Live</button>
-        <button type="button" id="tab-known" aria-pressed="false" title="Every sensor kept, with when it was last heard">Known</button>
-      </div>
-      <input type="search" id="q" placeholder="Filter: model, id, channel" aria-label="Filter sensors" />
+      <div class="seg" role="group" aria-label="Heard" id="when"></div>
+      <input type="search" id="q" placeholder="Filter: name, model, id, channel" aria-label="Filter sensors" />
       <div class="seg" role="group" aria-label="Kind" id="cats"></div>
-      <select id="k-hours" aria-label="Last heard within" hidden>
-        <option value="24">24 h</option><option value="168" selected>7 days</option><option value="720">30 days</option><option value="0">All time</option>
+      <select id="sort" aria-label="Order" hidden>
+        <option value="last" selected>Last heard first</option><option value="first">Newest first</option><option value="n">Most heard first</option><option value="name">By name</option>
       </select>
+      <div class="seg" role="group" aria-label="Show as" id="how">
+        <button type="button" data-how="cards" aria-label="Cards" title="Cards"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="1" y="1" width="6" height="6" rx="1.3"/><rect x="9" y="1" width="6" height="6" rx="1.3"/><rect x="1" y="9" width="6" height="6" rx="1.3"/><rect x="9" y="9" width="6" height="6" rx="1.3"/></svg></button>
+        <button type="button" data-how="list" aria-label="List" title="List"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1.5 3.5h13M1.5 8h13M1.5 12.5h13"/></svg></button>
+      </div>
     </div>
     <div id="scroll"><div id="list"></div></div>
   </section>
-  <aside id="side" hidden><div id="detail"></div></aside>
+  <div id="side-resizer" role="separator" aria-orientation="vertical" aria-controls="side" tabindex="0" hidden
+    aria-label="Resize the detail" title="Drag to resize · double-click for the usual width · ←/→ when focused"></div>
+  <aside id="side" aria-label="Sensor" hidden><div id="detail"></div></aside>
 </main>
 <div id="tip" role="tooltip" hidden></div>
+<div id="toast" role="status" hidden></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -200,6 +345,42 @@ const ago = t => {
   const s = Math.max(0, Math.round((Date.now() - new Date(t)) / 1000));
   return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : fmtTime(t);
 };
+const span = ms => { // "35 min", "3 h", "2 days"
+  const m = Math.round(ms / 60000), h = Math.round(m / 60), d = Math.round(h / 24);
+  return m < 90 ? `${m} min` : h < 36 ? `${h} h` : `${d} days`;
+};
+let toastTimer;
+function toast(s) { $('toast').textContent = s; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 5000); }
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+
+// Makes el hold this HTML by changing only what differs: the page refreshes every few
+// seconds, and what is focused, selected, open or being clicked has to survive that.
+// data-k names an element among its siblings; the content of a data-keep is left alone.
+function patch(el, html) {
+  if (el._html === html) return;
+  el._html = html;
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  morph(el, t.content);
+}
+const keyOf = n => n?.nodeType === 1 ? n.dataset.k || '' : '';
+function morph(a, b) {
+  const want = [...b.childNodes], keys = new Set(want.map(keyOf)), have = new Map();
+  for (const c of [...a.children]) { const k = keyOf(c); if (k) { if (keys.has(k)) have.set(k, c); else c.remove(); } }
+  let at = a.firstChild;
+  for (const n of want) {
+    const k = keyOf(n);
+    let o = k ? have.get(k) : keyOf(at) ? null : at;
+    if (o && o.nodeName !== n.nodeName) o = null;
+    if (!o) { a.insertBefore(n, at); continue; }
+    if (o === at) at = at.nextSibling; else a.insertBefore(o, at);
+    if (o.nodeType !== 1) { if (o.data !== n.data) o.data = n.data; continue; }
+    for (const x of [...o.attributes]) if (!n.hasAttribute(x.name) && !(x.name === 'open' && o.nodeName === 'DETAILS')) o.removeAttribute(x.name);
+    for (const x of n.attributes) if (o.getAttribute(x.name) !== x.value && !(x.name === 'open' && o.nodeName === 'DETAILS')) o.setAttribute(x.name, x.value);
+    if (!n.hasAttribute('data-keep')) morph(o, n);
+  }
+  while (at) { const x = at.nextSibling; at.remove(); at = x; }
+}
 const every = s => !s ? '' : s < 90 ? `every ${Math.round(s)} s` : `every ${Math.round(s / 60)} min`;
 const fmtMHz = hz => hz ? `${(hz / 1e6).toFixed(3)} MHz` : '–';
 
@@ -213,7 +394,7 @@ function unitOf(k) {
   return (UNITS.find(([s]) => k.endsWith(s)) || [])[1] || '';
 }
 const NAMES = { uv: 'UV', wind_avg_m_s: 'Wind', wind_max_m_s: 'Gust', wind_dir_deg: 'Wind direction', rain_mm: 'Rain',
-  rain_rate_mm_h: 'Rain rate', battery_ok: 'Battery', contact_open: 'Contact', light_lux: 'Light', current_A: 'Current', power_W: 'Power' };
+  rain_rate_mm_h: 'Rain rate', battery_ok: 'Battery', contact_open: 'Contact', light_lux: 'Light', current_A: 'Current', power_W: 'Power',  cmd: 'Command', consumption_data: 'Meter reading', consumption: 'Meter reading' };
 function label(k) {
   if (NAMES[k]) return NAMES[k];
   const u = UNITS.find(([s]) => k.endsWith(s) && k.length > s.length);
@@ -227,11 +408,16 @@ const FLAGS = new Set(['tamper', 'alarm', 'motion', 'learn', 'heartbeat', 'event
 const fmtVal = (k, v) => k === 'battery_ok' ? (batteryLow({ battery_ok: v }) ? 'low' : 'ok')
   : k === 'contact_open' ? (v ? 'open' : 'closed')
   : FLAGS.has(k) && (v === 0 || v === 1) ? (v ? 'yes' : 'no')
+  : k === 'wind_dir_deg' && typeof v === 'number' ? `${compass(v)} (${Math.round(v)}°)`
   : typeof v === 'number' ? `${num(v)}${unitOf(k) ? (unitOf(k) === '°' || unitOf(k) === '%' ? '' : ' ') + unitOf(k) : ''}`
   : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v);
 // Values that are measurements over time (charted); the rest are states or labels.
 const STATEISH = new Set(['button', 'cmd', 'command', 'event', 'alarm', 'tamper', 'contact_open', 'motion', 'state', 'code', 'channel']);
 const HIDE = new Set(['type', 'subtype']);
+// Codes for whoever studies the protocol: under Technical details only.
+const TECH = new Set(['status', 'flags', 'code', 'tristate', 'unit', 'raw', 'raw_message', 'learn', 'heartbeat', 'tamper_phy', 'tamper_enc', 'ert_type', 'sequence', 'counter', 'seq', 'msg_type', 'transmit']);
+const compass = deg => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+const signal = snr => snr == null ? '' : snr >= 20 ? 'strong signal' : snr >= 10 ? 'good signal' : 'weak signal';
 const charted = (k, v) => typeof v === 'number' && k !== 'battery_ok' && !STATEISH.has(k);
 // The value a card leads with, by kind of device.
 const MAIN = { weather: ['temperature_C', 'humidity', 'wind_avg_m_s', 'rain_mm', 'pressure_hPa', 'light_lux'],
@@ -239,29 +425,60 @@ const MAIN = { weather: ['temperature_C', 'humidity', 'wind_avg_m_s', 'rain_mm',
   security: ['contact_open', 'alarm', 'motion', 'button', 'cmd', 'event', 'state', 'code'] };
 function mainKey(s) {
   const v = s.values || {};
-  return (MAIN[s.category] || []).find(k => k in v) || Object.keys(v).find(k => charted(k, v[k])) || Object.keys(v).find(k => !HIDE.has(k) && k !== 'battery_ok');
+  return (MAIN[s.category] || []).find(k => k in v) || Object.keys(v).find(k => charted(k, v[k]) && !TECH.has(k)) || Object.keys(v).find(k => !HIDE.has(k) && !TECH.has(k) && k !== 'battery_ok') || Object.keys(v).find(k => !HIDE.has(k) && k !== 'battery_ok');
 }
-function mainHTML(k, v) {
+function mainHTML(s) {
+  const k = mainKey(s), v = s.values?.[k];
   if (k == null) return '–';
   if (k === 'contact_open') return v ? 'Open' : 'Closed';
-  if (typeof v !== 'number') return `${esc(label(k))} <small>${esc(fmtVal(k, v))}</small>`;
-  const u = unitOf(k);
-  return `${esc(num(v))}<small>${esc(u)}</small>`;
+  if (k === 'rain_mm') return TRENDS[s.key]?.rain != null ? `${esc(num(TRENDS[s.key].rain))}<small>mm of rain in 24 h</small>` : `${esc(num(v))}<small>mm of rain in total</small>`;
+  if (typeof v !== 'number' || STATEISH.has(k)) return `<small>${esc(label(k))}</small> ${esc(fmtVal(k, v))}`;
+  if (!unitOf(k)) return `<span title="${esc(label(k))}">${esc(v.toLocaleString())}</span>`;
+  return `${esc(num(v))}<small>${esc(unitOf(k))}</small>`;
+}
+// The other values, as someone would say them.
+function gist(s, max = 3) {
+  const v = s.values || {}, mk = mainKey(s), out = typeof v[mk] === 'number' && !unitOf(mk) && !STATEISH.has(mk) ? [label(mk).toLowerCase()] : []; // a bare number says what it counts
+  for (const k of Object.keys(v)) {
+    if (k === mk || HIDE.has(k) || TECH.has(k) || k === 'battery_ok') continue;
+    if (k === 'humidity') out.push(`${num(v[k])}% humidity`);
+    else if (k === 'wind_avg_m_s') out.push(`wind ${fmtVal(k, v[k])}${typeof v.wind_dir_deg === 'number' ? ' ' + compass(v.wind_dir_deg) : ''}`);
+    else if ((k === 'wind_dir_deg' || k === 'wind_max_m_s') && 'wind_avg_m_s' in v) continue; // said with the wind; gusts are in the detail
+    else if (k === 'rain_mm') { const r = TRENDS[s.key]?.rain; if (r != null) out.push(`${num(r)} mm of rain in 24 h`); }
+    else if (k.startsWith('temperature')) out.push(fmtVal(k, v[k]));
+    else if (k === 'contact_open') out.push(fmtVal(k, v[k]));
+    else if (k === 'state' && 'contact_open' in v || k === 'tamper' && !v[k]) continue; // said already, or nothing wrong
+    else out.push(`${label(k).replace(/^[A-Z](?![A-Z])/, c => c.toLowerCase())} ${fmtVal(k, v[k])}`);
+  }
+  return out.slice(0, max);
 }
 const CATS = [['weather', 'Weather'], ['tyre', 'Tyres'], ['energy', 'Meters'], ['security', 'Remotes & alarms'], ['other', 'Other']];
 const CAT_DESC = { weather: 'Weather sensor', tyre: 'Tyre pressure sensor (TPMS)', energy: 'Energy or utility meter',
   security: 'Remote, door, motion or alarm sensor', other: 'Device' };
+const STAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/></svg>';
+const CHEV = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>';
 const BATT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M6 10v4"/></svg>';
 
 // ---------------------------------------------------------------- state
 let LIVE = { sensors: [], radios: [], stats: {} };
-let KNOWN = null;           // /api/sensors rows, on the Known tab
-let tab = 'live', cat = '', selected = null;
-let tabPicked = false;      // until someone picks a tab, Known shows while nothing is live
+let KNOWN = null;           // /api/sensors rows of the period, when it is more than now
+let since = 'now';          // how far back the page looks: now, or hours (0: all time)
+const FULL = new Set();     // the kinds shown in full, however many
+let cat = '', selected = null;
+let NAMING = null;          // { key, at: 'list' | 'detail' }: the sensor being given a name, and where
+let how = 'cards';          // or 'list'
+let comparing = false;      // the favorites in one chart
 let failures = 0, RADIOS = [];
+let MINE = new Map();       // key → { id, label, pinned }: the names and favorites of the Logbook
+let STORED = {};            // key → the last of a pinned sensor that is quiet now
+let TRENDS = {};            // key → { value, points, rain } of the last day
+let tyresOpen = false;
 try { $('opt-stray').checked = localStorage.getItem('sensors.stray') === '1'; } catch {}
 
-const matches = (s, q) => !q || [s.model, s.id, s.channel, s.key, s.name].some(x => x && String(x).toUpperCase().includes(q));
+const nameOf = s => MINE.get(s.key)?.label || s.name || s.key;
+const pinned = key => !!MINE.get(key)?.pinned;
+const quietFor = s => { const ms = Date.now() - new Date(s.last_seen); return ms > Math.max(30 * 60e3, 3 * (s.interval || 0) * 1000) ? ms : 0; };
+const matches = (s, q) => !q || [nameOf(s), s.model, s.id, s.channel, s.key, s.name].some(x => x && String(x).toUpperCase().includes(q));
 const fresh = s => Date.now() - new Date(s.last_seen) < Math.max(5 * 60e3, 3 * (s.interval || 0) * 1000);
 
 async function poll() {
@@ -274,166 +491,588 @@ async function poll() {
   $('s-sensors').textContent = st.sensors ?? 0;
   $('s-rate').textContent = Math.round(st.msg_rate ?? 0);
   $('s-new').textContent = st.new_today ?? 0;
-  $('s-known').textContent = (st.known ?? 0).toLocaleString();
-  const want = !tabPicked && (LIVE.sensors.some(s => s.counted || $('opt-stray').checked) ? 'live' : 'known');
-  if (want && want !== tab) showTab(want);
-  else if (tab === 'live') render();
+  $('s-known').textContent = st.known ? st.known.toLocaleString() : '0';
+  render();
   if (selected && !DETAIL_BUSY) renderDetail(); // the live values and "ago"
+  if (LIVE.sensors.some(s => s.counted && trending(s) && !(s.key in TRENDS))) loadTrends(30e3);
 }
 
+// ---------------------------------------------------------------- names and favorites
+// A sensor someone starred is a favorite of the Logbook, and its name is what it is
+// identified as there: one name and one star for the whole of Labs.
+let mineTurn = 0;
+async function loadMine() {
+  const turn = ++mineTurn;
+  const get = async p => {
+    const j = await getJSON(`/api/labs/entities?${new URLSearchParams({ kind: 'sensor', limit: 1000, ...p })}`);
+    return (j.entities || []).map(e => [e.key, { id: e.id, label: j.notes?.[e.id]?.label || '', pinned: (j.tags?.[e.id] || []).includes('favorite') }]);
+  };
+  try {
+    const [stars, named] = await Promise.all([get({ tag: 'favorite' }), get({ ident: 'yes' })]);
+    if (turn !== mineTurn) return; // changed meanwhile
+    MINE = new Map([...named, ...stars]);
+  } catch { return; } // Labs not reachable: what was known stays
+  await loadStored();
+  if (mineList().some(s => !(s.key in TRENDS))) loadTrends();
+  render();
+  if (selected) renderDetail();
+}
+async function loadStored() {
+  const keys = [...MINE].filter(([k, m]) => m.pinned && !LIVE.sensors.some(s => s.key === k)).map(([k]) => k);
+  if (!keys.length) { STORED = {}; return; }
+  try { STORED = Object.fromEntries((await getJSON(`api/sensors?${new URLSearchParams(keys.map(k => ['key', k]))}`)).sensors.map(s => [s.key, s])); } catch {}
+}
+const post = async (url, body) => {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+};
+// The sensor's entry in the Logbook, looked up when it has no name or star yet.
+async function entryOf(key) {
+  if (MINE.has(key)) return MINE.get(key);
+  const j = await getJSON(`/api/labs/entities?${new URLSearchParams({ kind: 'sensor', q: key, limit: 100 })}`);
+  const e = (j.entities || []).find(x => x.key === key);
+  if (!e) throw new Error('it is not in the Logbook yet. It gets there once heard a second time; try again in a minute.');
+  return { id: e.id, label: j.notes?.[e.id]?.label || '', pinned: (j.tags?.[e.id] || []).includes('favorite') };
+}
+async function change(key, what) { // what: { pinned } or { label }
+  const before = MINE.get(key);
+  try {
+    const e = await entryOf(key);
+    mineTurn++;
+    MINE.set(key, { ...e, ...what });
+    render(); renderDetail();
+    if ('pinned' in what) await post('/api/labs/entities/tags', { ids: [e.id], [what.pinned ? 'add' : 'remove']: ['favorite'] });
+    if ('label' in what) await post('/api/labs/entities/notes', { ids: [e.id], label: what.label });
+    mineTurn++;
+    await loadStored();
+  } catch (e) {
+    if (before) MINE.set(key, before); else MINE.delete(key);
+    toast(`Not saved: ${e.message}`);
+  }
+  render(); renderDetail();
+  if (pinned(key) && !(key in TRENDS)) loadTrends();
+  loadCompare();
+}
+const mineList = () => heardNow().filter(s => pinned(s.key)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+
+const trending = s => s.category === 'weather' || s.category === 'energy' || pinned(s.key);
+let trendsAt = 0;
+async function loadTrends(atMost = 0) {
+  if (Date.now() - trendsAt < atMost) return;
+  trendsAt = Date.now();
+  const keys = heardNow().filter(s => s.counted !== false && trending(s)).sort((a, b) => pinned(b.key) - pinned(a.key)).slice(0, 60).map(s => s.key);
+  if (!keys.length) return;
+  try {
+    const t = (await getJSON(`api/trends?${new URLSearchParams(keys.map(k => ['key', k]))}`)).trends;
+    TRENDS = { ...Object.fromEntries(keys.map(k => [k, null])), ...t };
+    render();
+  } catch {}
+}
+// The last day as a small line; the tile's has a wash under it.
+function spark(s, area) {
+  const T = TRENDS[s.key], pts = T?.points || [];
+  if (pts.length < 3) return '';
+  const now = Date.now() / 1000, t0 = Math.max(now - 86400, Math.min(pts[0][0], now - 600)), gap = Math.max(T.step * 2.5, 900, 3 * (s.interval || 0));
+  const lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1])), mid = (lo + hi) / 2;
+  const size = Math.max(hi - lo, Math.abs(mid) * .02, .5); // a steady value stays a flat line
+  const x = t => ((t - t0) / (now - t0) * 100).toFixed(2), y = v => (24 - (v - mid) / size * 40).toFixed(1);
+  let line = '', wash = '', start = null;
+  pts.forEach((p, i) => {
+    const on = i && p[0] - pts[i - 1][0] <= gap;
+    if (!on) { if (start != null) wash += `L${x(pts[i - 1][0])},48Z`; start = p[0]; wash += `M${x(p[0])},48L${x(p[0])},${y(p[1])}`; } else wash += `L${x(p[0])},${y(p[1])}`;
+    line += `${on ? 'L' : 'M'}${x(p[0])},${y(p[1])}`;
+  });
+  return `<svg class="spark" viewBox="0 0 100 48" preserveAspectRatio="none" aria-hidden="true">${area ? `<path class="ar" d="${wash}L${x(pts.at(-1)[0])},48Z"/>` : ''}<path class="ln" d="${line}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+// How the main value moved in the last hour, in words.
+const STEADY = { temperature_C: .3, humidity: 2, pressure_hPa: .5 };
+// A door's or window's last day: when it was open.
+function doorSpark(s) {
+  const T = TRENDS[s.key];
+  if (typeof s.values?.contact_open !== 'number' || !T) return '';
+  const to = Date.now() / 1000, from = to - 86400, open = T.open || [], n = open.filter(o => o[0] > from + 60).length;
+  return `<div class="strip" aria-hidden="true">${open.map(([a, b]) => `<i style="left:${((Math.max(a, from) - from) / 864).toFixed(2)}%;width:${((b - Math.max(a, from)) / 864).toFixed(2)}%"></i>`).join('')}</div>
+    <div class="t-range">${n ? `opened ${n === 1 ? 'once' : `${n} times`}, 24 h` : open.length ? 'open all day' : 'closed all day'}</div>`;
+}
+function trendWord(s) {
+  const k = mainKey(s), v = s.values?.[k], T = TRENDS[s.key];
+  if (k === 'contact_open') return T?.since ? `for ${span(Date.now() - new Date(T.since))}` : '';
+  if (quietFor(s) || T?.value !== k || typeof v !== 'number') return '';
+  const want = Date.now() / 1000 - 3600;
+  let ref = null; for (const p of T.points) if (Math.abs(p[0] - want) < 1200 && (!ref || Math.abs(p[0] - want) < Math.abs(ref[0] - want))) ref = p;
+  if (!ref) return '';
+  const d = v - ref[1], by = `${num(Math.round(Math.abs(d) * 10) / 10)}${unitOf(k) ? (unitOf(k) === '%' ? '' : ' ') + unitOf(k) : ''}`;
+  return Math.abs(d) < (STEADY[k] ?? Math.max(Math.abs(ref[1]) * .05, .1)) ? '→ steady over the last hour' : d > 0 ? `↗ up ${by} in an hour` : `↘ down ${by} in an hour`;
+}
+
+// The sensors heard now: in the last 30 minutes, with my own quiet ones.
+function heardNow() {
+  const heard = LIVE.sensors.filter(s => s.counted || $('opt-stray').checked), keys = new Set(heard.map(s => s.key));
+  return heard.concat(Object.values(STORED).filter(s => pinned(s.key) && !keys.has(s.key)));
+}
+// What the page lists: those, or everyone heard in the period, as they are now where they are.
 function pool() {
-  return tab === 'live' ? LIVE.sensors.filter(s => s.counted || $('opt-stray').checked) : (KNOWN || []);
+  if (since === 'now') return heardNow();
+  const live = new Map(LIVE.sensors.map(s => [s.key, s]));
+  const by = { last: s => -new Date(s.last_seen), first: s => -new Date(s.first_seen), n: s => -s.messages, name: s => nameOf(s).toLowerCase() }[$('sort').value];
+  return (KNOWN || []).map(k => { const l = live.get(k.key); return l ? { ...k, ...l, first_seen: k.first_seen, messages: k.messages } : k; })
+    .sort((a, b) => { const x = by(a), y = by(b); return x < y ? -1 : x > y ? 1 : 0; });
 }
 function renderCats(list) {
   const n = {}; for (const s of list) n[s.category] = (n[s.category] || 0) + 1;
-  $('cats').innerHTML = [['', 'All', list.length], ...CATS.map(([c, l]) => [c, l, n[c] || 0])]
+  patch($('cats'), [['', 'All', list.length], ...CATS.map(([c, l]) => [c, l, n[c] || 0])]
     .filter(([c, , k]) => !c || k || c === cat)
-    .map(([c, l, k]) => `<button type="button" data-cat="${c}" aria-pressed="${c === cat}">${esc(l)}<span class="n">${k}</span></button>`).join('');
+    .map(([c, l, k]) => `<button type="button" data-cat="${c}" aria-pressed="${c === cat}">${esc(l)}<span class="n">${k}</span></button>`).join(''));
 }
 
 function render() {
-  const q = $('q').value.trim().toUpperCase();
-  const all = pool();
+  const q = $('q').value.trim().toUpperCase(), all = pool();
   renderCats(all);
+  if (since !== 'now' && KNOWN == null) return patch($('list'), '<p class="hint">Loading…</p>');
   const list = all.filter(s => (!cat || s.category === cat) && matches(s, q));
-  if (tab === 'live') renderCards(all, list); else renderTable(list);
+  if (!list.length) return patch($('list'), all.length || q ? `<p class="hint">No sensor matches.${since === 0 ? '' : ' <button type="button" class="link" data-when="0">Look in all time</button>'}</p>`
+    : since === 'now' || !LIVE.radios.length ? emptyHTML() : '<p class="hint">Nothing heard in this period.</p>');
+  const favs = list.filter(s => pinned(s.key)).sort((a, b) => nameOf(a).localeCompare(nameOf(b))), rest = list.filter(s => !pinned(s.key));
+  const metrics = metricsOf(mineList()), chart = comparing && metrics.length > 0;
+  let h = '';
+  if (favs.length) h += `<section data-k="g:fav" aria-label="Favorites"><h2 class="group">Favorites <span class="n">${favs.length}</span>${metrics.length ? `<button type="button" id="cmp-open" aria-pressed="${chart}">Compare</button>` : ''}</h2>
+    ${chart ? compareHTML(mineList(), metrics) : ''}${group(favs)}</section>`;
+  for (const [c, l] of CATS) {
+    const g = rest.filter(s => s.category === c), full = FULL.has(c) || g.length <= MANY;
+    if (!g.length) continue;
+    const body = compact => `${group(full ? g : g.slice(0, MANY), compact)}${full ? '' : `<button type="button" class="more" data-full="${c}">Show all ${g.length.toLocaleString()}</button>`}`;
+    // Passing cars: one line, unless tyres are what someone is looking for.
+    if (c === 'tyre' && g.length > 3 && !cat && !q) h += `<section data-k="g:tyre" aria-label="Tyres"><button type="button" class="fold" id="tyres" aria-expanded="${tyresOpen}">${CHEV}<b>${g.length.toLocaleString()} tyre sensors</b> of passing cars</button>${tyresOpen ? body(true) : ''}</section>`;
+    else h += `<section data-k="g:${c}" aria-label="${esc(l)}"><h2 class="group">${esc(l)} <span class="n">${g.length.toLocaleString()}</span></h2>${body(false)}</section>`;
+  }
+  if (since === 'now' && !LIVE.radios.length) h += `<div data-k="noradio">${emptyHTML()}</div>`;
+  patch($('list'), h);
+  if (chart) drawCompare();
+}
+const MANY = 100; // sensors of a kind before the rest waits for a click
+const group = (g, compact) => how === 'list' || compact ? `<ul class="rows" data-k="rows">${g.map(row).join('')}</ul>` : `<div class="tiles" data-k="tiles">${g.map(tile).join('')}</div>`;
+const PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.500 19z"/></svg>';
+const penHTML = (key, name) => `<button type="button" class="pen" data-pen="${esc(key)}" aria-label="Name ${esc(name)}" title="Name it">${PEN}</button>`;
+const starHTML = (key, name) => `<button type="button" class="star" data-star="${esc(key)}" aria-pressed="${pinned(key)}" aria-label="Favorite: ${esc(name)}"
+  title="${pinned(key) ? 'A favorite: click to unmark' : 'Favorite'}">${STAR}</button>`;
+const bars = snr => { const n = snr == null ? 0 : snr >= 20 ? 3 : snr >= 10 ? 2 : 1; return n ? `<span class="bars" role="img" aria-label="${signal(snr)}" title="${signal(snr)}: ${Math.round(snr)} dB above the noise">${[1, 2, 3].map(i => `<i${i <= n ? ' class="f"' : ''}></i>`).join('')}</span>` : ''; };
+
+// The other values, each with its name: [["Humidity", "47%"], ...].
+function also(s, max = 4) {
+  const v = s.values || {}, mk = mainKey(s), out = [];
+  for (const k of Object.keys(v)) {
+    if (k === mk || HIDE.has(k) || TECH.has(k) || k === 'battery_ok' || k === 'wind_dir_deg' && 'wind_avg_m_s' in v) continue;
+    if (k === 'state' && 'contact_open' in v || k === 'tamper' && !v[k]) continue;
+    if (k === 'wind_avg_m_s') out.push(['Wind', `${fmtVal(k, v[k])}${typeof v.wind_dir_deg === 'number' ? ' ' + compass(v.wind_dir_deg) : ''}`]);
+    else if (k === 'rain_mm') { const r = TRENDS[s.key]?.rain; if (r != null) out.push(['Rain, 24 h', `${num(r)} mm`]); }
+    else out.push([label(k), fmtVal(k, v[k])]);
+  }
+  return out.slice(0, max);
+}
+const naming = s => NAMING?.at === 'list' && NAMING.key === s.key;
+// What it is, under a name someone gave it; its channel otherwise.
+const idLine = s => [nameOf(s) !== s.name ? s.name : '', s.channel ? `channel ${s.channel}` : '', s.counted === false ? 'heard once' : '',
+  since !== 'now' ? `heard ${(s.messages || 0).toLocaleString()} times since ${fmtTime(s.first_seen)}` : ''].filter(Boolean).join(' · ');
+const isNew = s => since !== 'now' && new Date(s.first_seen).toDateString() === new Date().toDateString() ? ' <span class="new">New</span>' : '';
+function tile(s) {
+  const name = nameOf(s), quiet = quietFor(s), k = mainKey(s), T = TRENDS[s.key], sp = spark(s, true), more = also(s), kept = s.counted !== false;
+  return `<article class="tile${quiet ? ' silent' : ''}${s.key === selected ? ' on' : ''}" data-k="${esc(s.key)}" data-hot="${esc(s.key)}">
+    <div class="t-top"><span class="sdot ${!quiet && fresh(s) ? 'decoding' : ''}" aria-hidden="true"></span><button type="button" class="c-open" data-key="${esc(s.key)}" aria-pressed="${s.key === selected}">${esc(name)}</button>${isNew(s)}${kept ? penHTML(s.key, name) + starHTML(s.key, name) : ''}</div>
+    ${naming(s) ? nameForm(s) : `<div class="t-id">${esc(idLine(s))}</div>`}
+    <div class="t-main">${mainHTML(s)}</div>
+    <div class="t-trend">${esc(trendWord(s) || (typeof s.values?.[k] === 'number' && !unitOf(k) && !STATEISH.has(k) ? label(k) : ''))}</div>
+    ${doorSpark(s)}${sp ? `${sp}<div class="t-range">${T.min < T.max ? `${esc(fmtVal(k, T.min))} to ${esc(fmtVal(k, T.max))}` : esc(fmtVal(k, T.min))}, ${Date.now() / 1000 - T.points[0][0] > 80000 ? '24 h' : `since ${esc(fmtTime(T.points[0][0] * 1000))}`}</div>` : ''}
+    ${more.length ? `<dl class="t-also">${more.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>` : ''}
+    <div class="c-meta">${batteryLow(s.values || {}) ? `<span class="batt">${BATT}Battery low</span>` : ''}${quiet ? `<span class="gone">${pinned(s.key) ? `Not heard for ${span(quiet)}` : ''}</span>${pinned(s.key) ? '' : `<span>${esc(ago(s.last_seen))}</span>`}` : `<span>${esc(ago(s.last_seen))}</span>${bars(s.snr)}`}</div>
+  </article>`;
 }
 
-function renderCards(all, list) {
-  const box = $('list');
-  if (!list.length) { box.innerHTML = emptyHTML(all.length > 0); return; }
-  box.innerHTML = CATS.filter(([c]) => list.some(s => s.category === c)).map(([c, l]) => {
-    const g = list.filter(s => s.category === c);
-    return `<h2 class="group">${esc(l)} <span class="n">${g.length}</span></h2><div class="cards">${g.map(card).join('')}</div>`;
+// Names people give, a click each.
+const IDEAS = { weather: ['Living room', 'Bedroom', 'Kitchen', 'Bathroom', 'Garden', 'Balcony', 'Roof', 'Fridge', 'Freezer', 'Cellar', 'Attic', 'Garage'],
+  security: ['Front door', 'Back door', 'Garage door', 'Window', 'Doorbell', 'Remote'], energy: ['Electricity', 'Solar panels', 'Gas', 'Water'], tyre: ['My car', 'Front left', 'Front right', 'Rear left', 'Rear right'], other: [] };
+function nameForm(s) {
+  const used = new Set([...MINE.values()].map(m => m.label));
+  return `<form class="nameform" data-k="nameform" data-name="${esc(s.key)}"><div class="in"><input id="d-label" maxlength="128" autocomplete="off" aria-label="Name" placeholder="Name" value="${esc(MINE.get(s.key)?.label || '')}" /><button type="submit" class="primary">Save</button><button type="button" id="d-cancel">Cancel</button></div>
+    <div class="sug">${(IDEAS[s.category] || []).filter(n => !used.has(n)).slice(0, 8).map(n => `<button type="button" data-idea="${esc(n)}">${esc(n)}</button>`).join('')}</div></form>`;
+}
+function row(s) {
+  const name = nameOf(s), kept = s.counted !== false, quiet = pinned(s.key) ? quietFor(s) : 0;
+  return `<li class="row${since !== 'now' ? ' old' : ''}${s.key === selected ? ' on' : ''}" data-k="${esc(s.key)}" data-hot="${esc(s.key)}"><span class="sdot ${!quiet && fresh(s) ? 'decoding' : ''}" aria-hidden="true"></span>
+    <span class="who"><span class="nm"><button type="button" class="c-open" data-key="${esc(s.key)}" aria-pressed="${s.key === selected}">${esc(name)}</button>${isNew(s)}${kept ? penHTML(s.key, name) : ''}</span><small>${esc(idLine(s))}</small></span>
+    <span class="v">${mainHTML(s)}</span><span class="also">${batteryLow(s.values || {}) ? `<span class="batt">${BATT}Battery low</span> ` : ''}${quiet ? `<span class="gone">Not heard for ${span(quiet)}</span> ` : ''}${esc(gist(s).join(', '))}</span>
+    <span class="sp">${spark(s)}</span><span class="sg">${quiet ? '' : bars(s.snr)}</span><span class="ago">${esc(ago(s.last_seen))}</span>${kept ? starHTML(s.key, name) : '<span></span>'}${naming(s) ? nameForm(s) : ''}</li>`;
+}
+
+// ---------------------------------------------------------------- together: several sensors in one chart
+const METRICS = [['temperature_C', 'Temperature'], ['humidity', 'Humidity'], ['pressure_hPa', 'Air pressure'], ['power_W', 'Power'], ['wind_avg_m_s', 'Wind'], ['moisture', 'Soil moisture'], ['pressure_kPa', 'Tyre pressure']];
+const CMP = { metric: store.get('sensors.cmp.metric') || 'temperature_C', hours: 24, data: null, turn: 0, asked: '' };
+let OFF, SLOT; // sensors taken out of the chart; the colour each one has, kept so that it never changes
+try { OFF = new Set(JSON.parse(store.get('sensors.cmp.off') || '[]')); SLOT = JSON.parse(store.get('sensors.cmp.colour') || '{}'); } catch { OFF = new Set(); SLOT = {}; }
+const LINES = 6;
+const metricsOf = mine => METRICS.filter(([k]) => mine.filter(s => typeof s.values?.[k] === 'number').length > 1);
+function compared(mine) { // the sensors that send the chosen value, each with its colour or none
+  const all = mine.filter(s => typeof s.values?.[CMP.metric] === 'number'), keys = new Set(all.map(s => s.key));
+  for (const s of all) {
+    if (OFF.has(s.key) || SLOT[s.key] != null) continue;
+    const taken = new Set(Object.entries(SLOT).filter(([k]) => MINE.get(k)?.pinned && !(OFF.has(k) && keys.has(k))).map(x => x[1]));
+    const free = [...Array(LINES).keys()].find(i => !taken.has(i));
+    if (free == null) { OFF.add(s.key); continue; }
+    for (const k in SLOT) if (SLOT[k] === free) delete SLOT[k];
+    SLOT[s.key] = free;
+  }
+  store.set('sensors.cmp.colour', JSON.stringify(SLOT));
+  return all;
+}
+function compareHTML(mine, metrics) {
+  if (!metrics.some(m => m[0] === CMP.metric)) CMP.metric = metrics[0][0];
+  const all = compared(mine), k = CMP.metric, asked = `${k}:${CMP.hours}:${all.map(s => s.key)}`;
+  if (CMP.asked !== asked) { CMP.asked = asked; loadCompare(); }
+  const val = x => x == null ? '–' : fmtVal(k, Math.round(x * 10) / 10);
+  return `<section class="panel" data-k="cmp" aria-label="Compare"><div class="p-head">
+      <div class="seg" role="group" aria-label="Value">${metrics.map(([m, l]) => `<button type="button" data-metric="${m}" aria-pressed="${m === k}">${l}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Period">${PERIODS.map(([p, l]) => `<button type="button" data-cmph="${p}" aria-pressed="${p === CMP.hours}">${l}</button>`).join('')}</div></div>
+    <div id="cmp-plot" data-keep></div>
+    <table class="cmp"><thead><tr><th scope="col">Sensor</th><th scope="col">Now</th><th scope="col">Lowest</th><th scope="col">Highest</th><th scope="col" class="avg">Average</th></tr></thead><tbody>${all.map(s => {
+      const on = !OFF.has(s.key), T = CMP.shown?.metric === k ? CMP.data?.[s.key] : null;
+      return `<tr data-k="${esc(s.key)}" data-hot="${esc(s.key)}"><td><button type="button" data-line-of="${esc(s.key)}" aria-pressed="${on}" title="${on ? 'Take it out of the chart' : 'Show it in the chart'}"><span class="key" style="--k: var(--s${SLOT[s.key] ?? 0})"></span>${esc(nameOf(s))}</button></td><td>${quietFor(s) ? '–' : esc(fmtVal(k, s.values[k]))}</td><td>${esc(val(T?.min))}</td><td>${esc(val(T?.max))}</td><td class="avg">${esc(val(T?.avg))}</td></tr>`;
+    }).join('')}</tbody></table></section>`;
+}
+async function loadCompare() {
+  if (!comparing) return;
+  const mine = mineList();
+  if (!metricsOf(mine).length) return;
+  const keys = mine.filter(s => typeof s.values?.[CMP.metric] === 'number').map(s => s.key), turn = ++CMP.turn;
+  let t;
+  try { t = (await getJSON(`api/trends?${new URLSearchParams([['value', CMP.metric], ['hours', CMP.hours], ...keys.map(k => ['key', k])])}`)).trends; } catch { return; }
+  if (turn !== CMP.turn) return;
+  CMP.data = t; CMP.shown = { metric: CMP.metric, hours: CMP.hours };
+  CMP.drawn = '';
+  render();
+}
+function ticks(lo, hi, n) {
+  const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map(m => m * p).find(x => x >= raw), out = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v * 1e6) / 1e6 || 0);
+  return out;
+}
+function timeTicks(t0, t1, n) {
+  const H = 3600e3, step = [H / 6, H / 2, H, 2 * H, 3 * H, 6 * H, 12 * H, 24 * H, 48 * H, 120 * H, 240 * H].find(x => (t1 - t0) / x <= n) || 240 * H, off = new Date(t1).getTimezoneOffset() * 60e3, out = [];
+  for (let t = Math.ceil((t0 - off) / step) * step + off; t <= t1; t += step) out.push(t);
+  return out.map(t => [t, step >= 24 * H ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }) : new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })]);
+}
+function drawCompare() {
+  const el = $('cmp-plot'), W = el?.clientWidth;
+  if (!W || !CMP.data) return;
+  const all = mineList().filter(s => !OFF.has(s.key) && CMP.data[s.key]?.points.length);
+  const mark = `${CMP.turn}:${W}:${all.map(s => s.key + SLOT[s.key] + nameOf(s))}`;
+  if (CMP.drawn === mark) return;
+  CMP.drawn = mark;
+  if (!all.length) { el.innerHTML = '<p class="hint">No readings in this period yet.</p>'; return; }
+  const k = CMP.shown.metric, H = 260, named = all.length <= 4 && W > 620, L = 44, R = named ? Math.min(150, Math.max(...all.map(s => nameOf(s).length)) * 7 + 22) : 12, T = 8, B = 22;
+  const t1 = Date.now(), first = Math.min(...all.map(s => CMP.data[s.key].points[0][0] * 1000)), t0 = Math.max(t1 - CMP.shown.hours * 3600e3, Math.min(first, t1 - 10 * 60e3));
+  let lo = Math.min(...all.flatMap(s => CMP.data[s.key].points.map(p => p[1]))), hi = Math.max(...all.flatMap(s => CMP.data[s.key].points.map(p => p[1])));
+  const pad = Math.max((hi - lo) * .08, .5); lo -= pad; hi += pad;
+  const x = t => L + (t - t0) / (t1 - t0) * (W - L - R), y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B), f = n => n.toFixed(1);
+  const ends = [];
+  const lines = all.map(s => {
+    const { points, step } = CMP.data[s.key], gap = Math.max(step * 2.5, 900, 3 * (s.interval || 0));
+    const d = points.map((p, i) => `${i && p[0] - points[i - 1][0] <= gap ? 'L' : 'M'}${f(x(Math.max(t0, p[0] * 1000)))},${f(y(p[1]))}`).join(''), e = points.at(-1), c = `var(--s${SLOT[s.key]})`;
+    const ex = x(Math.max(t0, e[0] * 1000)), ey = y(e[1]);
+    ends.push({ s, ex, y: ey });
+    return `<g data-line="${esc(s.key)}"><path class="l" d="${d}" style="stroke:${c}"/><circle class="dot" cx="${f(ex)}" cy="${f(ey)}" r="4.5" style="fill:${c}"/></g>`;
   }).join('');
+  if (named) { ends.sort((a, b) => a.y - b.y); ends.forEach((e, i) => { if (i) e.y = Math.max(e.y, ends[i - 1].y + 15); }); const over = ends.at(-1).y - (H - B); if (over > 0) ends.forEach((e, i) => { e.y = Math.min(e.y, H - B - (ends.length - 1 - i) * 15); }); }
+  const u = METRICS.find(m => m[0] === k)[1];
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${esc(u)} of ${all.length} sensors over ${PERIODS.find(p => p[0] === CMP.shown.hours)[1]}. The table below has the numbers; ← and → read the chart.">
+    ${ticks(lo, hi, 4).map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${f(y(v))}" y2="${f(y(v))}"/><text x="${L - 8}" y="${f(y(v) + 4)}" text-anchor="end">${esc(v.toLocaleString())}${unitOf(k) === '°C' ? '°' : unitOf(k) === '%' ? '%' : ''}</text>`).join('')}
+    ${timeTicks(t0, t1, Math.max(3, Math.floor((W - L - R) / 95))).filter(([t]) => x(t) > L + 14 && x(t) < W - R - 14).map(([t, l]) => `<text x="${f(x(t))}" y="${H - 5}" text-anchor="middle">${esc(l)}</text>`).join('')}
+    <line class="xh" y1="${T}" y2="${H - B}" visibility="hidden"/>${lines}
+    ${named ? ends.map(e => `<text class="nm" x="${W - R + 10}" y="${f(e.y + 4)}">${esc(nameOf(e.s).length > 19 ? nameOf(e.s).slice(0, 18) + '…' : nameOf(e.s))}</text>`).join('') : ''}</svg>`;
+  const svg = el.firstElementChild, xh = el.querySelector('.xh'), tip = $('tip');
+  const read = t => { // every sensor's value at that time, the highest first
+    const got = all.map(s => { const p = CMP.data[s.key].points; let b = p[0]; for (const q of p) if (Math.abs(q[0] * 1000 - t) < Math.abs(b[0] * 1000 - t)) b = q; return { s, t: b[0] * 1000, v: b[1], near: Math.abs(b[0] * 1000 - t) <= Math.max(CMP.data[s.key].step * 1500, 900e3) }; }).filter(g => g.near).sort((a, b) => b.v - a.v);
+    if (!got.length) { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; return; }
+    const at = got.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a).t, px = x(Math.max(t0, at)), r = svg.getBoundingClientRect();
+    xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
+    tip.innerHTML = `${esc(new Date(at).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}${got.map(g => `<div style="display:flex;align-items:center;gap:7px"><span class="key" style="--k: var(--s${SLOT[g.s.key]})"></span><b>${esc(fmtVal(k, Math.round(g.v * 10) / 10))}</b> ${esc(nameOf(g.s))}</div>`).join('')}`;
+    tip.hidden = false;
+    const left = r.left + px * r.width / W;
+    tip.style.left = (left + 14 + tip.offsetWidth > innerWidth - 8 ? Math.max(8, left - 14 - tip.offsetWidth) : left + 14) + 'px';
+    tip.style.top = Math.max(8, r.top + 10) + 'px';
+    el._t = at;
+  };
+  const leave = () => { el._x = null; xh.setAttribute('visibility', 'hidden'); tip.hidden = true; };
+  const move = cx => { el._x = cx; const r = svg.getBoundingClientRect(); read(t0 + Math.max(0, Math.min(1, ((cx - r.left) * W / r.width - L) / (W - L - R))) * (t1 - t0)); };
+  svg.addEventListener('pointermove', e => move(e.clientX));
+  svg.addEventListener('pointerdown', e => move(e.clientX));
+  svg.addEventListener('pointerleave', leave);
+  svg.addEventListener('blur', leave);
+  svg.addEventListener('keydown', e => {
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    read(Math.max(t0, Math.min(t1, (el._t ?? t1) + d * Math.max(CMP.data[all[0].key].step * 1000, (t1 - t0) / 72))));
+  });
+  if (el._x != null) move(el._x);
 }
-function card(s) {
-  const v = s.values || {}, mk = mainKey(s);
-  const rest = Object.keys(v).filter(k => k !== mk && !HIDE.has(k) && k !== 'battery_ok').slice(0, 3)
-    .map(k => typeof v[k] === 'number' && unitOf(k) ? fmtVal(k, v[k]) : `${label(k).toLowerCase()} ${fmtVal(k, v[k])}`);
-  const meta = [ago(s.last_seen), every(s.interval), s.snr != null ? `SNR ${Math.round(s.snr)} dB` : ''].filter(Boolean);
-  return `<button type="button" class="card${s.counted ? '' : ' stray'}" data-key="${esc(s.key)}" aria-pressed="${s.key === selected}"
-      title="${esc(s.key)}${s.counted ? '' : ' · heard once so far'}">
-    <span class="c-top"><span class="c-name">${esc(s.name)}</span>${s.channel ? `<span class="c-ch">ch ${esc(s.channel)}</span>` : ''}
-      <span class="sdot ${fresh(s) ? 'decoding' : ''}" aria-hidden="true"></span></span>
-    <span class="c-main">${mainHTML(mk, v[mk])}</span>
-    <span class="c-sub">${esc(rest.join(' · '))}</span>
-    <span class="c-meta">${s.battery_low ? `<span class="batt">${BATT}Battery low</span>` : ''}<span>${esc(meta.join(' · '))}</span></span>
-  </button>`;
+// Pointing at a sensor brings its line forward.
+$('list').addEventListener('pointerover', e => {
+  const svg = $('cmp-plot')?.querySelector('svg');
+  if (!svg) return;
+  const key = e.target.closest('[data-hot]')?.dataset.hot, g = key && svg.querySelector(`[data-line="${CSS.escape(key)}"]`);
+  svg.querySelectorAll('.hot').forEach(x => x.classList.remove('hot'));
+  svg.classList.toggle('hot', !!g);
+  g?.classList.add('hot');
+});
+function toggleLine(key) {
+  if (OFF.has(key)) {
+    const keys = mineList().filter(s => typeof s.values?.[CMP.metric] === 'number' && !OFF.has(s.key));
+    if (keys.length >= LINES) return toast(`${LINES} lines at a time: take one out first.`);
+    OFF.delete(key);
+    if (SLOT[key] == null || keys.some(s => SLOT[s.key] === SLOT[key])) delete SLOT[key];
+  } else OFF.add(key);
+  store.set('sensors.cmp.off', JSON.stringify([...OFF]));
+  render();
 }
-function emptyHTML(filtered) {
-  if (filtered) return '<p class="hint">No sensors match the filter.</p>';
-  if (LIVE.radios.length) return '<p class="hint">Listening… no sensor heard in the last 30 minutes. Weather stations send every 30 s to a few minutes; tyre sensors only while the car moves.</p>';
+
+function emptyHTML() {
+  if (LIVE.radios.length) return '<p class="hint">Listening… nothing heard in the last 30 minutes.</p>';
   const w = RADIOS.find(r => r.state === 'waiting' || r.state === 'backoff' || r.state === 'starting');
   return `<div class="empty">${w ? `Radio <b>${esc(w.name)}</b>: ${esc(w.state === 'starting' ? 'starting rtl_433…' : w.error || w.state)}`
     : 'No radio is listening for sensors. Press <b>R</b> to open the radios and set <b>Used by → Sensors</b> on a radio with an antenna for 433 MHz (or 868/915 MHz). Any radio works: RTL-SDR, HackRF, or others through SoapySDR.'}</div>`;
 }
 
-function renderTable(list) {
-  if (KNOWN == null) { $('list').innerHTML = '<p class="hint">Loading…</p>'; return; }
-  if (!list.length) {
-    // Nothing kept and no radio: say how to get one, as the Live tab does.
-    $('list').innerHTML = KNOWN.length ? '<p class="hint">No sensors match the filter.</p>'
-      : LIVE && !LIVE.radios.length ? emptyHTML(false) : '<p class="hint">No sensors kept in this period yet.</p>';
-    return;
-  }
-  $('list').innerHTML = `<table><thead><tr><th>Sensor</th><th>Kind</th><th>Last values</th><th>Last heard</th><th class="num">Heard</th></tr></thead><tbody>${list.map(s => {
-    const v = s.values || {};
-    const vals = Object.keys(v).filter(k => !HIDE.has(k)).slice(0, 4).map(k => typeof v[k] === 'number' && unitOf(k) ? fmtVal(k, v[k]) : `${label(k).toLowerCase()} ${fmtVal(k, v[k])}`);
-    return `<tr class="row${s.key === selected ? ' sel' : ''}" data-key="${esc(s.key)}" tabindex="0">
-      <td><span class="cs">${esc(s.name)}</span>${s.channel ? ` <span class="sub">ch ${esc(s.channel)}</span>` : ''}</td>
-      <td>${esc((CATS.find(c => c[0] === s.category) || [, ''])[1])}</td>
-      <td class="vals">${esc(vals.join(' · '))}</td><td>${esc(fmtTime(s.last_seen))}</td><td class="num">${(s.messages || 0).toLocaleString()}</td></tr>`;
-  }).join('')}</tbody></table>`;
+const WHEN = [['now', 'Now', 'Heard in the last 30 minutes'], [24, '24 h', ''], [168, '7 d', ''], [720, '30 d', ''], [0, 'All time', 'Every sensor kept']];
+function setWhen(w) {
+  if (w !== since) KNOWN = null;
+  since = w;
+  patch($('when'), WHEN.map(([v, l, t]) => `<button type="button" data-when="${v}" aria-pressed="${v === since}"${t ? ` title="${t}"` : ''}>${l}</button>`).join(''));
+  $('sort').hidden = since === 'now'; // what is heard now keeps its place, or it would jump about
+  if (since !== 'now') loadKnown();
+  render();
 }
 async function loadKnown() {
-  try { KNOWN = (await getJSON(`api/sensors?hours=${$('k-hours').value}`)).sensors; } catch (e) { KNOWN = []; }
-  if (tab === 'known') render();
+  const w = since;
+  if (w === 'now') return;
+  let rows;
+  try { rows = (await getJSON(`api/sensors?hours=${w}`)).sensors; } catch { rows = KNOWN || []; }
+  if (w !== since) return;
+  KNOWN = rows;
+  render();
 }
 
 // ---------------------------------------------------------------- detail
 let DETAIL = null, DETAIL_BUSY = false, hours = 24, detailTimer = null;
-async function select(key) {
-  selected = key;
-  const u = new URL(location.href); u.searchParams.set('key', key); history.replaceState(null, '', u);
-  $('side').hidden = false;
-  render();
-  await loadDetail();
+let detailTurn = 0;         // counts answers, so the charts are drawn once for each
+let metric = '';            // the value the chart shows
+let TWINS = [];
+const small = matchMedia('(max-width: 900px)');
+function address(key, push) {
+  const u = new URL(location.href);
+  if (key) u.searchParams.set('key', key); else u.searchParams.delete('key');
+  history[push ? 'pushState' : 'replaceState'](push ? { detail: true } : history.state, '', u);
+}
+function showSide(on) {
+  $('side').hidden = $('side-resizer').hidden = !on;
+  document.body.classList.toggle('detail', on);
+}
+async function select(key, fromAddress) {
+  const opening = !selected;
+  selected = key; DETAIL = null; TWINS = []; if (NAMING?.at === 'detail') NAMING = null;
+  // On a small screen the detail covers the list, so Back closes it.
+  if (!fromAddress) address(key, opening && small.matches);
+  showSide(true);
+  render(); renderDetail();
+  $('detail').scrollTop = 0;
+  if (small.matches) $('d-close')?.focus();
   clearInterval(detailTimer);
   detailTimer = setInterval(loadDetail, 30000);
+  await loadDetail();
+  loadTwins(key);
 }
-function unselect() {
-  selected = null; DETAIL = null; clearInterval(detailTimer);
-  const u = new URL(location.href); u.searchParams.delete('key'); history.replaceState(null, '', u);
-  $('side').hidden = true;
+function unselect(fromAddress) {
+  if (!fromAddress && history.state?.detail) return history.back(); // popstate closes it
+  const was = selected;
+  selected = null; DETAIL = null; if (NAMING?.at === 'detail') NAMING = null; clearInterval(detailTimer);
+  if (!fromAddress) address(null);
+  showSide(false);
+  $('tip').hidden = true;
   render();
+  if (was) document.querySelector(`#list [data-key="${CSS.escape(was)}"]`)?.focus({ preventScroll: true });
 }
+addEventListener('popstate', () => {
+  const key = new URL(location.href).searchParams.get('key');
+  if (key && key !== selected) select(key, true); else if (!key && selected) unselect(true);
+});
 async function loadDetail() {
   if (!selected) return;
+  const key = selected, h = hours;
   DETAIL_BUSY = true;
-  try { DETAIL = await getJSON(`api/sensor?key=${encodeURIComponent(selected)}&hours=${hours}`); }
-  catch (e) { DETAIL = { error: e.message }; }
+  let d;
+  try { d = await getJSON(`api/sensor?key=${encodeURIComponent(key)}&hours=${h}`); }
+  catch (e) { d = { error: e.message }; }
+  if (key !== selected || h !== hours) return; // another one was opened meanwhile
   DETAIL_BUSY = false;
+  if (d.error && DETAIL && !DETAIL.error) return; // a refresh that failed: what is shown stays
+  DETAIL = d;
+  DETAIL.series = seriesOf(d.readings || []); DETAIL.changes = changesOf(d.readings || []); DETAIL.shownHours = h;
+  detailTurn++;
   renderDetail();
 }
 
+// Sensors that may be this one under another id: the same model, one falling silent
+// before the other was first heard.
+async function loadTwins(key) {
+  const s = DETAIL?.sensor;
+  if (!s || s.key !== key || s.category === 'tyre' || DETAIL.replaced_by) return;
+  let all;
+  try { all = (await getJSON(`api/sensors?${new URLSearchParams({ hours: 0, q: s.model })}`)).sensors; } catch { return; }
+  if (key !== selected) return;
+  const taken = new Set(all.map(x => x.replaces).filter(Boolean));
+  TWINS = all.filter(x => x.key !== key && x.model === s.model).map(x => {
+    const older = new Date(x.last_seen) < new Date(s.first_seen), newer = new Date(x.first_seen) > new Date(s.last_seen);
+    if (older ? taken.has(x.key) || s.replaces : !newer || x.replaces) return null;
+    return { ...x, older, gap: older ? new Date(s.first_seen) - new Date(x.last_seen) : new Date(x.first_seen) - new Date(s.last_seen) };
+  }).filter(Boolean).sort((a, b) => a.gap - b.gap).slice(0, 10);
+  renderDetail();
+}
+async function linkTo(other) {
+  const t = TWINS.find(x => x.key === other), me = selected;
+  if (!t) return;
+  const [now, old] = t.older ? [me, other] : [other, me];
+  try {
+    await post('api/link', { key: now, replaces: old });
+    const was = MINE.get(old); // its name and star go along
+    if (was?.label || was?.pinned) {
+      const e = await entryOf(now), label_ = e.label || was.label;
+      mineTurn++;
+      if (was.label && !e.label) await post('/api/labs/entities/notes', { ids: [e.id], label: was.label, fill: true });
+      if (was.pinned) {
+        await post('/api/labs/entities/tags', { ids: [e.id], add: ['favorite'] });
+        await post('/api/labs/entities/tags', { ids: [was.id], remove: ['favorite'] });
+      }
+      MINE.set(now, { id: e.id, label: label_, pinned: e.pinned || was.pinned });
+      MINE.set(old, { ...was, pinned: false });
+      mineTurn++;
+    }
+    toast('Linked: its earlier readings are shown with it.');
+  } catch (e) { toast(`Not linked: ${e.message}`); }
+  loadTrends();
+  if (selected === me) select(now, now === me);
+  if (now !== me) address(now);
+}
+async function unlink() {
+  try { await post('api/link', { key: selected, replaces: '' }); toast('No longer linked.'); } catch (e) { toast(`Not changed: ${e.message}`); }
+  loadTrends();
+  await loadDetail();
+  if (selected) loadTwins(selected);
+}
+
+const PERIODS = [[6, '6 h'], [24, '24 h'], [168, '7 d'], [720, '30 d']];
 function renderDetail() {
   const box = $('detail');
   if (!selected) return;
-  if (!DETAIL) { box.innerHTML = '<p class="hint">Loading…</p>'; return; }
-  if (DETAIL.error) { box.innerHTML = `<div class="d-top"><h2>${esc(selected)}</h2><button id="d-close" aria-label="Close" title="Close (Esc)">✕</button></div><p class="d-note">${esc(DETAIL.error)}</p>`; return; }
-  const live = LIVE.sensors.find(s => s.key === selected) || DETAIL.live;
-  const stored = DETAIL.sensor || {};
-  const s = { ...stored, ...(live || {}) };
+  const close = '<button type="button" id="d-close" aria-label="Close" title="Close (Esc)">✕</button>';
+  const live = LIVE.sensors.find(s => s.key === selected) || DETAIL?.live;
+  if (!DETAIL && !live || DETAIL?.error) return patch(box, `<div class="d-top" data-k="top"><h2>${esc(MINE.get(selected)?.label || selected.replace(/^sensor\//, ''))}</h2>${close}</div><p class="d-note">${esc(DETAIL ? DETAIL.error : 'Loading…')}</p>`);
+  const stored = DETAIL?.sensor || {};
+  const s = { ...stored, ...(live || {}), key: selected };
   s.values = live?.values || stored.values || {};
-  const v = s.values;
-  const cells = [
-    ['Model', s.model || '–'], ['Id', s.id || '–'], ['Channel', s.channel || '–'],
-    ['Frequency', fmtMHz(s.freq_hz)], ['Sends', every(s.interval) || '–'], ['SNR', s.snr != null ? `${num(s.snr)} dB` : '–'],
-    ['Last heard', s.last_seen ? ago(s.last_seen) : '–'], ['First heard', stored.first_seen ? fmtTime(stored.first_seen) : '–'],
-    ['Heard', `${(stored.messages || s.messages || 0).toLocaleString()} times`],
-  ];
-  const vals = Object.keys(v).filter(k => !HIDE.has(k)).sort();
-  const series = seriesOf(DETAIL.readings || []);
-  const changes = changesOf(DETAIL.readings || []);
-  box.innerHTML = `<div class="d-top"><h2 title="${esc(s.key)}">${esc(s.name || selected)}</h2>
-      <button id="d-close" aria-label="Close" title="Close (Esc)">✕</button></div>
-    <div class="d-desc">${esc(CAT_DESC[s.category] || 'Device')}${v.type ? ` · ${esc(v.type)}` : ''}${batteryLow(v) ? ` · <span class="batt">${BATT}Battery low</span>` : ''}</div>
-    <dl class="d-grid">${cells.map(([k, x]) => `<div><dt>${esc(k)}</dt><dd title="${esc(x)}">${esc(x)}</dd></div>`).join('')}</dl>
-    <div class="d-sec"><h3>Now</h3></div>
-    ${vals.length ? `<table class="vals-t"><tbody>${vals.map(k => `<tr><td>${esc(label(k))}</td><td>${esc(fmtVal(k, v[k]))}</td></tr>`).join('')}</tbody></table>` : '<p class="d-note">No values.</p>'}
-    <div class="d-sec"><h3>Over time</h3>
-      <div class="seg" role="group" aria-label="Period">${[[6, '6 h'], [24, '24 h'], [168, '7 d'], [720, '30 d']].map(([h, l]) =>
-        `<button type="button" data-hours="${h}" aria-pressed="${h === hours}">${l}</button>`).join('')}</div></div>
-    ${series.length ? series.map(([k], i) => `<div class="chart" data-i="${i}"></div>`).join('') : `<p class="d-note">${(DETAIL.readings || []).length ? 'Nothing to chart: this device reports states, not measurements.' : 'No readings kept in this period yet.'}</p>`}
-    ${changes.length ? `<div class="d-sec"><h3>Changes</h3></div><ul class="changes">${changes.slice(0, 30).map(c =>
-      `<li><time>${esc(fmtTime(c.t))}</time><span>${esc(c.what)}</span></li>`).join('')}</ul>` : ''}
-    <p class="d-note">${(DETAIL.total || 0).toLocaleString()} reading${DETAIL.total === 1 ? '' : 's'} kept in this period${DETAIL.total > (DETAIL.readings || []).length ? `, ${(DETAIL.readings || []).length.toLocaleString()} shown` : ''}.
-      ${live?.radios?.length ? `Heard by ${esc(live.radios.join(', '))}.` : stored.radios ? `Heard by ${esc(stored.radios.replace(/,/g, ', '))}.` : ''}
-      Its entry in the <a href="/logbook/?q=${encodeURIComponent(s.name || '')}" style="color:var(--primary)">Logbook</a>.</p>`;
-  box.querySelectorAll('.chart').forEach(el => drawChart(el, series[+el.dataset.i]));
+  const v = s.values, name = nameOf(s), quiet = quietFor(s), mark = MINE.get(selected);
+  const series = DETAIL?.series || [], changes = DETAIL?.changes || [], before = DETAIL?.before || [], by = DETAIL?.replaced_by;
+  const drawn = new Set(series.map(x => x.k));
+  const shown = Object.keys(v).filter(k => !HIDE.has(k));
+  const rest = shown.filter(k => !TECH.has(k) && !drawn.has(k)).sort((a, b) => label(a).localeCompare(label(b)));
+  const rows = (keys, of = v) => `<table class="vals-t"><tbody>${keys.map(k => `<tr data-k="${esc(k)}"><td>${esc(label(k))}${COUNTER.has(k) ? ' (running total)' : ''}</td><td>${esc(fmtVal(k, of[k]))}</td></tr>`).join('')}</tbody></table>`;
+  const facts = [
+    ['Model', s.model], ['Id', s.id], ['Channel', s.channel], ['Frequency', fmtMHz(s.freq_hz)],
+    ['Sends', every(s.interval)], ['Signal', s.snr != null ? `${num(s.snr)} dB above the noise` : ''],
+    ['First heard', (before.at(-1) || stored).first_seen ? fmtTime((before.at(-1) || stored).first_seen) : ''], ['Heard', `${(stored.messages || s.messages || 0).toLocaleString()} times`],
+    ['Heard by', (live?.radios || (stored.radios || '').split(',')).filter(Boolean).map(Diphy.radioName).join(', ')],
+    ['Readings', DETAIL ? `${(DETAIL.total || 0).toLocaleString()} in this period` : ''],
+  ].filter(x => x[1]);
+  const tech = shown.filter(k => TECH.has(k)).concat(shown.filter(k => COUNTER.has(k) && drawn.has(k)));
+  const when = PERIODS.find(p => p[0] === (DETAIL?.shownHours || hours))[1];
+  const typing = NAMING?.at === 'detail' && NAMING.key === selected, low = batteryLow(v);
+  let h = `<div class="d-top" data-k="top">${s.counted === false ? '' : starHTML(selected, name)}<h2 title="${esc(name)}">${esc(name)}</h2>${
+      typing || s.counted === false ? '' : `<button type="button" class="link" id="d-rename">${mark?.label ? 'Rename' : 'Name it'}</button>`}${close}</div>
+    ${typing ? nameForm(s) : ''}
+    <div class="d-desc" data-k="desc"><span>${esc([name !== s.name ? s.name : CAT_DESC[s.category] || 'Device', s.channel ? `channel ${s.channel}` : '', quiet ? '' : ago(s.last_seen)].filter(Boolean).join(' · '))}</span>${quiet ? '' : bars(s.snr)}</div>
+    ${quiet || low ? `<div class="d-desc" data-k="heard">${low ? `<span class="batt">${BATT}Battery low</span>` : ''}${quiet ? `<span class="gone">Not heard for ${span(quiet)}</span>` : ''}</div>` : ''}`;
+  if (by) h += `<p class="d-note" data-k="by">Its id changed: it goes on as <button type="button" class="link" data-open="${esc(by.key)}">${esc(nameOf(by))}</button>.</p>`;
+  const twins = TWINS.length ? `<details data-k="twins"${quiet && mark?.pinned ? ' open' : ''}><summary>New battery, new id?</summary>
+      <div class="d-link"><select id="d-twin" aria-label="The same sensor under another id">${TWINS.map(t => `<option value="${esc(t.key)}">${esc(nameOf(t))}, ${t.older ? `last heard ${esc(fmtTime(t.last_seen))}` : `first heard ${esc(fmtTime(t.first_seen))}`}</option>`).join('')}</select><button type="button" id="d-link">Link</button></div></details>` : '';
+  if (quiet && mark?.pinned) h += twins;
+  if (!drawn.has(metric)) metric = series[0]?.k || '';
+  const it = series.find(x => x.k === metric), door = doorOf(DETAIL?.readings || [], v);
+  if (series.length) h += `<div class="vals" data-k="vals" role="group" aria-label="Values: pick one for the chart">${series.map(x => `<button type="button" class="val" data-k="${esc(x.k)}" data-val="${esc(x.k)}" aria-pressed="${x.k === metric}"><span>${esc(label(x.k))}${x.counter ? `, ${when}` : ''}</span><b>${valueHTML(x, v)}</b>${mini(x)}</button>`).join('')}</div>`;
+  h += `<div class="g-head" data-k="over"><h3>${it ? esc(label(it.k)) : door ? esc(door.name) : 'Over time'}</h3>${it && it.k === mainKey(s) ? `<span class="t-trend">${esc(trendWord(s))}</span>` : ''}
+      <div class="seg" role="group" aria-label="Period">${PERIODS.map(([p, l]) => `<button type="button" data-hours="${p}" aria-pressed="${p === hours}">${l}</button>`).join('')}</div></div>`;
+  if (it) h += `<div id="plot" data-k="plot" data-keep></div>${statsHTML(it, when)}`;
+  else if (!door) h += `<p class="d-note" data-k="none">${!DETAIL ? 'Loading…' : (DETAIL.readings || []).length ? 'Nothing to chart: it reports states, or values that did not change.' : 'No readings kept in this period.'}</p>`;
+  if (door) h += doorHTML(door, !!it);
+  if (rest.length) h += `<dl class="t-also" data-k="rest">${rest.filter(k => k !== 'contact_open').map(k => `<div><dt>${esc(label(k))}</dt><dd>${esc(fmtVal(k, v[k]))}</dd></div>`).join('')}</dl>`;
+  if (changes.length > 1) h += `<details data-k="changes"${it ? '' : ' open'}><summary>Changes (${changes.length > 30 ? 'the last 30' : changes.length})</summary><ul class="changes">${changes.slice(0, 30).map(c =>
+      `<li><time>${esc(fmtTime(c.t))}</time><span>${esc(c.what)}</span></li>`).join('')}</ul></details>`;
+  if (before.length) h += `<p class="d-note" data-k="before">With the readings of ${before.map(b => `<button type="button" class="link" data-open="${esc(b.key)}">${esc(b.name)}</button> (until ${esc(fmtTime(b.last_seen))})`).join(', ')}. <button type="button" class="link" id="d-unlink">Unlink</button></p>`;
+  if (!(quiet && mark?.pinned)) h += twins;
+  h += `<details data-k="tech"><summary>Technical details</summary><dl class="d-grid">${facts.map(([k, x]) => `<div><dt>${esc(k)}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>${tech.length ? rows(tech) : ''}</details>
+    <p class="d-note" data-k="log"><a href="/logbook/?${mark ? `id=${mark.id}` : `q=${encodeURIComponent(selected)}`}" style="color:var(--primary)">Open in the Logbook</a></p>`;
+  patch(box, h);
+  drawCharts();
 }
+// The chart is drawn when there is something new to draw or its width changed, not at
+// every refresh; one being read keeps its marker.
+function drawCharts() {
+  const el = $('plot'), x = DETAIL?.series?.find(x => x.k === metric), w = el?.clientWidth;
+  if (!x || !w || el._drawn === `${detailTurn}:${metric}:${w}`) return;
+  if (el._of !== metric) { el._of = metric; el._x = el._t = null; $('tip').hidden = true; }
+  el._drawn = `${detailTurn}:${metric}:${w}`;
+  (x.counter ? drawBars : drawLine)(el, x, w);
+}
+new ResizeObserver(() => { if (selected) drawCharts(); }).observe($('detail'));
 
-// Each measured value as its own series of [time, value], newest last.
+// Gauges and meters send a running total. What people want is how much, and when:
+// [time, amount since the reading before], a total that starts again counting from zero.
+const COUNTER = new Set(['rain_mm', 'energy_kWh', 'volume_m3', 'consumption_data', 'consumption']);
+function used(pts) { // as Fallen in track.go: a garbled total is skipped, a small step back is no rain
+  const out = [];
+  let b = null;
+  pts.forEach((p, i) => {
+    const n = pts[i + 1];
+    if (!b || b[2] !== p[2]) { b = p; return; }
+    if (n && n[2] === p[2] && (p[1] < Math.min(b[1], n[1]) || p[1] > Math.max(b[1], n[1])) && Math.abs(n[1] - b[1]) < Math.abs(p[1] - b[1])) return;
+    out.push([p[0], p[1] >= b[1] ? p[1] - b[1] : p[1] < b[1] / 2 ? p[1] : 0]);
+    b = p;
+  });
+  return out;
+}
+const sum = a => a.reduce((x, p) => x + p[1], 0);
+// Each measured value as its own series { k, pts: [time, value, sensor] }, oldest first. The
+// main ones are always charted; the others (UV, light ...) once they have changed.
 function seriesOf(readings) {
   const m = new Map();
   for (const r of readings) {
     const t = +new Date(r.time);
     for (const [k, x] of Object.entries(r.values || {})) {
-      if (!charted(k, x)) continue;
+      if (!charted(k, x) || TECH.has(k) || k === 'wind_dir_deg') continue; // a direction goes round: a line across says nothing
       if (!m.has(k)) m.set(k, []);
-      m.get(k).push([t, x]);
+      m.get(k).push([t, x, r.from || '']);
     }
   }
-  const order = k => { const i = ['temperature_C', 'humidity', 'pressure_kPa', 'pressure_hPa', 'power_W', 'energy_kWh'].indexOf(k); return i < 0 ? 99 : i; };
-  return [...m.entries()].filter(([, p]) => p.length).sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0]));
+  const first = ['temperature_C', 'humidity', 'pressure_kPa', 'pressure_hPa', 'power_W', 'energy_kWh', 'rain_mm', 'wind_avg_m_s', 'wind_max_m_s'];
+  const order = k => (first.indexOf(k) + 1) || 99;
+  return [...m].filter(([k, p]) => first.includes(k) || p.some(x => x[1] !== p[0][1]))
+    .sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0])).map(([k, pts]) => ({ k, pts, ...(COUNTER.has(k) ? { counter: true, used: used(pts) } : {}) }));
 }
 // When a state (button, door, alarm, a text value) changed.
 function changesOf(readings) {
   const out = []; let prev = null;
   for (const r of readings) {
     const v = r.values || {};
-    const st = Object.keys(v).filter(k => !HIDE.has(k) && (typeof v[k] !== 'number' || STATEISH.has(k))).sort()
+    const st = Object.keys(v).filter(k => !HIDE.has(k) && !TECH.has(k) && (typeof v[k] !== 'number' || STATEISH.has(k)))
+      .filter(k => !(k === 'state' && 'contact_open' in v || k === 'tamper' && !v[k])).sort()
       .map(k => k === 'contact_open' ? fmtVal(k, v[k]) : `${label(k).toLowerCase()} ${fmtVal(k, v[k])}`).join(' · ');
     if (st && st !== prev) out.push({ t: r.time, what: st });
     prev = st;
@@ -441,86 +1080,250 @@ function changesOf(readings) {
   return out.reverse();
 }
 
-// One measured value: a line in Trace Cyan (the data colour), min and max on the
-// left, the period's ends below, a crosshair and tooltip on hover. A silence
-// longer than 4× the usual gap breaks the line.
-const W = 400, H = 96, PL = 40, PR = 6, PT = 6, PB = 18;
-function drawChart(el, [k, pts]) {
-  const u = unitOf(k);
-  const t1 = Date.now(), t0 = t1 - hours * 3600e3;
-  let lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1]));
-  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
-  const pad = (hi - lo) * .08; lo -= pad; hi += pad;
-  const x = t => PL + (t - t0) / (t1 - t0) * (W - PL - PR), y = val => PT + (1 - (val - lo) / (hi - lo)) * (H - PT - PB);
-  const gaps = pts.slice(1).map((p, i) => p[0] - pts[i][0]).sort((a, b) => a - b);
-  const breakAfter = Math.max(4 * (gaps[gaps.length >> 1] || 0), 10 * 60e3);
-  let d = '', dots = '';
-  const joined = i => i > 0 && i < pts.length && pts[i][0] - pts[i - 1][0] <= breakAfter; // pts[i] continues from pts[i-1]
-  pts.forEach((p, i) => {
-    d += `${joined(i) ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`;
-    if (!joined(i) && !joined(i + 1)) dots += `<path class="pt" d="M${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}h0.01" vector-effect="non-scaling-stroke"/>`; // a reading on its own
-  });
-  const last = pts[pts.length - 1];
-  const fmtAx = val => num(Math.round(val * 10) / 10);
-  const tick = t => new Date(t).toLocaleString([], hours > 24 ? { month: 'short', day: 'numeric' } : { hour: '2-digit', minute: '2-digit' });
-  el.innerHTML = `<div class="chart-head"><b>${esc(label(k))}</b><span>${esc(fmtVal(k, last[1]))}</span>
-      <span class="rng">${esc(fmtVal(k, Math.min(...pts.map(p => p[1]))))} – ${esc(fmtVal(k, Math.max(...pts.map(p => p[1]))))}</span></div>
-    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label(k))} over the last ${hours} hours, from ${esc(fmtVal(k, Math.min(...pts.map(p => p[1]))))} to ${esc(fmtVal(k, Math.max(...pts.map(p => p[1]))))}">
-      <line class="grid" x1="${PL}" x2="${W - PR}" y1="${PT}" y2="${PT}"/><line class="grid" x1="${PL}" x2="${W - PR}" y1="${H - PB}" y2="${H - PB}"/>
-      <text class="ax" x="${PL - 6}" y="${PT + 4}" text-anchor="end">${esc(fmtAx(hi - pad))}</text>
-      <text class="ax" x="${PL - 6}" y="${H - PB}" text-anchor="end">${esc(fmtAx(lo + pad))}</text>
-      <text class="ax" x="${PL}" y="${H - 4}">${esc(tick(t0))}</text><text class="ax" x="${W - PR}" y="${H - 4}" text-anchor="end">now</text>
-      <path class="ln" d="${d}" vector-effect="non-scaling-stroke"/>${dots}
-      <line class="xh" y1="${PT}" y2="${H - PB}" visibility="hidden" vector-effect="non-scaling-stroke"/>
-      <rect x="${PL}" y="0" width="${W - PL - PR}" height="${H}" fill="transparent"/>
-    </svg>`;
-  const svg = el.querySelector('svg'), xh = el.querySelector('.xh'), tip = $('tip');
-  const move = e => {
-    const r = svg.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * W;
-    const t = t0 + (sx - PL) / (W - PL - PR) * (t1 - t0);
-    let best = pts[0]; for (const p of pts) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
-    const px = x(best[0]);
-    xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
-    tip.hidden = false;
-    tip.innerHTML = `<b>${esc(fmtVal(k, best[1]))}</b> · ${esc(new Date(best[0]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}`;
-    const left = r.left + px / W * r.width;
+const amount = (k, x) => { const r = Math.round(x * 100) / 100; return `${r.toLocaleString(undefined, { maximumFractionDigits: k === 'energy_kWh' || k === 'volume_m3' ? 2 : 1 })}${unitOf(k) ? ' ' + unitOf(k) : ''}`; };
+const split = t => { const m = /^(-?\d[\d.,\s]*?)\s*([^\d\s.,].*)$/.exec(t); return m ? `${esc(m[1])}<small>${esc(m[2])}</small>` : esc(t); };
+const valueHTML = (x, v) => x.counter ? split(amount(x.k, sum(x.used)))
+  : split(fmtVal(x.k, v[x.k] ?? x.pts.at(-1)[1])) + (x.k === 'wind_avg_m_s' && typeof v.wind_dir_deg === 'number' ? `<small> ${compass(v.wind_dir_deg)}</small>` : '');
+// Where the chart starts: with the period, or when a new sensor was first heard, as a few
+// minutes of readings would be a speck at the end of 24 hours.
+function startOf(pts, t1) {
+  const since = +new Date((DETAIL.before?.at(-1) || DETAIL.sensor || DETAIL.live)?.first_seen || 0);
+  return Math.max(t1 - DETAIL.shownHours * 3600e3, Math.min(since, pts[0][0], t1 - 10 * 60e3));
+}
+// Readings put together, n to the period: [time, average, lowest, highest].
+function binned(pts, t0, t1, n) {
+  const size = (t1 - t0) / n, m = new Map();
+  for (const [t, v] of pts) {
+    const i = Math.floor((t - t0) / size), b = m.get(i);
+    if (b) { b.t += t; b.v += v; b.n++; b.lo = Math.min(b.lo, v); b.hi = Math.max(b.hi, v); } else m.set(i, { t, v, n: 1, lo: v, hi: v });
+  }
+  return [...m.values()].map(b => [b.t / b.n, b.v / b.n, b.lo, b.hi]);
+}
+const gapOf = pts => { const g = pts.slice(1).map((p, i) => p[0] - pts[i][0]).sort((a, b) => a - b); return Math.max(4 * (g[g.length >> 1] || 0), 15 * 60e3); };
+function mini(x) { // a value's shape, on its tile
+  if (x.counter) {
+    const b = columns(x).bars_, top = Math.max(...b.map(c => c.v)), w = 100 / b.length;
+    return top > 0 ? `<svg class="spark" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true">${b.map((c, i) => c.v > 0 ? `<rect class="b" x="${(i * w + w * .1).toFixed(2)}" width="${(w * .8).toFixed(2)}" y="${(20 - c.v / top * 19).toFixed(1)}" height="${(c.v / top * 19).toFixed(1)}"/>` : '').join('')}</svg>` : '';
+  }
+  const t1 = Date.now(), t0 = startOf(x.pts, t1), b = binned(x.pts, t0, t1, 48);
+  if (b.length < 3) return '';
+  const lo = Math.min(...b.map(p => p[1])), hi = Math.max(...b.map(p => p[1])), size = hi - lo || 1, gap = Math.max(gapOf(x.pts), (t1 - t0) / 48 * 2.5);
+  const d = b.map((p, i) => `${i && p[0] - b[i - 1][0] <= gap ? 'L' : 'M'}${((p[0] - t0) / (t1 - t0) * 100).toFixed(1)},${(hi > lo ? 18 - (p[1] - lo) / size * 16 : 10).toFixed(1)}`).join('');
+  return `<svg class="spark" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path class="ln" d="${d}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+// The numbers under the chart.
+function statsHTML(x, when) {
+  const cell = ([a, b, c]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}${c ? `<small>${esc(c)}</small>` : ''}</dd></div>`, out = [];
+  if (x.counter) {
+    const { bars_, word } = columns(x), top = bars_.reduce((a, b) => b.v > a.v ? b : a, { v: 0 });
+    out.push(['Total', amount(x.k, sum(x.used)), `in ${when}`]);
+    if (top.v > 0) out.push([x.k === 'rain_mm' ? `Wettest ${word}` : `Most in ${word === 'hour' ? 'an' : 'a'} ${word}`, amount(x.k, top.v), top.name]);
+  } else {
+    const lo = x.pts.reduce((a, b) => b[1] < a[1] ? b : a), hi = x.pts.reduce((a, b) => b[1] > a[1] ? b : a), say = n => fmtVal(x.k, Math.round(n * 10) / 10);
+    if (hi[1] === lo[1]) out.push(['Steady at', say(lo[1]), `since ${fmtTime(x.pts[0][0])}`]);
+    else out.push(['Lowest', say(lo[1]), fmtTime(lo[0])], ['Average', say(sum(x.pts) / x.pts.length), `over ${when}`], ['Highest', say(hi[1]), fmtTime(hi[0])]);
+    const then = Date.now() - 86400e3; // a day ago, if it was heard about then
+    const y = x.pts.reduce((a, b) => Math.abs(b[0] - then) < Math.abs(a[0] - then) ? b : a);
+    if (Math.abs(y[0] - then) < 30 * 60e3) out.push(['This time yesterday', say(y[1]), '']);
+  }
+  return `<dl class="stats" data-k="stats">${out.map(cell).join('')}</dl>`;
+}
+// Points a chart out: under the pointer, or with ← and → once it is focused.
+function readable(el, svg, at, step, range) {
+  const tip = $('tip'), xh = svg.querySelector('.xh');
+  const show = t => {
+    const r = at(t);
+    if (!r) return leave();
+    const box = svg.getBoundingClientRect(), left = box.left + r.x * box.width / svg.viewBox.baseVal.width;
+    if (xh) { xh.setAttribute('x1', r.x); xh.setAttribute('x2', r.x); xh.setAttribute('visibility', 'visible'); }
+    tip.innerHTML = r.html; tip.hidden = false;
     tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, left - tip.offsetWidth / 2)) + 'px';
-    tip.style.top = (r.top - tip.offsetHeight - 6) + 'px';
+    tip.style.top = Math.max(8, box.top + r.y - tip.offsetHeight - 12) + 'px';
+    el._t = r.t;
   };
-  svg.addEventListener('pointermove', move);
-  svg.addEventListener('pointerleave', () => { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; });
+  const leave = () => { el._x = null; xh?.setAttribute('visibility', 'hidden'); svg.querySelector('.on')?.classList.remove('on'); tip.hidden = true; };
+  const move = cx => { el._x = cx; const b = svg.getBoundingClientRect(); show(range((cx - b.left) * svg.viewBox.baseVal.width / b.width)); };
+  svg.addEventListener('pointermove', e => move(e.clientX));
+  svg.addEventListener('pointerdown', e => move(e.clientX));
+  svg.addEventListener('pointerleave', leave);
+  svg.addEventListener('blur', leave);
+  svg.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); show((el._t ?? Date.now()) + d * step); } });
+  if (el._x != null) move(el._x); // drawn anew under the pointer
+}
+const G = { H: 220, L: 40, R: 12, T: 20, B: 22 };
+const longTime = t => new Date(t).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const tickText = (k, v) => `${v.toLocaleString()}${unitOf(k) === '°C' ? '°' : unitOf(k) === '%' ? '%' : ''}`;
+// A measurement: a line over a wash, its lowest and highest named where they were. Many
+// readings to a pixel become their average, with how far they spread as a band behind it.
+function drawLine(el, { k, pts }, W) {
+  const { H, L, R, T, B } = G, t1 = Date.now(), t0 = startOf(pts, t1), n = Math.max(40, Math.floor((W - L - R) / 4)), many = pts.length > n;
+  const b = many ? binned(pts, t0, t1, n) : pts.map(p => [p[0], p[1], p[1], p[1]]), gap = many ? Math.max(gapOf(pts), (t1 - t0) / n * 2.5) : gapOf(pts);
+  const low = pts.reduce((a, p) => p[1] < a[1] ? p : a), high = pts.reduce((a, p) => p[1] > a[1] ? p : a);
+  let lo = low[1], hi = high[1];
+  const pad = Math.max((hi - lo) * .12, Math.abs(hi) * .005, unitOf(k) === '°C' ? .5 : unitOf(k) === '%' ? 1 : .1); lo -= pad; hi += pad;
+  if (low[1] >= 0 && lo < 0) lo = 0;
+  const x = t => L + (Math.max(t0, t) - t0) / (t1 - t0) * (W - L - R), y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B), f = a => a.toFixed(1);
+  const runs = []; b.forEach((p, i) => { if (!i || p[0] - b[i - 1][0] > gap) runs.push([]); runs.at(-1).push(p); });
+  const path = r => r.map((p, i) => `${i ? 'L' : 'M'}${f(x(p[0]))},${f(y(p[1]))}`).join('');
+  const marks = runs.map(r => (r.length < 2 ? `<circle class="pt" cx="${f(x(r[0][0]))}" cy="${f(y(r[0][1]))}" r="4"/>`
+    : `<path class="ar" d="${path(r)}L${f(x(r.at(-1)[0]))},${H - B}L${f(x(r[0][0]))},${H - B}Z"/>${many ? `<path class="bd" d="${r.map((p, i) => `${i ? 'L' : 'M'}${f(x(p[0]))},${f(y(p[3]))}`).join('')}${[...r].reverse().map(p => `L${f(x(p[0]))},${f(y(p[2]))}`).join('')}Z"/>` : ''}<path class="ln" d="${path(r)}"/>`)).join('');
+  const name = (p, up) => { const px = x(p[0]), side = px < L + 34 ? 'start' : px > W - R - 34 ? 'end' : 'middle'; return `<circle class="pt" cx="${f(px)}" cy="${f(y(p[1]))}" r="4"/><text class="ex" x="${f(px)}" y="${f(y(p[1]) + (up ? -9 : 18))}" text-anchor="${side}">${esc(fmtVal(k, p[1]))}</text>`; };
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${esc(label(k))}, from ${esc(fmtVal(k, low[1]))} to ${esc(fmtVal(k, high[1]))}, over ${PERIODS.find(p => p[0] === DETAIL.shownHours)[1]}. ← and → read it.">
+    ${ticks(lo, hi, 4).map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${f(y(v))}" y2="${f(y(v))}"/><text x="${L - 7}" y="${f(y(v) + 4)}" text-anchor="end">${esc(tickText(k, v))}</text>`).join('')}
+    ${timeTicks(t0, t1, Math.max(3, Math.floor((W - L - R) / 72))).filter(([t]) => x(t) > L + 14 && x(t) < W - R - 14).map(([t, l]) => `<text x="${f(x(t))}" y="${H - 5}" text-anchor="middle">${esc(l)}</text>`).join('')}
+    ${marks}<line class="xh" y1="${T}" y2="${H - B}" visibility="hidden"/>${high[1] > low[1] ? name(high, true) + name(low, false) : ''}</svg>`;
+  readable(el, el.firstElementChild, t => {
+    const p = b.reduce((a, q) => Math.abs(q[0] - t) < Math.abs(a[0] - t) ? q : a), say = v => fmtVal(k, Math.round(v * 10) / 10);
+    return { x: x(p[0]), y: y(p[3]), t: p[0], html: `<b>${esc(say(p[1]))}</b>${say(p[2]) !== say(p[3]) ? ` (${esc(say(p[2]))} to ${esc(say(p[3]))})` : ''}<br>${esc(longTime(p[0]))}` };
+  }, Math.max((t1 - t0) / 72, gapOf(pts) / 4), px => t0 + (px - L) / (W - L - R) * (t1 - t0));
+}
+// Rain and meters: how much in each hour or day, on the clock's own hours and days.
+function columns(x) {
+  const h = DETAIL.shownHours, size = (h <= 6 ? .5 : h <= 24 ? 1 : 24) * 3600e3, t1 = Date.now(), off = new Date(t1).getTimezoneOffset() * 60e3, at = t => Math.floor((t - off) / size) * size + off;
+  const first = at(startOf(x.pts, t1)), bars_ = [], hm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  for (let t = first; t <= t1; t += size) bars_.push({ t, v: 0, name: size > 3600e3 ? new Date(t + size / 2).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : `${hm(t)} to ${hm(t + size)}` });
+  for (const [t, v] of x.used) { const b = bars_[Math.round((at(t) - first) / size)]; if (b) b.v += v; }
+  return { bars_, size, word: size > 3600e3 ? 'day' : size === 3600e3 ? 'hour' : 'half hour' };
+}
+function drawBars(el, x, W) {
+  const { H, L, R, T, B } = G, { bars_: b, size, word } = columns(x), k = x.k, top = Math.max(...b.map(c => c.v));
+  if (!(top > 0)) { el.innerHTML = `<p class="hint">${k === 'rain_mm' ? 'No rain in this period.' : 'Nothing used in this period.'}</p>`; return; }
+  const hi = top * 1.12, w = (W - L - R) / b.length, bw = Math.max(1, Math.min(24, w - 2)), y = v => T + (1 - v / hi) * (H - T - B), f = a => a.toFixed(1), mid = i => L + (i + .5) * w;
+  const every_ = Math.ceil(b.length / Math.max(3, Math.floor((W - L - R) / 62))), best = b.findIndex(c => c.v === top);
+  const lab = t => size > 3600e3 ? new Date(t + size / 2).toLocaleDateString([], { day: 'numeric', month: 'short' }) : new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${esc(label(k))} by the ${word}, ${esc(amount(k, sum(x.used)))} in all, the most ${esc(amount(k, top))} (${esc(b[best].name)}). ← and → read it.">
+    ${ticks(0, hi, 4).map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${f(y(v))}" y2="${f(y(v))}"/><text x="${L - 7}" y="${f(y(v) + 4)}" text-anchor="end">${esc(v.toLocaleString())}</text>`).join('')}
+    ${b.map((c, i) => { const h = H - B - y(c.v), r = Math.min(4, bw / 2, h), l = mid(i) - bw / 2; return `<g class="col" data-i="${i}"><rect x="${f(L + i * w)}" y="${T}" width="${f(w)}" height="${H - T - B}" fill="transparent"/>${c.v > 0 ? `<path class="bar" d="M${f(l)},${H - B}V${f(y(c.v) + r)}q0,${f(-r)} ${f(r)},${f(-r)}H${f(l + bw - r)}q${f(r)},0 ${f(r)},${f(r)}V${H - B}Z"/>` : ''}</g>`; }).join('')}
+    ${b.map((c, i) => i % every_ ? '' : `<text x="${f(mid(i))}" y="${H - 5}" text-anchor="middle">${esc(lab(c.t))}</text>`).join('')}
+    <text class="ex" x="${f(Math.max(L + 24, Math.min(W - R - 24, mid(best))))}" y="${f(y(top) - 6)}" text-anchor="middle">${esc(amount(k, top))}</text></svg>`;
+  const svg = el.firstElementChild;
+  readable(el, svg, t => {
+    const i = Math.max(0, Math.min(b.length - 1, Math.floor((t - b[0].t) / size)));
+    svg.querySelector('.on')?.classList.remove('on'); svg.querySelector(`[data-i="${i}"]`).classList.add('on');
+    return { x: mid(i), y: y(b[i].v), t: b[i].t + size / 2, html: `<b>${esc(amount(k, b[i].v))}</b><br>${esc(b[i].name)}` };
+  }, size, px => b[0].t + (px - L) / w * size);
+}
+// A door or window over the period: when it was open, how often and for how long.
+function doorOf(readings, v) {
+  if (typeof v.contact_open !== 'number') return null;
+  const t1 = Date.now(), t0 = t1 - (DETAIL?.shownHours || hours) * 3600e3, r = readings.filter(x => typeof x.values?.contact_open === 'number').map(x => [+new Date(x.time), !!x.values.contact_open]);
+  if (!r.length) return null;
+  const from = Math.max(t0, Math.min(r[0][0], t1 - 10 * 60e3)), open = [];
+  let start = r[0][1] ? r[0][0] : null, times = 0;
+  for (const [t, on] of r) { if (on && start == null) { start = t; times++; } else if (!on && start != null) { open.push([start, t]); start = null; } }
+  if (start != null) open.push([start, t1]);
+  return { name: 'Open and closed', open, times, from, t1, now: !!v.contact_open, total: open.reduce((a, [x, y]) => a + y - x, 0) };
+}
+function doorHTML(d, more) {
+  const w = d.t1 - d.from, pc = t => ((t - d.from) / w * 100).toFixed(2);
+  return `${more ? `<div class="g-head" data-k="dh"><h3>${d.name}</h3></div>` : ''}<p class="say" data-k="say">${d.open.length ? `Opened <b>${d.times === 1 ? 'once' : `${d.times} times`}</b>, open for <b>${span(d.total)}</b> in all${d.now ? ', and open now' : ''}.` : 'Closed the whole time.'}</p>
+    <div class="strip" data-k="strip" role="img" aria-label="${d.open.length} times open">${d.open.map(([a, b]) => `<i style="left:${pc(a)}%;width:${((b - a) / w * 100).toFixed(2)}%" title="Open ${esc(fmtTime(a))} to ${esc(b === d.t1 ? 'now' : fmtTime(b))}"></i>`).join('')}</div><div class="ends" data-k="ends"><span>${esc(fmtTime(d.from))}</span><span>now</span></div>`;
 }
 
 $('detail').addEventListener('click', e => {
-  if (e.target.closest('#d-close')) return unselect();
-  const b = e.target.closest('button[data-hours]');
-  if (b) { hours = +b.dataset.hours; loadDetail(); }
+  const at = x => e.target.closest(x);
+  if (at('#d-close')) return unselect();
+  if (at('.star')) return star(selected);
+  if (at('#d-rename')) return nameIt(selected, 'detail');
+  if (at('#d-link')) return linkTo($('d-twin').value);
+  if (at('#d-unlink')) return unlink();
+  if (at('[data-open]')) return select(at('[data-open]').dataset.open);
+  if (at('[data-val]')) { metric = at('[data-val]').dataset.val; return renderDetail(); }
+  const b = at('button[data-hours]');
+  if (b) { hours = +b.dataset.hours; renderDetail(); loadDetail(); }
+});
+// Naming: in the detail, or in place on the card.
+function nameIt(key, at) {
+  NAMING = { key, at };
+  if (at === 'list') render(); else renderDetail();
+  $('d-label')?.focus(); $('d-label')?.select();
+}
+function endNaming() {
+  const n = NAMING;
+  NAMING = null;
+  if (n?.at === 'list') { render(); document.querySelector(`#list [data-pen="${CSS.escape(n.key)}"]`)?.focus({ preventScroll: true }); } else { renderDetail(); $('d-rename')?.focus(); }
+}
+function saveName(key, name) {
+  name = name.trim().replace(/\s+/g, ' ');
+  if (!name && !MINE.get(key)?.label) return $('d-label')?.focus();
+  endNaming();
+  change(key, { label: name });
+}
+const star = key => change(key, { pinned: !pinned(key) });
+document.addEventListener('submit', e => {
+  const f = e.target.closest('.nameform');
+  if (f) { e.preventDefault(); saveName(f.dataset.name, $('d-label').value); }
+});
+document.addEventListener('click', e => {
+  const idea = e.target.closest('[data-idea]');
+  if (idea) saveName(idea.closest('.nameform').dataset.name, idea.dataset.idea);
+  else if (e.target.closest('#d-cancel')) endNaming();
 });
 
+// The detail's width: drag, ←/→ or a double-click, as the Observatory's sidebar.
+const sideBar = $('side-resizer'), SIDE_KEY = 'sensors.sidewidth', SIDE_DEFAULT = 440;
+const sideMax = () => Math.max(320, Math.min(900, innerWidth * 0.6));
+function setSide(w, remember = true) {
+  w = Math.round(Math.max(320, Math.min(sideMax(), w)));
+  $('side').style.width = w + 'px';
+  sideBar.setAttribute('aria-valuenow', String(w));
+  sideBar.setAttribute('aria-valuemax', String(Math.round(sideMax())));
+  if (remember) store.set(SIDE_KEY, String(w));
+}
+sideBar.setAttribute('aria-valuemin', '320');
+sideBar.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  sideBar.setPointerCapture(e.pointerId);
+  sideBar.classList.add('dragging'); document.body.classList.add('resizing');
+  const right = $('side').getBoundingClientRect().right;
+  const move = ev => setSide(right - ev.clientX, false);
+  const up = () => {
+    sideBar.removeEventListener('pointermove', move);
+    sideBar.removeEventListener('pointerup', up); sideBar.removeEventListener('pointercancel', up);
+    sideBar.classList.remove('dragging'); document.body.classList.remove('resizing');
+    setSide($('side').getBoundingClientRect().width);
+  };
+  sideBar.addEventListener('pointermove', move);
+  sideBar.addEventListener('pointerup', up); sideBar.addEventListener('pointercancel', up);
+  e.preventDefault();
+});
+sideBar.addEventListener('dblclick', () => setSide(SIDE_DEFAULT));
+sideBar.addEventListener('keydown', e => {
+  const w = $('side').getBoundingClientRect().width;
+  const to = { ArrowLeft: w + 24, ArrowRight: w - 24, Home: SIDE_DEFAULT }[e.key];
+  if (to) { setSide(to); e.preventDefault(); }
+});
+setSide(+store.get(SIDE_KEY) || SIDE_DEFAULT, false);
+
 // ---------------------------------------------------------------- controls
-function showTab(t) {
-  tab = t;
-  $('tab-live').setAttribute('aria-pressed', String(t === 'live'));
-  $('tab-known').setAttribute('aria-pressed', String(t === 'known'));
-  $('k-hours').hidden = t !== 'known';
-  if (t === 'known') loadKnown();
+function setHow(h) {
+  how = h;
+  store.set('sensors.how', h);
+  for (const b of $('how').children) b.setAttribute('aria-pressed', String(b.dataset.how === h));
   render();
 }
-$('tab-live').onclick = () => { tabPicked = true; showTab('live'); };
-$('tab-known').onclick = () => { tabPicked = true; showTab('known'); };
-$('k-hours').onchange = loadKnown;
+$('how').addEventListener('click', e => { const b = e.target.closest('[data-how]'); if (b) setHow(b.dataset.how); });
+$('when').addEventListener('click', e => { const b = e.target.closest('[data-when]'); if (b) setWhen(b.dataset.when === 'now' ? 'now' : +b.dataset.when); });
+new ResizeObserver(() => { if (comparing) drawCompare(); }).observe($('list'));
+$('sort').onchange = render;
 $('q').addEventListener('input', render);
 $('opt-stray').onchange = () => { try { localStorage.setItem('sensors.stray', $('opt-stray').checked ? '1' : '0'); } catch {} render(); };
 $('cats').addEventListener('click', e => { const b = e.target.closest('button[data-cat]'); if (b) { cat = b.dataset.cat; render(); } });
 $('list').addEventListener('click', e => {
+  const at = x => e.target.closest(x);
+  if (at('.nameform')) return; // handled with the page's
+  if (at('[data-star]')) return star(at('[data-star]').dataset.star);
+  if (at('#tyres')) { tyresOpen = !tyresOpen; return render(); }
+  if (at('[data-pen]')) return nameIt(at('[data-pen]').dataset.pen, 'list');
+  if (at('#cmp-open')) { comparing = !comparing; store.set('sensors.cmp.open', comparing ? '1' : ''); CMP.asked = ''; return render(); }
+  if (at('[data-metric]')) { CMP.metric = at('[data-metric]').dataset.metric; store.set('sensors.cmp.metric', CMP.metric); return render(); }
+  if (at('[data-cmph]')) { CMP.hours = +at('[data-cmph]').dataset.cmph; return render(); }
+  if (at('[data-line-of]')) return toggleLine(at('[data-line-of]').dataset.lineOf);
+  if (at('[data-when]')) return setWhen(+at('[data-when]').dataset.when);
+  if (at('[data-full]')) { FULL.add(at('[data-full]').dataset.full); return render(); }
   const el = e.target.closest('[data-key]');
   if (el) el.dataset.key === selected ? unselect() : select(el.dataset.key);
 });
-$('list').addEventListener('keydown', e => {
-  const tr = e.target.closest('tr[data-key]');
-  if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tr.click(); }
-});
-
 // ---------------------------------------------------------------- radios dropdown
 const radioPill = $('radio-pill'), radioPop = $('radio-pop');
 async function loadRadios() {
@@ -539,7 +1342,7 @@ async function loadRadios() {
       ${r.error ? `<div class="derr">${esc(r.error)}</div>` : ''}
       ${r.command ? `<details><summary>Command</summary><code>${esc(r.command)}</code></details>` : ''}</div>`;
   }).join('') : '<span class="hint" style="padding:0">No radio assigned to Sensors.</span>';
-  if (tab === 'live' && !LIVE.radios.length) render();
+  if (!LIVE.radios.length) render();
 }
 function toggleRadios(open) {
   open ??= radioPop.hidden;
@@ -551,25 +1354,29 @@ radioPill.addEventListener('click', e => { e.stopPropagation(); toggleRadios(); 
 document.addEventListener('click', e => { if (!radioPop.hidden && !radioPop.contains(e.target)) toggleRadios(false); });
 document.addEventListener('keydown', e => {
   if (e.target.closest('.howto')) return; // the guide handles its own keys
-  if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
-  if (e.key === 'Escape') { if (!radioPop.hidden) toggleRadios(false); else if (selected) unselect(); }
+  if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') { if (e.target.id === 'd-label') endNaming(); else e.target.blur(); } return; }
+  if (e.key === 'Escape') { if (!radioPop.hidden) toggleRadios(false); else if (NAMING) endNaming(); else if (selected) unselect(); }
+  else if (e.key.toLowerCase() === 'f' && selected && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); star(selected); }
   else if (e.key === '/') { e.preventDefault(); $('q').focus(); }
 });
-Diphy.onTheme(() => { if (selected) renderDetail(); });
 
 // Poll while the page is visible.
-let pollTimer = null, radioTimer = null;
+let cmpAt = Date.now(), pollTimer = null, radioTimer = null, mineTimer = null;
 function startPolling() {
   if (pollTimer) return;
-  poll(); loadRadios();
+  poll().then(loadMine).then(() => loadTrends(60e3)); loadRadios();
   pollTimer = setInterval(poll, 3000);
   radioTimer = setInterval(loadRadios, 5000);
+  mineTimer = setInterval(() => { loadMine(); loadTrends(60e3); loadKnown(); if (Date.now() - cmpAt > 60e3) { cmpAt = Date.now(); loadCompare(); } }, 30000);
 }
-function stopPolling() { clearInterval(pollTimer); clearInterval(radioTimer); pollTimer = radioTimer = null; }
+function stopPolling() { clearInterval(pollTimer); clearInterval(radioTimer); clearInterval(mineTimer); pollTimer = radioTimer = mineTimer = null; }
 document.addEventListener('visibilitychange', () => document.hidden ? stopPolling() : startPolling());
+comparing = store.get('sensors.cmp.open') === '1';
+setHow(store.get('sensors.how') === 'list' ? 'list' : 'cards');
+setWhen('now');
 startPolling();
 const linked = new URL(location.href).searchParams.get('key'); // from the Logbook
-if (linked) select(linked);
+if (linked) select(linked, true);
 </script>
 </body>
 </html>

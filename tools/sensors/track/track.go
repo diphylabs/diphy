@@ -496,6 +496,53 @@ func Category(model string, v map[string]any) string {
 	return "other"
 }
 
+// mains are the measurements a kind of device is there for, the first one it
+// sends being the one its card leads with. The page has the same list.
+var mains = map[string][]string{
+	"weather": {"temperature_C", "humidity", "wind_avg_m_s", "rain_mm", "pressure_hPa", "light_lux"},
+	"tyre":    {"pressure_kPa", "pressure_PSI", "temperature_C"},
+	"energy":  {"power_W", "energy_kWh", "current_A", "voltage_V", "volume_m3"},
+}
+
+// MainValue is the measurement worth a chart on a device's card ("": none). The
+// running total of a rain gauge is not one.
+func MainValue(category string, v map[string]any) string {
+	for _, k := range mains[category] {
+		if _, ok := v[k].(float64); ok && k != "rain_mm" {
+			return k
+		}
+	}
+	return ""
+}
+
+// Fallen adds up the rain between a gauge's running totals, oldest first. A total
+// that drops by more than half started again (a new battery, or it was full): what it
+// shows since counts. A smaller step back is no rain, and a total that neither the one
+// before nor the one after agrees with was garbled on the way: it is skipped.
+func Fallen(totals []float64) float64 {
+	if len(totals) == 0 {
+		return 0
+	}
+	var mm float64
+	last := totals[0]
+	for i, x := range totals[1:] {
+		if i+2 < len(totals) {
+			next := totals[i+2]
+			if (x < min(last, next) || x > max(last, next)) && math.Abs(next-last) < math.Abs(x-last) {
+				continue
+			}
+		}
+		switch {
+		case x >= last:
+			mm += x - last
+		case x < last/2:
+			mm += x
+		}
+		last = x
+	}
+	return math.Round(mm*10) / 10
+}
+
 func batteryLow(v map[string]any) bool {
 	switch b := v["battery_ok"].(type) {
 	case float64:

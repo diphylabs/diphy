@@ -118,6 +118,17 @@ Satellites, under `/tools/satellites/`:
 
 Changes are taken only from the site's own pages.
 
+Sensors, under `/tools/sensors/`:
+
+| | |
+|---|---|
+| `GET /api/live` | the devices heard in the last 30 minutes with their values, how often they send and their signal; the radios decoding; counts |
+| `GET /api/sensors?hours=24&q=&category=` | the devices kept, last heard first (`hours=0`: all of them); or `?key=` (repeated) for certain ones, however long ago they were heard |
+| `GET /api/sensor?key=&hours=24` | one device, its readings over the period (at most 1500, evenly spread; `from` marks those of a sensor it replaces), the sensors it replaces (`before`) and the one that replaced it |
+| `GET /api/trends?key=&hours=24&value=` | up to 60 devices (`key` repeated) over the period: the main value, or `value` (`humidity`), averaged over each `step` seconds, with its lowest, highest and average; the rain that fell; since when a contact is as it is, and when it was open (`open`: from, to) |
+| `POST /api/link` | `{"key", "replaces"}`: a device is an earlier one under a new id (`replaces` `""` takes it back); same origin only |
+| `GET /api/radios` | the radios assigned to Sensors and their state |
+
 Science, under `/tools/science/`:
 
 | | |

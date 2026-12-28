@@ -113,3 +113,35 @@ func TestFormat(t *testing.T) {
 		t.Errorf("summary = %q", s)
 	}
 }
+
+func TestMainValue(t *testing.T) {
+	for _, c := range []struct {
+		cat, want string
+		v         map[string]any
+	}{
+		{"weather", "temperature_C", map[string]any{"humidity": 72.0, "temperature_C": 12.0}},
+		{"weather", "", map[string]any{"rain_mm": 412.6}}, // a running total: its chart says nothing
+		{"energy", "power_W", map[string]any{"current_A": 2.0, "power_W": 540.0}},
+		{"security", "", map[string]any{"contact_open": 1.0}},
+	} {
+		if got := MainValue(c.cat, c.v); got != c.want {
+			t.Errorf("MainValue(%s, %v) = %q, want %q", c.cat, c.v, got, c.want)
+		}
+	}
+}
+
+func TestFallen(t *testing.T) {
+	for _, c := range []struct {
+		totals []float64
+		want   float64
+	}{
+		{nil, 0}, {[]float64{412.6}, 0}, {[]float64{412.6, 412.6, 413.1, 415}, 2.4},
+		{[]float64{99.5, 100, 0.3, 0.8}, 1.3},            // the gauge started again
+		{[]float64{412.6, 12.6, 412.8, 900, 413.1}, 0.5}, // garbled on the way, low and high
+		{[]float64{412.6, 412.4, 412.4, 412.9}, 0.5},     // a step back is no rain
+	} {
+		if got := Fallen(c.totals); got != c.want {
+			t.Errorf("Fallen(%v) = %v, want %v", c.totals, got, c.want)
+		}
+	}
+}

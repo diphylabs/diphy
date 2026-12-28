@@ -153,6 +153,9 @@ A near-black blue-slate bench, with two working accents and a strict set of stat
 - **Key Cap** (key-cap, `--kbd`): the fill of keyboard keys in guides and help.
 - **Waterfall Black** (waterfall-black): behind waterfalls, darker than the page so the signal pops.
 
+### Series
+- Where one chart holds several things of the same kind (the sensors of **Compare** in Sensors), each has a colour of its own from a fixed order of six, `--s0` to `--s5` in that page, with a step for each theme. The order is what keeps neighbours apart for colour-blind eyes. A thing keeps its colour when others leave the chart, a seventh never gets a made-up one, and its name and numbers stand beside the chart. A chart of one thing stays Trace Cyan.
+
 ### Named Rules
 **The Lit-Instrument Rule.** Colour means state. Amber is active or tuned, green is live, red is a fault, cyan is data or focus. Never use a status colour as decoration.
 

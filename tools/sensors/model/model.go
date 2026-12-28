@@ -26,10 +26,11 @@ type Sensor struct {
 	FreqHz    float64   `json:"freq_hz"`
 	FirstSeen time.Time `json:"first_seen"`
 	LastSeen  time.Time `gorm:"index" json:"last_seen"`
-	Messages  int64     `json:"messages"`                                     // transmissions heard (repeats within one burst count once)
-	Last      string    `gorm:"type:jsonb;not null;default:'{}'" json:"last"` // the last values
-	SNR       float64   `json:"snr"`                                          // dB, the last transmission
-	Radios    string    `gorm:"size:255" json:"radios"`                       // radios that heard it, comma-separated
+	Messages  int64     `json:"messages"`                                                     // transmissions heard (repeats within one burst count once)
+	Last      string    `gorm:"type:jsonb;not null;default:'{}'" json:"last"`                 // the last values
+	SNR       float64   `json:"snr"`                                                          // dB, the last transmission
+	Radios    string    `gorm:"size:255" json:"radios"`                                       // radios that heard it, comma-separated
+	Replaces  string    `gorm:"size:128;not null;default:'';index" json:"replaces,omitempty"` // the key it had before (a new battery often means a new id), as someone linked them
 }
 
 func (Sensor) TableName() string { return "sensors" }

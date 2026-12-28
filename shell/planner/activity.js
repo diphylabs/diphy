@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Planner's activity, under the timeline: each time a task was on, the latest first, with
 // what it captured to play and look at there (GET /api/labs/activity). It shows every task's, or
-// the one selected. A click on one opens its details in a bar at the side, and leaves the rest of
+// the one selected, and only what the page's filters leave. A click on one opens its details in a bar at the side, and leaves the rest of
 // the page as it is. Uses the page's helpers, and the Schedule's words and times.
 'use strict';
 const Activity = (() => {
   const STEP = 12, FEW = { sound: 3, picture: 8 }; // how many are asked for at once; files shown before "Show all"
   const URLS = /^\/tools\/(receiver|observatory)\/api\/recordings\/[\w.-]+$/;
-  let LIST = [], MORE = false, LIMIT = STEP, FOR = null, LOADED = false, FAILED = '', seq = 0;
+  let LIST = [], MORE = false, LIMIT = STEP, FOR = null, LOADED = false, FAILED = '', seq = 0, READ = ''; // READ: what LIST was asked for with
   const PASSES = new Map(); // a satellite pass → its files, from the Satellites tool; null when they cannot be had
   const OPEN = new Set(), GONE = new Set(); // activities with every file shown; files that are no longer kept
 
@@ -110,7 +110,7 @@ const Activity = (() => {
     const k = keyOf(SHOWS); SHOWS = null; renderBar();
     if (back) [...document.querySelectorAll('#activity > .ac')].find(li => li.dataset.key === k)?.querySelector('.nm').focus({ preventScroll: true });
   }
-  // It lies over the tasks and the alerts, or is as wide as someone made it: like the Logbook's entry.
+  // It lies over the tasks, or is as wide as someone made it: like the Logbook's entry.
   const WIDE = 380, KEY = 'diphy.planner.barwidth';
   function width(w, keep = true) {
     w = Math.round(Math.min(Math.max(w, 320), Math.max(320, innerWidth * .8)));
@@ -144,6 +144,7 @@ const Activity = (() => {
     const w = FOR?.watch && WATCHES.find(x => x.id === FOR.watch);
     if (FAILED) return `Could not read the activity: ${esc(FAILED)}`;
     if (!LOADED) return 'Reading the activity…';
+    if (Object.keys(only()).length) return noMatch('Nothing matches.');
     if (w && !w.record) return 'This task alerts and captures no files. What it saw is under Alerts.';
     if (w) return 'No recordings yet. The Observatory makes one when something this task looks for comes on the air.';
     return FOR ? 'It has not been on yet. What it captures appears here.' : 'What your tasks capture appears here, to play and look at: recordings, pictures and files.';
@@ -151,6 +152,7 @@ const Activity = (() => {
   // Puts the list on the page, touching only what changed: a recording that plays goes on.
   function render() {
     const ol = $('activity'); if (!ol) return;
+    renderTools();
     const want = LIST.map(a => [keyOf(a), itemHTML(a)]), have = new Map([...ol.children].filter(li => li.dataset.key).map(li => [li.dataset.key, li]));
     if (!want.length) { const t = nothing(); if (ol.dataset.none !== t) { ol.dataset.none = t; ol.innerHTML = `<li class="empty">${t}</li>`; } }
     else {
@@ -170,16 +172,19 @@ const Activity = (() => {
   // ---------------------------------------------------------------- reading
   async function load() {
     if (!$('activity')) return; // the form of a task has its place
-    const my = ++seq, q = FOR ? (FOR.booking ? `&booking=${FOR.booking}` : `&watch=${FOR.watch}`) : '';
+    const my = ++seq, q = new URLSearchParams({ ...(FOR?.booking ? { booking: FOR.booking } : FOR ? { watch: FOR.watch } : {}), ...only() }).toString();
     try {
-      const j = await getJSON(`/api/labs/activity?limit=${LIMIT}${q}`);
+      const j = await getJSON(`/api/labs/activity?limit=${LIMIT}${q && '&' + q}`);
       if (my !== seq) return;
-      LIST = j.activity; MORE = j.more && LIMIT < 200; LOADED = true; FAILED = '';
-    } catch (err) { if (my !== seq) return; if (!LIST.length) FAILED = err.message; }
+      LIST = j.activity; MORE = j.more && LIMIT < 200; LOADED = true; FAILED = ''; READ = q;
+    } catch (err) { if (my !== seq) return; if (q !== READ) { LIST = []; MORE = false; } if (!LIST.length) FAILED = err.message; }
     render(); readPasses();
   }
   // Which task's is shown: { booking } or { watch }, or null for every task's.
   function of(sel) { FOR = sel && (sel.booking || sel.watch) ? sel : null; LIST = []; LIMIT = STEP; LOADED = false; FAILED = ''; load(); }
+
+  // The page's filters changed: what was there stays until the answer comes.
+  function filter() { LIMIT = STEP; load(); }
 
   // ---------------------------------------------------------------- a picture, large
   let SHOWN = [], AT = 0;
@@ -219,5 +224,5 @@ const Activity = (() => {
     dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); if (e.target.closest('#pic-prev')) show(AT - 1); if (e.target.closest('#pic-next')) show(AT + 1); });
     dlg.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d && SHOWN.length > 1) { e.preventDefault(); show(AT + d); } });
   }
-  return { load, of, render, wire, close };
+  return { load, of, filter, render, wire, close };
 })();

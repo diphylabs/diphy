@@ -404,7 +404,7 @@
         ['One task', 'Press it in the list or on the timeline: what it does, and buttons to change, pause or delete it. For one that looks all the time, the radios that can hear it stand out on the timeline.'],
         ['No radio listens here', 'Nothing is tuned to what this task waits for, so it stays silent. <b>Schedule it</b> fills in a task that has a radio listen there at a set time.'],
         ['Activity, under the timeline', 'Each time a task was on, the latest first, or only those of the task you picked, with what it captured: recordings to play, pictures to open, and files to download. A task that looks all the time is there when it records IQ. The oldest files are deleted when there is no more room, and then no longer appear.'],
-        ['Alerts, under the list', 'What the tasks saw, newest first, or only what the one you picked saw: a green dot came on the air, a blue dot was identified, an orange dot changed, a grey dot went quiet. The chips above show one kind of alert at a time. Each alert links to the entry in the Logbook, and to the Receiver or the map when there is one.'],
+        ['Alerts, in the same panel', 'Press <b>Alerts</b> next to <b>Activity</b>: what the tasks saw, newest first, or only what the one you picked saw: a green dot came on the air, a blue dot was identified, an orange dot changed, a grey dot went quiet. The chips above show one kind of alert at a time. Each alert links to the entry in the Logbook, and to the Receiver or the map when there is one.'],
       ],
       try: [
         ['Get alerts on one aircraft, ship or station', 'Find it in the Logbook, press the calendar on its row and pick <b>Alert me, all the time</b>. Tick several and press <b>Plan a task</b> for one task on all of them.'],
@@ -418,6 +418,7 @@
         ['Say which of two tasks goes first', 'When a task overlaps another on the same radio, its form asks: <b>Goes first</b> takes the radio for its whole time, <b>Gives way</b> has only what the other one leaves. The one that gives way goes on when the other is over; on the timeline it is hatched meanwhile. A recording that gives way comes in two files.'],
         ['Be told what a task at a set time hears', 'Tick <b>Alert me</b> in its form.'],
         ['Look through the pictures of a task', 'Press one to see it large. ' + k('←') + ' and ' + k('→') + ' go to the others.'],
+        ['Find what one task made among many', 'Above the activity, type part of its name, pick its tool, or press <b>Recordings</b>, <b>Pictures</b>, <b>IQ</b> or <b>Data</b>. Times that made nothing are left out then. The name and the tool also work on the alerts.'],
         ['See only one task’s activity and alerts', 'Press it in the list. <b>Show all</b> goes back. The address keeps the task, so a reload or a shared link opens it again.'],
         ['Stop a task for a while', '<b>Pause</b> on the task. One that looks all the time raises no alerts until you resume it, and none for what happened meanwhile. One at set times also leaves its radio free. <b>Skip this one</b> leaves out one day of a repeat.'],
         ['Check what a task lets through', '<b>In the Logbook</b> opens the Logbook with its filters.'],

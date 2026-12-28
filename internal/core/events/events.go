@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"math"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -582,7 +583,9 @@ type Query struct {
 	Skip         []string // kinds left out
 	Source       string
 	EntityID     uint
-	Watch        uint // the alerts of one watch
+	Watch        uint     // the alerts of one watch
+	Task         string   // the alerts of the watches with this in their name, in any case
+	Tools        []string // about what any of these tools heard
 	Lo, Hi       float64
 	Limit        int
 }
@@ -610,6 +613,12 @@ func Find(gdb *gorm.DB, q Query) ([]Event, error) {
 	}
 	if q.Watch != 0 {
 		tx = tx.Where("data->>'watch' = ?", strconv.FormatUint(uint64(q.Watch), 10))
+	}
+	if q.Task != "" {
+		tx = tx.Where("strpos(lower(data->>'watch_name'), ?) > 0", strings.ToLower(q.Task))
+	}
+	if len(q.Tools) > 0 {
+		tx = tx.Where("entity_id IN (SELECT id FROM entities WHERE source IN ?)", q.Tools)
 	}
 	if q.Hi > 0 {
 		tx = tx.Where("freq_hz BETWEEN ? AND ?", q.Lo, q.Hi)

@@ -3,10 +3,12 @@
 package labs
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"diphy/internal/core/booking"
@@ -19,6 +21,7 @@ const (
 	recordedMax   = 2000      // the recordings of watches looked through, the latest first
 	recordedGap   = time.Hour // a watch's recordings further apart than this are two times
 	fileLate      = 2 * time.Minute
+	runsPage      = 200 // the runs looked through at a time for those that made something
 )
 
 // Activity is one time a task did something, with the files it captured: a run of a
@@ -50,11 +53,59 @@ type Captured struct {
 	FreqHz  float64   `json:"freq_hz,omitempty"`
 	Seconds float64   `json:"seconds,omitempty"`
 	Bytes   int64     `json:"bytes,omitempty"`
+
+	made string // recording, picture or iq: what it is to look for, which a pass does not say
 }
 
 // capturedKinds are the events that say a file was kept.
 var capturedKinds = map[string]string{"channel.recording": "recording", "channel.picture": "picture", "signal.recording": "iq",
 	"satellite.pictures": "pass", "satellite.recording": "pass"}
+
+// madeKinds are what those files are, as ?made= asks for them.
+var madeKinds = map[string]string{"channel.recording": "recording", "channel.picture": "picture", "signal.recording": "iq",
+	"satellite.pictures": "picture", "satellite.recording": "recording"}
+
+// madeCounts are the Receiver's counts of what it made in a run.
+var madeCounts = map[string]string{"recording": "recordings > 0", "picture": "pictures > 0", "data": "decodes > 0"}
+
+// activityFilter leaves out what is not looked for. Empty, it leaves out nothing.
+type activityFilter struct {
+	task  string   // in the task's name, in any case
+	tools []string // of any of these
+	made  []string // it made any of these: recording, picture, iq or data (what was decoded or heard)
+}
+
+func (f activityFilter) wants(name, tool string) bool {
+	return strings.Contains(strings.ToLower(name), strings.ToLower(f.task)) && (len(f.tools) == 0 || slices.Contains(f.tools, tool))
+}
+
+// could says whether a tool other than the Receiver makes anything of what is looked for.
+func (f activityFilter) could(tool string) bool {
+	if len(f.made) == 0 {
+		return true
+	}
+	kinds := []string{"data"}
+	switch tool {
+	case "satellites":
+		kinds = []string{"recording", "picture"}
+	case "observatory":
+		kinds = []string{"iq", "data"}
+	}
+	return slices.ContainsFunc(kinds, func(k string) bool { return slices.Contains(f.made, k) })
+}
+
+// has says whether a run made any of what is looked for. The Receiver counts what it made.
+func (f activityFilter) has(a Activity) bool {
+	return len(f.made) == 0 || slices.ContainsFunc(f.made, func(k string) bool {
+		switch {
+		case k == "data":
+			return a.Run.Decodes > 0 && a.Tool != "satellites"
+		case a.Tool == booking.Receiver:
+			return k == "recording" && a.Run.Recordings > 0 || k == "picture" && a.Run.Pictures > 0
+		}
+		return slices.ContainsFunc(a.Files, func(c Captured) bool { return c.made == k })
+	})
+}
 
 // capturedOf is the file an event says was kept, and the watch it was recorded for, if one had it.
 func capturedOf(ev events.Event) (Captured, uint) {
@@ -71,7 +122,7 @@ func capturedOf(ev events.Event) (Captured, uint) {
 	}
 	_ = json.Unmarshal([]byte(ev.Data), &d)
 	c := Captured{Kind: capturedKinds[ev.Kind], Time: ev.Time, URL: d.URL, File: d.File, Pass: d.Pass,
-		FreqHz: ev.FreqHz, Seconds: d.Seconds, Bytes: d.Bytes, Name: d.Name, Mod: d.Mod}
+		FreqHz: ev.FreqHz, Seconds: d.Seconds, Bytes: d.Bytes, Name: d.Name, Mod: d.Mod, made: madeKinds[ev.Kind]}
 	if !d.Started.IsZero() {
 		c.Time = d.Started
 	}
@@ -94,13 +145,16 @@ func (a *Activity) add(c Captured) {
 }
 
 // activity lists what the tasks did, the latest first, with what they captured:
-// ?booking= or ?watch= for one task, ?limit= for how many (30).
+// ?booking= or ?watch= for one task, ?limit= for how many (30). ?task= is in the task's name,
+// ?tool= and ?made= (recording, picture, iq, data) leave those of any of the values.
 func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 	limit := min(qInt(r, "limit", 30), activityMax)
 	bookingID, watchID := uint(qInt(r, "booking", 0)), uint(qInt(r, "watch", 0))
+	q := r.URL.Query()
+	f := activityFilter{task: strings.TrimSpace(q.Get("task")), tools: list(q.Get("tool")), made: list(q.Get("made"))}
 	out := []Activity{}
 	if watchID == 0 {
-		runs, err := s.ranBookings(bookingID, limit+1)
+		runs, err := s.ranBookings(bookingID, f, limit+1)
 		if err != nil {
 			writeErr(w, 500, err)
 			return
@@ -108,7 +162,7 @@ func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 		out = append(out, runs...)
 	}
 	if bookingID == 0 {
-		recorded, err := s.recordedByWatches(watchID)
+		recorded, err := s.recordedByWatches(watchID, f)
 		if err != nil {
 			writeErr(w, 500, err)
 			return
@@ -128,25 +182,75 @@ func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 }
 
 // ranBookings are the latest runs that began or should have, of one booking or of all (0).
-func (s *Server) ranBookings(id uint, limit int) ([]Activity, error) {
-	tx := s.DB.Where("state <> ? AND start <= now()", booking.Skipped)
-	if id != 0 {
-		tx = tx.Where("booking_id = ?", id)
-	}
-	var runs []booking.Run
-	if err := tx.Order("start DESC, id DESC").Limit(limit).Find(&runs).Error; err != nil || len(runs) == 0 {
-		return nil, err
-	}
-	if err := s.countHeard(runs); err != nil {
-		return nil, err
-	}
+func (s *Server) ranBookings(id uint, f activityFilter, limit int) ([]Activity, error) {
 	var bs []booking.Booking
 	if err := s.DB.Find(&bs).Error; err != nil {
 		return nil, err
 	}
 	names := map[uint]booking.Booking{}
+	var received, others []uint // the Receiver's bookings, and those of the other tools
 	for _, b := range bs {
+		if id != 0 && b.ID != id || !f.wants(b.Name, b.Tool) {
+			continue
+		}
 		names[b.ID] = b
+		if b.Tool == booking.Receiver {
+			received = append(received, b.ID)
+		} else if f.could(b.Tool) {
+			others = append(others, b.ID)
+		}
+	}
+	if len(received)+len(others) == 0 {
+		return nil, nil
+	}
+	counted := "true"
+	page := limit
+	if len(f.made) > 0 {
+		var any []string
+		for _, k := range f.made {
+			if c := madeCounts[k]; c != "" {
+				any = append(any, c)
+			}
+		}
+		counted = cmp.Or(strings.Join(any, " OR "), "false")
+		page = runsPage
+	}
+	// What the other tools made is not on the run, so theirs are looked through until there are enough.
+	var out []Activity
+	var last booking.Run
+	for {
+		tx := s.DB.Where("state <> ? AND start <= now()", booking.Skipped).
+			Where("((booking_id IN ? AND ("+counted+")) OR booking_id IN ?)", received, others)
+		if last.ID != 0 {
+			tx = tx.Where("(start, id) < (?, ?)", last.Start, last.ID)
+		}
+		var runs []booking.Run
+		if err := tx.Order("start DESC, id DESC").Limit(page).Find(&runs).Error; err != nil {
+			return nil, err
+		}
+		if len(runs) == 0 {
+			return out, nil
+		}
+		did, err := s.whatRan(runs, names)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range did {
+			if f.has(a) {
+				out = append(out, a)
+			}
+		}
+		if len(out) >= limit || len(runs) < page {
+			return out[:min(len(out), limit)], nil
+		}
+		last = runs[len(runs)-1]
+	}
+}
+
+// whatRan are runs, the latest first, with what they captured. names are their bookings.
+func (s *Server) whatRan(runs []booking.Run, names map[uint]booking.Booking) ([]Activity, error) {
+	if err := s.countHeard(runs); err != nil {
+		return nil, err
 	}
 	var ids []uint
 	at := map[uint]int{} // run → its place in out
@@ -193,23 +297,27 @@ func (s *Server) ranBookings(id uint, limit int) ([]Activity, error) {
 
 // recordedByWatches are the recordings the Observatory made for the watches that look
 // all the time, for one of them or all (0), those close together as one.
-func (s *Server) recordedByWatches(id uint) ([]Activity, error) {
+func (s *Server) recordedByWatches(id uint, f activityFilter) ([]Activity, error) {
+	if len(f.made) > 0 && !slices.Contains(f.made, "iq") {
+		return nil, nil
+	}
 	var ws []events.Watch
 	if err := s.DB.Where("booking_id = 0").Find(&ws).Error; err != nil || len(ws) == 0 {
 		return nil, err
 	}
 	names := map[uint]events.Watch{}
+	var ids []string
 	for _, w := range ws {
-		if id == 0 || w.ID == id {
+		if (id == 0 || w.ID == id) && f.wants(w.Name, "observatory") {
 			names[w.ID] = w
+			ids = append(ids, strconv.FormatUint(uint64(w.ID), 10))
 		}
 	}
-	tx := s.DB.Where("kind = 'signal.recording' AND data->>'recorded_for' IS NOT NULL")
-	if id != 0 {
-		tx = tx.Where("data->>'recorded_for' = ?", strconv.FormatUint(uint64(id), 10))
+	if len(ids) == 0 {
+		return nil, nil
 	}
 	var evs []events.Event
-	if err := tx.Order("time DESC").Limit(recordedMax).Find(&evs).Error; err != nil {
+	if err := s.DB.Where("kind = 'signal.recording' AND data->>'recorded_for' IN ?", ids).Order("time DESC").Limit(recordedMax).Find(&evs).Error; err != nil {
 		return nil, err
 	}
 	slices.SortStableFunc(evs, func(a, b events.Event) int { return a.Time.Compare(b.Time) })
@@ -217,10 +325,7 @@ func (s *Server) recordedByWatches(id uint) ([]Activity, error) {
 	last := map[uint]int{} // watch → its latest place in out
 	for _, ev := range evs {
 		c, watch := capturedOf(ev)
-		w, ok := names[watch]
-		if !ok {
-			continue // it was deleted
-		}
+		w := names[watch]
 		i, ok := last[w.ID]
 		if !ok || ev.Time.Sub(out[i].End) > recordedGap {
 			i = len(out)

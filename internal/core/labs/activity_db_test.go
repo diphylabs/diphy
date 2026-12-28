@@ -39,7 +39,7 @@ func TestActivity(t *testing.T) {
 	net, run := book(booking.Booking{Name: "Net", Tool: "receiver", FreqHz: 145.5e6, Trigger: "time"}, ago(60), 10, "sim-a", booking.Done)
 	// At the same time on another radio, under the same name.
 	twin, twinRun := book(booking.Booking{Name: "Net", Tool: "receiver", FreqHz: 7.1e6, Trigger: "time"}, ago(60), 10, "sim-b", booking.Done)
-	old, _ := book(booking.Booking{Name: "Old", Tool: "receiver", FreqHz: 98e6, Trigger: "time"}, ago(300), 5, "sim-a", booking.Done)
+	old, oldRun := book(booking.Booking{Name: "Old", Tool: "receiver", FreqHz: 98e6, Trigger: "time"}, ago(300), 5, "sim-a", booking.Done)
 	sat, _ := book(booking.Booking{Name: "Meteor", Tool: "satellites"}, ago(120), 12, "sim-a", booking.Done)
 	band, _ := book(booking.Booking{Name: "Pagers", Tool: "observatory", LoHz: 169e6, HiHz: 170e6}, ago(30), 20, "sim-a", booking.Done)
 	book(booking.Booking{Name: "Skipped", Tool: "receiver", Trigger: "time"}, ago(20), 5, "sim-a", booking.Skipped)
@@ -124,6 +124,60 @@ func TestActivity(t *testing.T) {
 	is("?booking="+id(net.ID), false, net1)
 	is("?watch="+id(w.ID), false, ism2, ism1)
 	is("?watch=999", false)
+
+	// Only some of them. The Receiver counts what it made; the other tools' files say it.
+	count := func(r booking.Run, recordings, pictures, decodes int) {
+		t.Helper()
+		if err := b.s.DB.Model(&booking.Run{}).Where("id = ?", r.ID).Updates(map[string]any{"recordings": recordings, "pictures": pictures, "decodes": decodes}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	count(run, 1, 1, 0)
+	count(twinRun, 1, 0, 4)
+	count(oldRun, 1, 0, 0)
+	is("?task=NE", false, net2, net1)
+	is("?task=%25", false) // no wildcard
+	is("?tool=observatory", false, pagers, ism2, ism1)
+	is("?tool=satellites,observatory&limit=2", true, pagers, meteor)
+	is("?made=recording", false, net2, net1, first)
+	is("?made=recording&limit=1", true, net2)
+	is("?made=picture", false, net1, meteor)
+	is("?made=iq", false, pagers, ism2, ism1)
+	is("?made=iq&task=ism", false, ism2, ism1)
+	is("?made=data", false, pagers, net2)
+	is("?made=picture,iq&tool=satellites", false, meteor)
+	is("?made=picture&booking="+id(twin.ID), false)
+	is("?made=nothing", false)
+	// Behind more runs that made nothing than are looked through at a time.
+	hourly, _ := book(booking.Booking{Name: "Hourly", Tool: "satellites"}, ago(5), 1, "sim-c", booking.Done)
+	many := make([]booking.Run, 2*runsPage)
+	for i := range many {
+		at := ago(5).Add(-time.Duration(i+1) * 10 * time.Second)
+		many[i] = booking.Run{BookingID: hourly.ID, Start: at, End: at.Add(5 * time.Second), Radio: "sim-c", State: booking.Done, Began: &at}
+	}
+	if err := b.s.DB.Create(&many).Error; err != nil {
+		t.Fatal(err)
+	}
+	is("?made=picture", false, net1, meteor)
+
+	// The alerts, by the name of the task and by the tool that heard it.
+	for i, x := range []struct{ task, tool string }{{"Net on air", "receiver"}, {"Planes", "aircraft"}} {
+		b.send(events.Event{Time: ago(9 - i), Kind: "watch.appeared", Source: watchSource, Summary: x.task, Data: events.JSON(map[string]any{"watch": 50 + i, "watch_name": x.task}),
+			Entity: &events.Entity{Kind: "channel", Key: x.tool + "/alert", Name: "X", Source: x.tool}})
+	}
+	for q, want := range map[string]string{"": "[Planes Net on air]", "&task=net": "[Net on air]", "&tool=aircraft": "[Planes]", "&tool=aircraft&task=net": "[]", "&task=_": "[]"} {
+		var out struct{ Events []events.Event }
+		got := []string{}
+		if code := call("GET", "/api/labs/events?source=watch"+q, nil, &out); code != 200 {
+			t.Fatalf("%s: %d", q, code)
+		}
+		for _, e := range out.Events {
+			got = append(got, e.Summary)
+		}
+		if fmt.Sprint(got) != want {
+			t.Errorf("alerts %s: got %v, want %s", q, got, want)
+		}
+	}
 }
 
 // What a run heard is counted again while more can come of it, once when it is over, and

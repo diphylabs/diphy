@@ -663,7 +663,8 @@ func qTime(r *http.Request, k string) time.Time {
 
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	eq := events.Query{Since: qTime(r, "since"), Until: qTime(r, "until"), Source: q.Get("source"), Limit: qInt(r, "limit", 200)}
+	eq := events.Query{Since: qTime(r, "since"), Until: qTime(r, "until"), Source: q.Get("source"), Limit: qInt(r, "limit", 200),
+		Task: strings.TrimSpace(q.Get("task")), Tools: list(q.Get("tool"))}
 	for _, k := range list(q.Get("kinds")) { // "!kind" leaves one out
 		if strings.HasPrefix(k, "!") {
 			eq.Skip = append(eq.Skip, k[1:])

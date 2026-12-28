@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* The Planner: what every radio does over time, one row each, with the list of tasks, one
-   task's details or the form beside it. The activity is in activity.css, the alerts are the page's own (index.html). */
+   task's details or the form beside it. The activity is in activity.css; the alerts, in the same panel, are the page's own (index.html). */
 
 /* A block takes its tool's colour: three hues that stay apart for every kind of colour
    vision, for the tools booked most; the others are neutral. Every block also has the

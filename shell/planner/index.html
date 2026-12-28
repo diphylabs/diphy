@@ -77,7 +77,10 @@
   .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line-hi); border-radius: 8px; color: var(--text-soft); }
   .confirm span { flex: 1 1 260px; }
 
-  /* Alerts: filter chips by what happened, newest first */
+  /* The activity or the alerts, which tasks, and one kind of them */
+  .only { display: flex; gap: 8px; margin-left: auto; min-width: 0; } .only input { width: 190px; min-width: 0; }
+  .seg .new { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--primary); vertical-align: 1px; } .seg .new[hidden] { display: none; }
+  #a-chips { margin-bottom: 8px; } #a-chips[hidden] { display: none; }
   .a-head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 6px; }
   .a-head .note { color: var(--muted); font-size: 12px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -149,6 +152,7 @@
 
   @media (max-width: 640px) {
     .pane { padding: 14px; }
+    .only { flex: 1 1 100%; } .only input { flex: 1; }
     .foot { margin: 0 -14px -14px; padding: 12px 14px; }
     .grid2 { grid-template-columns: minmax(0, 1fr); }
   }
@@ -165,12 +169,9 @@
 <main id="watches">
   <div class="col">
     <section class="panel tl" id="tl" aria-label="What the radios do"></section>
-    <section class="panel pane" id="pane" aria-label="Activity"></section>
+    <section class="panel pane" id="pane" aria-label="What came of the tasks"></section>
   </div>
-  <div class="rail">
-    <aside class="panel side" id="side" aria-label="Tasks"></aside>
-    <section class="panel alerts-p" id="alerts-pane" aria-label="Alerts" aria-live="polite"></section>
-  </div>
+  <aside class="panel side" id="side" aria-label="Tasks"></aside>
 </main>
 <div class="ac-bar" id="ac-bar" hidden><div id="ac-size" role="separator" aria-orientation="vertical" aria-controls="ac-side" aria-valuemin="320" tabindex="0" aria-label="Width of the details" title="Drag to resize, double-click to reset"></div>
   <aside class="det" id="ac-side" tabindex="-1" aria-labelledby="ab-h"></aside></div>
@@ -285,6 +286,10 @@ function logbookHref(query) {
 // PICK: the task whose alerts are shown ('all' for every task's). MODE: 'view' or 'edit'. What
 // is selected, the list and the timeline are the Schedule's (schedule.js): it calls onSelect.
 let WATCHES = [], PICK = 'all', PICKED = null, MODE = 'view', EDIT = null, KINDF = '';
+// Under the timeline: 'activity' or 'alerts'. BACK: the one to go back to, when a task that only
+// alerts was picked. ONLY: what is looked for in them; made is the activity's own.
+let SHOW = 'activity', BACK = '';
+const ONLY = { task: '', tool: '', made: '' };
 function remember() {
   // A new task from another page (?new=… or ?key=…) keeps its address, so a reload opens the same form.
   const was = new URLSearchParams(location.search);
@@ -293,14 +298,21 @@ function remember() {
   if (MODE === 'edit') p.set(EDIT ? 'edit' : 'new', EDIT ? EDIT.id : '');
   else if (PICKED?.watch) p.set('w', PICKED.watch);
   else if (PICKED?.booking) p.set('b', PICKED.booking);
+  if (MODE === 'view') {
+    if (SHOW === 'alerts' && !BACK) p.set('view', 'alerts');
+    for (const [k, v] of Object.entries(ONLY)) if (v) p.set(k, v);
+  }
   const s = p.toString().replace(/=$/, '');
   history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
 }
 const picked = () => WATCHES.find(w => w.id === PICK);
 function onSelect(sel, watch) {
   if (sel?.booking === PICKED?.booking && sel?.watch === PICKED?.watch && (watch || 'all') === PICK) return;
-  PICKED = sel && { booking: sel.booking, watch: sel.watch }; PICK = watch || 'all'; KINDF = ''; NOTE = '';
-  renderAlertsPane(); loadAlerts();
+  PICKED = sel && { booking: sel.booking, watch: sel.watch }; PICK = watch || 'all'; KINDF = ''; NOTE = ''; EVS = null;
+  if (BACK) { SHOW = BACK; BACK = ''; }
+  const w = PICKED?.watch && WATCHES.find(x => x.id === PICKED.watch);
+  if (w && !w.record && SHOW !== 'alerts') { BACK = SHOW; SHOW = 'alerts'; }
+  loadAlerts();
   if (MODE !== 'view') return;
   remember(); renderView();
 }
@@ -310,7 +322,7 @@ async function loadWatches() {
   catch (err) { alertNote(`Could not load the tasks: ${err.message}`); return; }
   const ids = [...new Set(WATCHES.flatMap(w => entitiesOf(w.query)))].filter(id => !ENTITIES.has(id));
   if (ids.length) await loadEntities(ids);
-  renderStat(); Schedule.refresh();
+  renderStat(); renderNew(); Schedule.refresh();
 }
 async function loadEntities(ids) {
   try {
@@ -324,53 +336,100 @@ function renderStat() { // with those at set times, whether they alert or not
   $('stat').innerHTML = n ? `<b>${n}</b> ${n === 1 ? 'task' : 'tasks'}, <b>${today.toLocaleString()}</b> ${today === 1 ? 'alert' : 'alerts'} today` : '';
 }
 
-// ---------------------------------------------------------------- under the timeline: the activity (activity.js)
+// ---------------------------------------------------------------- under the timeline: the activity (activity.js), or the alerts
+const MADE = { recording: 'Recordings', picture: 'Pictures', iq: 'IQ', data: 'Data' };
+const pickedTask = () => PICKED && (PICKED.booking ? Schedule.bookings().find(b => b.id === PICKED.booking) : WATCHES.find(w => w.id === PICKED.watch));
+// What the tasks shown can make: every kind, or what the tool of the one selected does.
+const makes = () => (!PICKED ? Object.keys(MADE) : !PICKED.booking ? ['iq'] : { receiver: ['recording', 'picture', 'data'], satellites: ['recording', 'picture'], observatory: ['iq', 'data'] }[pickedTask()?.tool] || ['data']);
+const chipHTML = (attr, on, label) => `<button type="button" class="chip" ${attr} aria-pressed="${on}">${label}</button>`;
+// The filters that count now: a selected task has its own name and tool. For the address of a request.
+function only() {
+  const p = {};
+  if (!PICKED) for (const k of ['task', 'tool']) if (ONLY[k]) p[k] = ONLY[k];
+  if (SHOW === 'activity' && makes().length > 1 && makes().includes(ONLY.made)) p.made = ONLY.made;
+  return p;
+}
+const noMatch = l => `${l} <button type="button" class="act" data-clear>Clear the filters</button>`;
 function renderView() {
-  const name = PICKED && (PICKED.booking ? Schedule.bookings().find(b => b.id === PICKED.booking) : WATCHES.find(w => w.id === PICKED.watch))?.name;
-  $('pane').innerHTML = `<div class="a-head"><h2 class="title" id="ac-h">${name ? `Activity of “${esc(name)}”` : 'Activity'}</h2>${name ? '<button type="button" class="act" data-all>Show all</button>' : ''}</div>
-    <ol class="activity" id="activity" aria-labelledby="ac-h"></ol><button type="button" class="act" id="ac-earlier" hidden>Show earlier</button>`;
+  const name = pickedTask()?.name, alerts = SHOW === 'alerts', tab = (k, l) => `<button type="button" data-show="${k}" aria-pressed="${SHOW === k}">${l}</button>`;
+  $('pane').innerHTML = `<div class="a-head"><div class="seg" role="group" aria-label="Show">${tab('activity', 'Activity') + tab('alerts', 'Alerts<i class="new" id="a-new" role="img" aria-label="new ones" hidden></i>')}</div>
+      ${name ? `<h2 class="title">“${esc(name)}”</h2><button type="button" class="act" data-all>Show all tasks</button>` : ''}<span class="note" id="a-note">${esc(NOTE)}</span>
+      ${PICKED ? '' : `<div class="only"><input type="search" id="only-task" value="${esc(ONLY.task)}" placeholder="Task name" aria-label="Only tasks with this in their name"><select id="only-tool" aria-label="Only this tool"></select></div>`}</div>
+    <div class="chips" id="a-chips" role="group" aria-label="${alerts ? 'Show alerts of one kind' : 'Show what made one kind of thing'}" hidden></div>
+    ${alerts ? '<ol class="alerts" id="alerts" aria-label="Alerts" aria-live="polite"></ol>' : '<ol class="activity" id="activity" aria-label="Activity"></ol><button type="button" class="act" id="ac-earlier" hidden>Show earlier</button>'}`;
+  if (alerts) { Activity.close(); renderAlerts(); } else renderMade();
+  renderTools(); renderNew();
   Activity.of(PICKED);
 }
-// Beside it, under the tasks: the alerts.
-function renderAlertsPane() {
-  const w = picked();
-  $('alerts-pane').innerHTML = `<div class="a-head"><h2 class="title" id="a-h">${w ? `Alerts from “${esc(w.name)}”` : 'Alerts'}</h2>${w ? '<button type="button" class="act" data-all>Show all</button>' : ''}<span class="note" id="a-note"></span></div>
-    <div class="chips" id="a-chips" role="group" aria-label="Show alerts of one kind" style="margin-bottom:6px"></div>
-    <ol class="alerts" id="alerts" aria-labelledby="a-h"></ol>`;
+function renderMade() {
+  const box = $('a-chips'), ks = makes(), on = only().made || '';
+  box.hidden = ks.length < 2;
+  box.innerHTML = chipHTML('data-made=""', !on, 'All') + ks.map(k => chipHTML(`data-made="${k}"`, on === k, MADE[k])).join('');
 }
-$('pane').addEventListener('click', e => { if (e.target.closest('[data-all]')) Schedule.select(null); });
-$('alerts-pane').addEventListener('click', e => {
-  const chip = e.target.closest('[data-kf]');
-  if (chip) { KINDF = chip.dataset.kf; renderAlerts(); }
-  if (e.target.closest('[data-all]')) Schedule.select(null);
+// The tools that have a task, and for the alerts those that heard what they are about.
+const HEARD = new Set();
+function renderTools() {
+  const sel = $('only-tool'); if (!sel) return;
+  const ids = new Set([ONLY.tool, ...(SHOW === 'alerts' ? HEARD : Schedule.bookings().map(b => b.tool)), SHOW === 'activity' && WATCHES.some(w => !w.booking && w.record) && 'observatory'].filter(Boolean));
+  const html = '<option value="">All tools</option>' + [...ids].map(id => [id, TOOL_NAME[id] || id]).sort((a, b) => a[1].localeCompare(b[1])).map(([id, l]) => `<option value="${esc(id)}">${esc(l)}</option>`).join('');
+  if (sel.html !== html) sel.innerHTML = sel.html = html;
+  sel.value = ONLY.tool; sel.hidden = ids.size < 2 && !ONLY.tool;
+}
+// A dot on Alerts when some came since they were last shown.
+let SEEN_AT = null;
+function renderNew() {
+  const last = Math.max(0, ...WATCHES.map(w => +new Date(w.last_alert || 0)));
+  if (!WATCHES.length) return;
+  if (SEEN_AT === null || SHOW === 'alerts' && MODE === 'view' && !document.hidden) SEEN_AT = last;
+  if ($('a-new')) $('a-new').hidden = last <= SEEN_AT;
+}
+function filter(more) {
+  Object.assign(ONLY, more); remember();
+  if (SHOW === 'alerts') loadAlerts(); else { renderMade(); Activity.filter(); }
+}
+let TYPING = 0;
+$('pane').addEventListener('input', e => { if (e.target.id === 'only-task') { clearTimeout(TYPING); TYPING = setTimeout(() => filter({ task: e.target.value.trim() }), 250); } });
+$('pane').addEventListener('change', e => { if (e.target.id === 'only-tool') filter({ tool: e.target.value }); });
+$('pane').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.show && b.dataset.show !== SHOW) { SHOW = b.dataset.show; BACK = ''; if (Object.keys(only()).length) EVS = null; remember(); renderView(); loadAlerts(); $('pane').querySelector(`[data-show="${SHOW}"]`).focus({ preventScroll: true }); }
+  if (b.dataset.made !== undefined) { const k = b.dataset.made; filter({ made: k }); $('a-chips').querySelector(`[data-made="${k}"]`)?.focus({ preventScroll: true }); }
+  if (b.dataset.kf !== undefined) { KINDF = b.dataset.kf; renderAlerts(); $('a-chips').querySelector(`[data-kf="${KINDF}"]`)?.focus({ preventScroll: true }); }
+  if (b.dataset.clear !== undefined) { clearTimeout(TYPING); KINDF = ''; filter({ task: '', tool: '', made: '' }); if ($('only-task')) { $('only-task').value = ''; $('only-tool').value = ''; $('only-task').focus({ preventScroll: true }); } }
+  if (b.dataset.all !== undefined) Schedule.select(null);
 });
 
 // ---------------------------------------------------------------- alerts
 const WORD = { 'watch.appeared': 'On the air', 'watch.identified': 'Identified', 'watch.changed': 'Changed', 'watch.still': 'Still on the air', 'watch.quiet': 'Went quiet' };
-let TOOLS = [], SEEN_TOP = 0, NOTE = '', EVS = [], BEFORE = 0;
+let TOOLS = [], SEEN_TOP = 0, NOTE = '', EVS = null, BEFORE = 0; // EVS: null until they are read
 const running = id => TOOLS.find(t => t.id === id)?.status === 'available';
 function alertNote(m) { NOTE = m; const n = $('a-note'); if (n) n.textContent = m; }
 async function loadAlerts() {
-  const pick = PICK;
+  // A task at set times that raises no alerts has none to read.
+  if (PICKED && PICK === 'all') { EVS = []; renderAlerts(); return; }
+  const query = () => new URLSearchParams({ source: 'watch', limit: 200, ...(PICK !== 'all' ? { watch: PICK } : SHOW === 'alerts' ? only() : {}) }).toString();
+  const pick = PICK, q = query();
   let evs;
-  try { evs = (await getJSON(`/api/labs/events?source=watch&limit=200${pick !== 'all' ? '&watch=' + pick : ''}`)).events || []; }
+  try { evs = (await getJSON('/api/labs/events?' + q)).events || []; }
   catch (err) { if ($('alerts')) $('alerts').innerHTML = `<li class="empty">Could not load the alerts: ${esc(err.message)}</li>`; return; }
-  if (pick !== PICK) return;
+  if (q !== query()) return;
   const top = evs[0]?.id || 0;
   BEFORE = SEEN_TOP;
   if (pick === 'all') SEEN_TOP = Math.max(SEEN_TOP, top);
   EVS = evs;
-  renderAlerts();
+  for (const v of evs) if (v.entity?.source) HEARD.add(v.entity.source);
+  renderAlerts(); if (SHOW === 'alerts') renderTools();
   document.title = (document.hidden && SEEN_TOP > LOOKED ? '• ' : '') + 'Planner · Diphy Labs';
 }
 function renderAlerts() {
   if (!$('alerts')) return;
+  if (!EVS) { $('alerts').innerHTML = '<li class="empty">Reading the alerts…</li>'; return; }
   const n = {}; for (const v of EVS) n[v.kind] = (n[v.kind] || 0) + 1;
   if (KINDF && !n[KINDF]) KINDF = '';
   const kinds = Object.keys(WORD).filter(k => n[k]);
   $('a-chips').hidden = kinds.length < 2;
-  $('a-chips').innerHTML = `<button type="button" class="chip" data-kf="" aria-pressed="${!KINDF}">All ${EVS.length.toLocaleString()}</button>` +
-    kinds.map(k => `<button type="button" class="chip" data-kf="${k}" aria-pressed="${KINDF === k}"><i class="k k-${k.split('.').pop()}" aria-hidden="true"></i>${WORD[k]} ${n[k].toLocaleString()}</button>`).join('');
+  $('a-chips').innerHTML = chipHTML('data-kf=""', !KINDF, `All ${EVS.length.toLocaleString()}`) +
+    kinds.map(k => chipHTML(`data-kf="${k}"`, KINDF === k, `<i class="k k-${k.split('.').pop()}" aria-hidden="true"></i>${WORD[k]} ${n[k].toLocaleString()}`)).join('');
   $('a-note').textContent = NOTE || (EVS.length >= 200 ? 'the latest 200' : '');
   const one = PICK !== 'all';
   const shown = KINDF ? EVS.filter(v => v.kind === KINDF) : EVS;
@@ -384,7 +443,7 @@ function renderAlerts() {
       <time datetime="${esc(v.time)}" title="${esc(new Date(v.time).toLocaleString())}">${ago(v.time)}</time>
       <span class="f">${v.freq_hz ? `<span>${fmtF(v.freq_hz)}</span>` : ''}${e ? `<a class="act" href="/logbook/?id=${e.id}">In the Logbook</a>` : ''}
         ${act ? `<a class="act" href="${esc(act.href)}" title="${esc(act.title)}">${esc(act.label)}</a>` : ''}</span></li>`;
-  }).join('') || `<li class="empty">${!WATCHES.length ? 'Alerts from your tasks appear here, and behind the bell in the header of every page.' :
+  }).join('') || `<li class="empty">${Object.keys(only()).length ? noMatch('No alerts match.') : PICKED && !one ? 'This task raises no alerts. <b>Alert me</b> in its form turns them on.' : !WATCHES.length ? 'Alerts from your tasks appear here, and behind the bell in the header of every page.' :
     one && picked()?.paused ? 'No alerts. The task is paused.' : 'No alerts yet. They appear here as soon as a task sees something.'}</li>`;
 }
 let LOOKED = 0; // the newest alert seen while the page was in view (for the dot in the tab's title)
@@ -740,7 +799,11 @@ Diphy.view({ mount: $('view-mount') });
 Howto.button('watch', $('howto-mount'));
 getJSON('/api/labs/tools').then(j => { TOOLS = j.tools; }).catch(() => {});
 const ASKED = new URLSearchParams(location.search);
-Activity.wire(); renderAlertsPane(); renderView();
+if (!['new', 'key', 'book', 'edit'].some(k => ASKED.has(k))) { // the filters and the view a reload or a link asks for
+  for (const k of Object.keys(ONLY)) ONLY[k] = ASKED.get(k) || '';
+  if (ASKED.get('view') === 'alerts') SHOW = 'alerts';
+}
+Activity.wire(); renderView();
 Promise.all([loadWatches(), Schedule.open(ASKED)]).then(() => {
   renderStat();
   // From the Logbook: /planner/?new=<filters>&name=<a name>[&identified=1], to plan any kind of task on them.

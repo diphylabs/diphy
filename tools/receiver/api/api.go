@@ -44,9 +44,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/recordings/{name}", s.serveRecording)
 }
 
-// spacings is how far apart channels are in each band: the page's tuning steps.
+// spacings is how far apart channels are in each band (the page's tuning steps), and where
+// each band preset starts.
 func (s *Server) spacings(w http.ResponseWriter, _ *http.Request) {
-	httpx.WriteJSON(w, 200, map[string]any{"bands": owrx.Spacings})
+	httpx.WriteJSON(w, 200, map[string]any{"bands": owrx.Spacings, "presets": owrx.Bands})
 }
 
 // channels lists the channels saved to the Logbook, and whether recordings are kept.

@@ -7,6 +7,8 @@
 <link rel="stylesheet" href="/ui/diphy.css" />
 <script src="/ui/diphy.js"></script>
 <script src="/ui/howto.js"></script>
+<script src="/ui/handbook.js"></script>
+<script src="/ui/heard.js"></script>
 <style>
   /* Theme tokens (Midnight, Daylight) come from the Labs UI kit: /ui/diphy.css.
      Layout: the scope (spectrum, waterfall, tuner bar, scale) across the top, a deck of
@@ -64,7 +66,8 @@
 
   /* Scope head: VFO, frequency, step and what is tuned on the left; bands, bookmarks, zoom and link on the right. */
   .scope-head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; row-gap: 6px; position: relative; }
-  .tuned { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .tuned { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
+  .scope:has(.scope-head .pop:not([hidden])) { overflow: visible; } /* a menu may be taller than the display */
   #vfo button { min-width: 26px; padding: 3px 0; font-weight: 600; font-size: 12px; }
   #vfo button[aria-pressed="true"] { color: var(--primary); }
   /* Frequency display: scroll on a digit to change it, click to type. */
@@ -77,11 +80,17 @@
   #dial-edit { width: 190px; height: 30px; font-family: var(--font-display); font-size: 22px; line-height: 1; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; padding: 0 6px; }
   /* the type-in box takes the dial's exact place, so the head (and the waterfall below) keeps its size */
   .unit { color: var(--muted); }
-  #mode-note { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #mode-note b { color: var(--secondary); font-weight: 600; }
+  /* What is tuned: who or what it is, over how it is heard. It takes the room that is left. */
+  #now { flex: 1 1 0; width: 0; min-width: 150px; font-size: 12px; line-height: 1.35; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #now > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #now b, #now a { color: var(--strong); font-weight: 600; }
+  #now a { text-decoration: underline; text-decoration-color: var(--line-hi); text-underline-offset: 3px; }
+  #now a:hover { color: var(--primary); }
+  #now-how b { color: var(--secondary); }
   .head-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; }
   .tool-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
   .tool-btn[aria-expanded="true"] { background: var(--seg-on); color: var(--strong); border-color: var(--line-hi); }
+  @media (max-width: 1360px) { :is(#share, #bk-btn) .tool-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } } /* room for what is tuned */
   .tool-btn .caret { width: 10px; height: 10px; color: var(--muted); }
   #band-name { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -127,19 +136,57 @@
     box-shadow: 0 6px 18px var(--shadow); pointer-events: auto; }
   .notice.error { color: var(--err-soft); border-color: color-mix(in srgb, var(--err) 45%, var(--line-hi)); }
 
-  /* Popovers from the scope head: Bands and Bookmarks. */
-  .band-group + .band-group { margin-top: 10px; }
-  .band-group h3 { margin: 0 0 5px; font-size: 11px; font-weight: 500; color: var(--muted); }
+  /* Bands: the Observatory's band menu, with what is on each band beside the list. */
+  .band-pop { width: 780px; max-width: calc(100vw - 32px); padding: 10px 10px 8px; display: grid; gap: 8px 12px;
+    grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: "q q" "list info" "keys keys"; }
+  #band-q { grid-area: q; width: 100%; padding: 6px 10px; }
+  #band-list { grid-area: list; max-height: min(60vh, 520px); overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+  #band-info { grid-area: info; align-self: start; padding: 10px 12px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); font-size: 12px; line-height: 1.5; }
+  .band-keys { grid-area: keys; margin: 0; color: var(--muted); font-size: 11.5px; }
+  .band-keys kbd { background: var(--kbd); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--text); font: inherit; font-size: 10.5px; }
+  .bgroup { margin: 8px 2px 3px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--heading); }
+  .bitem { display: grid; grid-template-columns: 10px 1fr auto 64px; align-items: center; gap: 8px; min-height: 28px; padding: 5px 6px;
+    border-radius: 6px; cursor: pointer; font-variant-numeric: tabular-nums; }
+  .bitem.active { background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--sel-line); }
+  .bitem.current .bname::after { content: ' · tuned'; color: var(--muted); font-size: 10.5px; }
+  .bitem .sw, #band-info h3 i { width: 10px; height: 10px; border-radius: 3px; flex: none; background: var(--svc); }
+  .bitem .bname { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bitem .brange { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .bitem .bpos { position: relative; height: 6px; border-radius: 3px; background: var(--chip); overflow: hidden; }
+  .bitem .bpos i { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 2px; background: var(--svc); }
+  .band-empty { padding: 14px 6px; color: var(--muted); }
+  #band-info h3 { margin: 0 0 2px; font-size: 13.5px; font-weight: 600; color: var(--strong); display: flex; align-items: center; gap: 7px; }
+  #band-info .bi-range { color: var(--muted); font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+  #band-info p { margin: 0 0 8px; color: var(--text); }
+  #band-info dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; margin: 0; font-size: 11.5px; }
+  #band-info dt { color: var(--muted); }
+  #band-info dd { margin: 0; color: var(--text-soft); }
+  /* The services' colours, as in the Observatory. */
+  [data-svc] { --svc: var(--muted); }
+  [data-svc="broadcast"] { --svc: #ff6b6b; } [data-svc="amateur"] { --svc: #ff8fab; } [data-svc="aero"] { --svc: #4cc9f0; }
+  [data-svc="maritime"] { --svc: #3a86ff; } [data-svc="mobile"] { --svc: #b388ff; } [data-svc="land"] { --svc: #90be6d; }
+  [data-svc="satellite"] { --svc: #06d6a0; } [data-svc="ism"] { --svc: #f8961e; } [data-svc="science"] { --svc: #f72585; }
+  [data-theme="daylight"] [data-svc="broadcast"] { --svc: #d93b3b; } [data-theme="daylight"] [data-svc="amateur"] { --svc: #b03a5b; }
+  [data-theme="daylight"] [data-svc="aero"] { --svc: #0a86b8; } [data-theme="daylight"] [data-svc="maritime"] { --svc: #2f62d6; }
+  [data-theme="daylight"] [data-svc="mobile"] { --svc: #7a4fe0; } [data-theme="daylight"] [data-svc="land"] { --svc: #4f8a2b; }
+  [data-theme="daylight"] [data-svc="satellite"] { --svc: #078f6c; } [data-theme="daylight"] [data-svc="ism"] { --svc: #c9650a; }
+  [data-theme="daylight"] [data-svc="science"] { --svc: #c2185b; }
+  @media (max-width: 900px) {
+    .band-pop { width: min(560px, calc(100vw - 24px)); grid-template-columns: minmax(0, 1fr); grid-template-areas: "q" "list"; }
+    #band-info, .band-keys { display: none; }
+  }
+  /* Saved: the channels in the Logbook. */
   .chips { display: flex; flex-wrap: wrap; gap: 4px; }
   .chips:empty { display: none; }
   .chips button { font-size: 11.5px; padding: 2px 9px; border-radius: 999px; }
-  .band-group .chips button { font-size: 12px; padding: 3px 10px; }
-  .bm { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 0; }
+  #sv-list { clear: both; max-height: min(46vh, 380px); overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+  .bm { display: flex; align-items: center; gap: 6px; font-size: 12px; min-height: 28px; padding: 2px 0; }
+  .bm.on .go { color: var(--primary); font-weight: 600; }
+  .bm a { color: var(--muted); padding: 4px; text-underline-offset: 3px; } .bm a:hover { color: var(--primary); }
   .bm .go { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left;
-    background: none; border: 0; padding: 2px 0; color: var(--text); }
+    background: none; border: 0; padding: 2px 0; min-height: 24px; color: var(--text); }
   .bm .go:hover { color: var(--strong); }
   .bm i { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .bm .x { padding: 2px 5px; display: inline-flex; }
 
   /* Schedule: a link that looks like the buttons beside it; a red dot while a task is on. */
   #bk-btn { color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; text-decoration: none; }
@@ -235,8 +282,7 @@
   .row.chk { gap: 8px; font-size: 12px; margin: 4px 0; cursor: pointer; }
   .row.chk input { margin: 0; }
   #ch-what b { color: var(--text); font-weight: 500; }
-  #ch-what a, #ch-list a { color: var(--primary); }
-  #ch-list { margin-top: 8px; }
+  #ch-what a { color: var(--primary); }
 
   /* Narrow or short windows: the scope first, then the cards, all in one page scroll. */
   @media (max-width: 1099px), (max-height: 679px) {
@@ -268,7 +314,7 @@
     .tuned { flex-wrap: wrap; row-gap: 6px; } .tuned > .seg { flex: none; }
     .head-tools .pop-wrap { position: static; }
     .scope-head .pop { left: 8px; right: 8px; width: auto; }
-    #mode-note { display: none; }
+    #now { flex: 1 0 100%; width: 100%; }
     .dec-body.has-station { grid-template-columns: minmax(0, 1fr); }
   }
 </style>
@@ -324,7 +370,7 @@
           </section>
           <section id="view-show">
             <h2>Show</h2>
-            <div class="row"><button class="sm" id="t-spec" title="Spectrum above the waterfall (V)">Spectrum</button><button class="sm" id="t-bands" title="Band plan and bookmarks on the frequency scale (B)">Band plan</button><button class="sm" id="t-big" title="More room for the waterfall, less for the cards under it (W)">Bigger waterfall</button></div>
+            <div class="row"><button class="sm" id="t-spec" title="Spectrum above the waterfall (V)">Spectrum</button><button class="sm" id="t-bands" title="Bands and names on the frequency scale (B)">Band plan</button><button class="sm" id="t-big" title="More room for the waterfall, less for the cards under it (W)">Bigger waterfall</button></div>
           </section>
   </div></div>
   </div>
@@ -346,30 +392,32 @@ Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.g
         <span class="unit">MHz</span>
         <select id="step" aria-label="Tuning step" title="Tuning step: Auto is the channel spacing of the band (Ctrl+←/→)"></select>
         <div class="seg" role="group" aria-label="Signals"><button id="seek-prev" title="Previous signal ([)" aria-label="Previous signal">‹</button><button id="seek-next" title="Next signal (])">Next signal ›</button></div>
-        <span id="mode-note" aria-live="off"></span>
+        <div id="now"><div id="now-what"></div><div id="now-how"></div></div>
       </div>
       <div class="head-tools">
         <div class="pop-wrap">
-          <button class="tool-btn" id="bands-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="bands-pop" title="Jump to a band: each one starts on a frequency worth hearing">
+          <button class="tool-btn" id="bands-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="bands-pop" title="Find and jump to a band (J or /)">
             <svg class="ico" aria-hidden="true"><use href="#i-bands" /></svg><span id="band-name">Bands</span><svg class="ico caret" aria-hidden="true"><use href="#i-caret" /></svg></button>
-          <div id="bands-pop" class="pop wide-pop scroll" role="dialog" aria-label="Bands" hidden>
-            <section><h2>Bands</h2><div id="band-list"></div>
-              <p class="hint">Each band starts on a frequency worth hearing. The radio moves there.</p></section>
+          <div id="bands-pop" class="pop band-pop" role="dialog" aria-label="Bands" tabindex="-1" hidden>
+            <input id="band-q" type="search" placeholder="Search a band, what is on it or a frequency (e.g. airband, walkie, 145.5)"
+              role="combobox" aria-expanded="true" aria-label="Search bands" aria-controls="band-list" autocomplete="off" spellcheck="false" />
+            <div id="band-list" class="scroll" role="listbox" aria-label="Bands"></div>
+            <div id="band-info" aria-live="polite"></div>
+            <p class="band-keys"><kbd>↑</kbd> <kbd>↓</kbd> choose · <kbd>Enter</kbd> go · <kbd>Esc</kbd> close</p>
           </div>
         </div>
         <div class="pop-wrap">
-          <button class="tool-btn" id="bm-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="bm-pop" title="Your bookmarks, the receiver's, and the scanner">
-            <svg class="ico" aria-hidden="true"><use href="#i-mark" /></svg><span class="tool-word">Bookmarks</span><svg class="ico caret" aria-hidden="true"><use href="#i-caret" /></svg></button>
-          <div id="bm-pop" class="pop scroll" role="dialog" aria-label="Bookmarks" hidden>
+          <button class="tool-btn" id="sv-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="sv-pop" title="The channels saved to the Logbook, and the scanner">
+            <svg class="ico" aria-hidden="true"><use href="#i-mark" /></svg><span class="tool-word">Saved</span><svg class="ico caret" aria-hidden="true"><use href="#i-caret" /></svg></button>
+          <div id="sv-pop" class="pop scroll" role="dialog" aria-label="Saved channels" tabindex="-1" hidden>
             <section>
-              <h2>Bookmarks <span class="h4-note"><button class="sm" id="scan" aria-pressed="false" title="Scan the bookmarks in view, stopping on signals above the squelch (S)">Scan</button></span></h2>
-              <div class="row"><input id="bm-name" placeholder="Name for this frequency" aria-label="Bookmark name" style="flex:1;min-width:0" /><button class="sm" id="bm-add">Add</button></div>
-              <div id="bm-list" class="hintline"></div>
+              <h2>Saved channels <span class="h4-note"><button class="sm" id="scan" aria-pressed="false" title="Go through the saved channels the radio hears now, stopping on signals above the squelch (S)">Scan</button></span></h2>
+              <div id="sv-list" class="scroll"></div>
+              <p class="hintline" style="margin:8px 0 0">Everyone on this station sees these: they are in the Logbook. <button class="sm" id="sv-add">Save what is tuned</button></p>
             </section>
-            <section id="bm-scale-sec">
-              <h2>On the scale</h2>
-              <div id="bm-scale" class="chips" aria-label="Receiver bookmarks in view"></div>
-              <p class="hint" id="bm-scale-none">The receiver has no bookmarks in view here.</p>
+            <section id="sv-scale-sec">
+              <h2>Also on the scale</h2>
+              <div id="sv-scale" class="chips"></div>
             </section>
           </div>
         </div>
@@ -467,7 +515,6 @@ Diphy.view({ mount: document.getElementById('view-mount'), sections: [document.g
         <button class="sm primary" id="ch-save" title="Save the tuned frequency and its passband to the Logbook">Save</button></div>
       <label class="row chk" title="What the decoder reads here goes to the channel's entry in the Logbook (repeats within a minute once)"><input type="checkbox" id="ch-dec" /> Log what the decoder reads</label>
       <label class="row chk" title="A recording (Rec) started here goes to the channel's entry in the Logbook instead of a download"><input type="checkbox" id="ch-rec" /> Keep recordings in the Logbook</label>
-      <div id="ch-list" class="chips" aria-label="Saved channels"></div>
       <h3>Receiver</h3>
       <div class="row"><label class="lbl" for="centre">Centre</label><input id="centre" inputmode="decimal" style="width:110px;text-align:right" class="num"
         title="Where the radio itself is tuned; the waterfall spans either side of it (PageUp/PageDown move it)" /><span class="muted">MHz</span></div>
@@ -512,7 +559,7 @@ Diphy.onPalette(() => { setPal(); redrawView(); });
 
 // ============================================================ state
 const CFG = {};                          // OpenWebRX+ config, merged from its updates
-let MODES = [], FEATURES = {}, PROFILES = [], BOOKMARKS = { server: [], dial: [] }, BANDS = [], RADIOS = [];
+let MODES = [], FEATURES = {}, PROFILES = [], BOOKMARKS = { server: [], dial: [] }, RADIOS = [];
 let demod = null, started = false, ws = null;
 let fft = null, avgDb = null, lvlLo = -110, lvlHi = -40, lvlCont = store.get('lvlCont', true);
 let zoom = 1, viewMid = 0;               // zoom factor (1: all the radio hears) and the view's centre (Hz from the radio's centre)
@@ -530,7 +577,7 @@ async function loadRadios() {
   try { j = await (await fetch('api/radios', { cache: 'no-store' })).json(); } catch { return; }
   const first = !RADIOS.length;
   RADIOS = j.radios;
-  if (first) renderBands();
+  if (first) renderBandName();
   const sel = $('radio'), running = RADIOS.filter(r => r.status.state !== 'waiting');
   sel.innerHTML = running.map(r => `<option value="${esc(r.sdr_id)}">${esc(r.label || r.name)}</option>`).join('');
   sel.hidden = running.length < 2;
@@ -565,9 +612,9 @@ function renderRadioPill(j) {
       ${st.error ? `<div class="derr">${esc(st.error)}</div>` : ''}</div>`;
   }).join('') : `<span class="hint" style="padding:0">${!j.engine_up && j.engine_error ? `The receiver is restarting: ${esc(j.engine_error)}` : 'No radio is assigned to the Receiver.'}</span>`;
 }
-// Popovers: the radios pill in the header, Bands and Bookmarks in the scope head. One open at a time;
+// Popovers: the radios pill in the header, Bands and Saved in the scope head. One open at a time;
 // a click outside or Esc closes it.
-const POPS = { 'radio-pill': 'radio-pop', 'bands-btn': 'bands-pop', 'bm-btn': 'bm-pop' };
+const POPS = { 'radio-pill': 'radio-pop', 'bands-btn': 'bands-pop', 'sv-btn': 'sv-pop' };
 function togglePop(btn, open) {
   const pop = $(POPS[btn]);
   open ??= pop.hidden;
@@ -576,6 +623,11 @@ function togglePop(btn, open) {
   $(btn).setAttribute('aria-expanded', String(open));
   if (!open) return;
   if (btn === 'radio-pill') loadRadios();
+  if (btn === 'sv-btn') renderSaved();
+  if (btn === 'bands-btn') {
+    $('band-q').value = ''; renderBandList();
+    if (matchMedia('(pointer: coarse)').matches) return pop.focus(); // no keyboard over the list on a phone
+  }
   (pop.querySelector('[aria-pressed="true"], a, input, button') || pop).focus?.();
 }
 for (const btn in POPS) {
@@ -595,42 +647,131 @@ function notice(kind, text) {
   while ($('toasts').children.length > 3) $('toasts').firstChild.remove();
   setTimeout(() => d.remove(), kind === 'error' ? 20000 : 7000);
 }
-// Band presets by use (ids from tools/receiver/owrx/config.go).
-const BAND_GROUP = { start: 'Home', fm: 'Broadcast', mw: 'Broadcast', air: 'Aircraft', marine: 'Ships', ais: 'Ships',
-  '2m': 'Amateur radio', '70cm': 'Amateur radio', '20m': 'Amateur radio', '40m': 'Amateur radio', '80m': 'Amateur radio',
-  pmr: 'Walkie-talkies', cb: 'Walkie-talkies', ism433: 'Sensors', ism868: 'Sensors' };
-function renderBands() {
-  const mine = PROFILES.filter(p => !CFG.sdr_id || p.id.startsWith(CFG.sdr_id + '|'));
-  const radio = RADIOS.find(r => r.sdr_id === CFG.sdr_id)?.name || '';
-  const label = p => radio && p.name.startsWith(radio + ' ') ? p.name.slice(radio.length + 1) : p.name; // OpenWebRX+ prefixes the radio's name
-  const groups = new Map(), cur = `${CFG.sdr_id}|${CFG.profile_id}`;
-  for (const p of mine) {
-    const g = BAND_GROUP[p.id.split('|')[1]] || 'More';
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(`<button data-p="${esc(p.id)}" aria-pressed="${p.id === cur}">${esc(label(p))}</button>`);
-  }
-  $('band-list').innerHTML = [...groups].map(([g, btns]) =>
-    `<div class="band-group"><h3>${esc(g === 'Home' ? 'Start here' : g)}</h3><div class="chips">${btns.join('')}</div></div>`).join('')
-    || '<p class="hint">No bands yet: the receiver is starting.</p>';
-  const now = mine.find(p => p.id === cur);
-  presetName = now ? label(now) : '';
-  renderBandName();
+
+// ============================================================ bands
+// The band menu, as in the Observatory: places to start (OpenWebRX+'s profiles, from tools/receiver/owrx/config.go),
+// then every band of the band plan by service. What each is for and where to listen comes from the Handbook.
+const SERVICES = { broadcast: 'Broadcast', amateur: 'Amateur', aero: 'Aeronautical', maritime: 'Maritime', mobile: 'Cellular',
+  land: 'Land mobile / PMR', satellite: 'Satellite / GNSS', ism: 'ISM / SRD', science: 'Science / protected' };
+let PLAN = [], PRESETS = [], bandItems = [], bandActive = -1;
+const planAt = f => PLAN.filter(b => f >= b.lo && f <= b.hi).sort((a, b) => (a.hi - a.lo) - (b.hi - b.lo))[0]; // the narrowest
+const bandDoc = b => (b && window.Handbook?.doc(b)) || null;
+const plain = html => String(html || '').replace(/<[^>]+>/g, '');
+// Where to listen in a band: the Handbook's voice frequency, else its decoder's, else the middle.
+function startOf(b) {
+  const links = (bandDoc(b)?.go || []).filter(([, h]) => h.startsWith('/tools/receiver/?')).map(([, h]) => new URLSearchParams(h.split('?')[1]))
+    .map(q => ({ f: Math.round(q.get('f') * 1e6), mode: q.get('mode') || '', dec: q.get('dec') || '' })).filter(x => x.f >= b.lo && x.f <= b.hi);
+  const typical = { AM: 'am', NFM: 'nfm', WFM: 'wfm', USB: 'usb', CW: 'cw', SSB: b.lo < 10e6 ? 'lsb' : 'usb' }[b.mod] || '';
+  return links.find(x => !x.dec) || links[0] || { f: Math.round((b.lo + b.hi) / 2), mode: typical, dec: '' };
 }
+function presetEntries() {
+  const radio = RADIOS.find(r => r.sdr_id === CFG.sdr_id)?.name || '';
+  return PROFILES.filter(p => !CFG.sdr_id || p.id.startsWith(CFG.sdr_id + '|')).map(p => {
+    const own = p.id === `${CFG.sdr_id}|${CFG.profile_id}` && presetHz ? { start: presetHz, mode: CFG.start_mod || '' } : null; // Home: known once it is on
+    const known = PRESETS.find(x => x.id === p.id.split('|')[1]) || own, band = known && planAt(known.start);
+    const name = radio && p.name.startsWith(radio + ' ') ? p.name.slice(radio.length + 1) : p.name; // OpenWebRX+ prefixes the radio's name
+    return { name, group: 'Start here', svc: band?.svc || '', band, profile: p.id, start: known && { f: known.start, mode: known.mode, dec: '' } };
+  });
+}
+const parseMHz = q => { // "145.5", "433.92M", "1008k"; not "2 m", which is a band
+  const m = /^([\d]+(?:[.,]\d+)?)\s*(khz|k|mhz|M|ghz|g)?$/i.exec(q.trim());
+  if (!m || (m[2] === 'm' && !/[.,]/.test(m[1]))) return NaN;
+  return m[1].replace(',', '.') * ({ k: 1e3, g: 1e9 }[(m[2] || 'm')[0].toLowerCase()] || 1e6);
+};
+function bandEntries(q) {
+  const order = ['Start here', ...Object.values(SERVICES), 'Other'];
+  const plan = PLAN.map(b => ({ name: b.name, lo: b.lo, hi: b.hi, group: SERVICES[b.svc] || 'Other', svc: b.svc, band: b, start: startOf(b) }))
+    .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || a.lo - b.lo);
+  const all = [...presetEntries(), ...plan];
+  q = q.trim();
+  if (!q) return all;
+  const words = q.toLowerCase().split(/\s+/), has = (text, w) => /^\d+$/.test(w) ? new RegExp(`(^|\\D)${w}(\\D|$)`).test(text) : text.includes(w); // a number is a whole one: "2 m" is not "20 m"
+  const unit = /^(\d+)\s*(c?m)$/i.exec(q), hit = text => unit ? new RegExp(`(^|\\D)${unit[1]} ${unit[2]}\\b`, 'i').test(text) : words.every(w => has(text.toLowerCase(), w));
+  const f = parseMHz(q);
+  if (f >= 1e5 && f <= 6e9) {
+    const b = planAt(f), how = b ? startOf(b).mode : '';
+    return [{ name: `Go to ${fmtHz(f, 4)}`, group: 'Frequency', svc: b?.svc || '', band: b, start: { f: Math.round(f), mode: how, dec: '' } },
+      ...all.filter(e => e.profile && hit(e.name)),
+      ...plan.filter(e => f >= e.lo && f <= e.hi).map(e => ({ ...e, group: 'Bands with this frequency' }))];
+  }
+  // By name first, then by what the Handbook says is there.
+  const named = all.filter(e => hit(`${e.name} ${e.group}`));
+  const about = all.filter(e => !named.includes(e) && !e.profile && hit(plain(bandDoc(e.band)?.use) + ' ' + plain(bandDoc(e.band)?.hear))).map(e => ({ ...e, group: 'Also there' }));
+  return [...named, ...about];
+}
+const LN = [Math.log(500e3), Math.log(2e9)], bandPct = f => Math.max(0, Math.min(1, (Math.log(f) - LN[0]) / (LN[1] - LN[0]))) * 100;
+function bandRange(lo, hi) {
+  const [u, k, d] = lo >= 1e9 ? ['GHz', 1e9, 4] : lo >= 1e6 ? ['MHz', 1e6, 3] : ['kHz', 1e3, 1];
+  return `${+(lo / k).toFixed(d)} – ${+(hi / k).toFixed(d)} ${u}`;
+}
+const startText = x => `${+(x.f / 1e6).toFixed(5)} MHz${x.mode ? ', ' + (MODE_INFO[x.mode]?.[0] || x.mode.toUpperCase()) : ''}`;
+function renderBandList() {
+  bandItems = bandEntries($('band-q').value);
+  const f = demod && CFG.center_freq ? dialHz() : 0, cur = `${CFG.sdr_id}|${CFG.profile_id}`, here = planAt(f);
+  let html = '', group = null, at = -1;
+  bandItems.forEach((e, i) => {
+    if (e.group !== group) { group = e.group; html += `<div class="bgroup" role="presentation">${esc(group)}</div>`; }
+    const tuned = e.profile ? inPreset() && e.profile === cur : !!e.lo && e.band === here;
+    if (tuned && at < 0) at = i;
+    const lo = e.lo || e.start?.f, hi = e.hi || lo;
+    html += `<div class="bitem${tuned ? ' current' : ''}" role="option" id="band-opt-${i}" data-i="${i}" data-svc="${esc(e.svc)}" aria-selected="false">
+      <i class="sw"></i><span class="bname" title="${esc(e.name)}">${esc(e.name)}</span>
+      <span class="brange">${e.lo ? bandRange(e.lo, e.hi) : e.start ? esc(startText(e.start)) : ''}</span>
+      <span class="bpos" title="Position in 500 kHz – 2 GHz">${lo ? `<i style="left:${bandPct(lo)}%;width:${Math.max(3, bandPct(hi) - bandPct(lo))}%"></i>` : ''}</span></div>`;
+  });
+  $('band-list').innerHTML = html || `<div class="band-empty">${PLAN.length || PROFILES.length ? `No band matches “${esc($('band-q').value)}”. Try what you want to hear (aircraft, ships) or a frequency (433.92).` : 'No bands yet: the receiver is starting.'}</div>`;
+  if (!$('band-q').value && at > 0) { setBandActive(at, false); $('band-opt-' + at).scrollIntoView({ block: 'center' }); }
+  else { setBandActive(bandItems.length ? 0 : -1, false); $('band-list').scrollTop = 0; }
+}
+function setBandActive(i, scroll = true) {
+  const old = $('band-list').querySelector('.bitem.active');
+  if (old) { old.classList.remove('active'); old.setAttribute('aria-selected', 'false'); }
+  bandActive = i;
+  const el = $('band-opt-' + i), e = bandItems[i];
+  if (el) {
+    el.classList.add('active'); el.setAttribute('aria-selected', 'true'); $('band-q').setAttribute('aria-activedescendant', el.id);
+    if (scroll) el.scrollIntoView({ block: 'nearest' });
+  } else $('band-q').removeAttribute('aria-activedescendant');
+  $('band-info').hidden = !e;
+  if (!e) return;
+  const b = e.band, doc = bandDoc(b), sp = e.start && spacingAt(e.start.f);
+  const facts = [doc?.hear && ['You hear', doc.hear], sp && ['Channels', `every ${stepName(sp.step)}`], e.start && ['Starts on', esc(startText(e.start))]].filter(Boolean);
+  $('band-info').dataset.svc = e.svc;
+  $('band-info').innerHTML = `<h3><i></i>${esc(e.name)}</h3>${b ? `<div class="bi-range">${bandRange(b.lo, b.hi)} · ${esc(SERVICES[b.svc] || b.svc)}</div>` : ''}
+    ${doc?.use ? `<p>${doc.use}</p>` : e.profile && !b ? '<p>Where this radio starts, as set in Labs.</p>' : ''}
+    <dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+}
+function goBand(i) {
+  const e = bandItems[i]; if (!e) return;
+  togglePop('bands-btn', false); $('bands-btn').focus();
+  if (!demod || !CFG.samp_rate) return notice('', 'No radio to tune yet');
+  stopScan();
+  if (e.profile && e.profile !== `${CFG.sdr_id}|${CFG.profile_id}`) return send({ type: 'selectprofile', params: { profile: e.profile } });
+  if (e.profile) { tuneTo(presetHz); return showBand(presetHz); } // already on it: back to its start
+  const { f, mode, dec } = e.start;
+  if (mode && modeOf(mode)) setMode(mode, dec && modeOf(dec) ? dec : '');
+  tuneTo(f); showBand(f);
+}
+$('band-q').addEventListener('input', renderBandList);
+$('band-q').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (bandItems.length) setBandActive((bandActive + (e.key === 'ArrowDown' ? 1 : -1) + bandItems.length) % bandItems.length);
+  } else if (e.key === 'Enter') { e.preventDefault(); goBand(bandActive); }
+});
+$('band-list').addEventListener('mousemove', e => { const it = e.target.closest('.bitem'); if (it && +it.dataset.i !== bandActive) setBandActive(+it.dataset.i, false); });
+$('band-list').addEventListener('click', e => { const it = e.target.closest('.bitem'); if (it) goBand(+it.dataset.i); });
 // The button names the preset while the dial is in its band, then the band the dial is in.
-let presetName = '', presetHz = 0;
-function renderBandName() {
+let presetHz = 0;
+function inPreset() {
   const f = demod && CFG.center_freq ? dialHz() : 0, here = spacingAt(f), home = spacingAt(presetHz);
-  const inPreset = !f || (here || home ? here === home : Math.abs(f - presetHz) < CFG.samp_rate);
-  const name = inPreset && presetName || here?.name || 'Bands';
+  return !f || (here || home ? here === home : Math.abs(f - presetHz) < CFG.samp_rate);
+}
+function renderBandName() {
+  const f = demod && CFG.center_freq ? dialHz() : 0, cur = `${CFG.sdr_id}|${CFG.profile_id}`;
+  const name = inPreset() && presetEntries().find(e => e.profile === cur)?.name || planAt(f)?.name || spacingAt(f)?.name || 'Bands';
   if ($('band-name').textContent !== name) $('band-name').textContent = name;
 }
-$('band-list').addEventListener('click', e => {
-  const b = e.target.closest('[data-p]'); if (!b) return;
-  stopScan();
-  if (b.dataset.p === `${CFG.sdr_id}|${CFG.profile_id}` && presetHz) { tuneTo(presetHz); showBand(presetHz); } // already on it: back to its start
-  else send({ type: 'selectprofile', params: { profile: b.dataset.p } });
-  togglePop('bands-btn', false);
-});
 
 // ============================================================ connection (OpenWebRX+ receiver protocol via the tool's bridge)
 let netBytes = 0;
@@ -666,14 +807,13 @@ function onText(raw) {
     case 'modes':
       MODES = m.value;
       if (demod && !demod.known) { Object.assign(demod, bandpassFor(demod.mod, demod.digi)); pushDsp(); } // config came first
-      renderModes(); applyLink(); break;
+      renderModes(); applyLink(); moveBookmarks(); break;
     case 'features': FEATURES = m.value; renderModes(); break;
-    case 'profiles': PROFILES = m.value; renderBands(); break;
+    case 'profiles': PROFILES = m.value; renderBandName(); break;
     case 'bookmarks': BOOKMARKS.server = m.value; drawAxis(); break;
     case 'dial_frequencies': BOOKMARKS.dial = m.value; drawAxis(); break;
-    case 'bands': BANDS = m.value; drawAxis(); break;
     case 'smeter': onSmeter(m.value); break;
-    case 'clients': listeners = +m.value || 1; $('st-users').textContent = m.value; break;
+    case 'clients': listeners = +m.value || 1; $('st-users').textContent = m.value; loadRadios(); break; // and who is on which radio
     case 'cpuusage': $('st-cpu').textContent = `${Math.round(m.value * 100)} %`; break;
     case 'temperature': $('st-temp-wrap').hidden = !m.value; $('st-temp').textContent = `${Math.round(m.value)} °C`; break;
     case 'metadata': onMeta(m.value); break;
@@ -695,10 +835,10 @@ function onConfig(c) {
   if (moved) avgDb = null;
   if (rateChanged) hist.count = 0;
   if (moved && demod && !profileChanged) radioMoved(was);
+  if (moved) { clearTimeout(marksTimer); marksTimer = setTimeout(loadMarks, 400); }
   if (profileChanged) { pending = null; backTo = null; }
   if ('waterfall_levels' in c && c.waterfall_levels && !lvlCont) { lvlLo = c.waterfall_levels.min; lvlHi = c.waterfall_levels.max; syncLevels(); }
   if (CFG.sdr_id) $('radio').value = CFG.sdr_id;
-  if (profileChanged) renderBands();
   if (document.activeElement !== $('centre') && CFG.center_freq) $('centre').value = (CFG.center_freq / 1e6).toFixed(4);
   if (profileChanged || !demod) {
     const mod = CFG.start_mod || 'nfm';
@@ -775,7 +915,10 @@ function setZoom(z, r) {
   setView(z, f - r * CFG.samp_rate / z);
 }
 // Arriving somewhere: as much around it as suits its band, with the dial in the middle.
-function showBand(f) { const v = spacingAt(f)?.view; setView(v ? (CFG.samp_rate || v) / v : 1, f - (CFG.center_freq || 0)); }
+function showBand(f) {
+  const b = planAt(f), sp = spacingAt(f), v = sp ? sp.view : b && (b.hi - b.lo) * 1.3 < CFG.samp_rate ? Math.max(1e5, (b.hi - b.lo) * 1.3) : 0;
+  setView(v ? (CFG.samp_rate || v) / v : 1, f - (CFG.center_freq || 0));
+}
 $('zoom-in').onclick = () => setZoom(zoom * 2);
 $('zoom-out').onclick = () => setZoom(zoom / 2);
 $('zoom-lvl').onclick = () => setView(1, 0);
@@ -916,18 +1059,35 @@ function drawSpectrum() {
   drawOverlay();
 }
 
-// Axis: band plan, ticks, bookmarks (OpenWebRX+'s, its dial frequencies, and yours).
-let bookmarkHits = [];
-function allBookmarks() {
-  return [...BOOKMARKS.server.map(b => ({ f: b.frequency, name: b.name, mod: b.modulation, under: b.underlying, kind: 'server' })),
-    ...BOOKMARKS.dial.map(d => ({ f: d.frequency, name: d.mode.toUpperCase(), mod: d.mode, under: d.underlying, kind: 'dial' })),
-    ...localBookmarks().map(b => ({ f: b.frequency, name: b.name, mod: b.modulation, under: b.underlying, kind: 'mine' }))].sort((a, b) => a.f - b.f);
+// Axis: band plan, ticks, and names: saved channels, signals in the Logbook, OpenWebRX+'s bookmarks and dial frequencies.
+let markHits = [], MARKS = [], marksTimer = null;
+// What the Logbook has where the radio is: saved channels and the Observatory's signals, with how often each was
+// heard. Ships, aircraft and sensors are not here: they all share a few frequencies.
+async function loadMarks() {
+  if (!CFG.samp_rate) return;
+  const c = CFG.center_freq, q = new URLSearchParams({ kind: 'channel,rf.signal', lo: Math.max(1, Math.round(c - CFG.samp_rate / 2)), hi: Math.round(c + CFG.samp_rate / 2),
+    sort: 'heard', limit: 200, counts: 1 });
+  let j;
+  try { const r = await fetch('/api/labs/entities?' + q, { cache: 'no-store' }); if (!r.ok) return; j = await r.json(); } catch { return; }
+  if (c !== CFG.center_freq) return; // moved on meanwhile
+  MARKS = (j.entities || []).map(e => ({ id: e.id, kind: e.kind, key: e.key, f: +e.freq_hz, name: j.notes?.[e.id]?.label || (PLAN.some(b => b.name === e.name) ? '' : e.name) || '', // the Observatory calls a signal after its band: that is no name
+    logged: e.name || '', attrs: window.Heard?.attrsOf(e) || {}, heard: j.heard?.[e.id] || 0, last: e.last_seen }));
+  drawAxis(); renderNow();
+}
+const signalWidth = m => +m.attrs.bandwidth_hz || (m.attrs.hi_hz - m.attrs.lo_hz) || 0;
+function allMarks() { // the ones that matter most first: their names are drawn first
+  const saved = CHANNELS.map(c => ({ f: c.freq_hz, name: c.name, kind: 'saved', c })), out = [...saved];
+  const free = f => !channelAt(f) && !out.some(m => Math.abs(m.f - f) < 500);
+  for (const m of MARKS) if (m.kind === 'rf.signal' && free(m.f)) out.push({ ...m, kind: 'signal' });
+  for (const b of BOOKMARKS.server) if (free(b.frequency)) out.push({ f: b.frequency, name: b.name, mod: b.modulation, under: b.underlying, kind: 'server' });
+  for (const d of BOOKMARKS.dial) if (!channelAt(d.frequency)) out.push({ f: d.frequency, name: DECODER_NAMES[d.mode]?.split(' (')[0] || d.mode.toUpperCase(), mod: d.mode, under: d.underlying, kind: 'dial' });
+  return out;
 }
 function drawAxis() {
   sizeCanvas(axisC);
   const ctx = axisC.getContext('2d'), w = axisC.width, h = axisC.height, k = dpr();
   ctx.fillStyle = token('--panel'); ctx.fillRect(0, 0, w, h);
-  bookmarkHits = [];
+  markHits = [];
   if (!CFG.samp_rate) return renderScaleMarks();
   const [lo, hi] = view(), f0 = CFG.center_freq + lo, span = hi - lo, xOf = f => (f - f0) / span * w;
   // Ticks hang from the tuner bar, a major one every label and four minor ones between.
@@ -948,59 +1108,73 @@ function drawAxis() {
     ctx.fillText(t, x, 19 * k);
   }
   if (!showBands) return renderScaleMarks();
-  // Bookmarks: a mark and a name, names that would overlap drop to just the mark.
-  ctx.font = `${9.5 * k}px "Red Hat Text", ui-sans-serif, system-ui`; ctx.textAlign = 'left';
-  let lastEnd = -1e9;
-  for (const m of allBookmarks()) {
+  // A mark and a name each; a name that would cover another one is left out.
+  ctx.font = `${11 * k}px "Red Hat Text", ui-sans-serif, system-ui`; ctx.textAlign = 'left';
+  const taken = [];
+  for (const m of allMarks()) {
     const x = xOf(m.f); if (x < 0 || x > w) continue;
-    const tw = ctx.measureText(m.name).width + 8 * k;
-    ctx.fillStyle = m.kind === 'mine' ? token('--accent2') : token('--secondary');
+    const col = token(m.kind === 'saved' ? '--accent2' : '--secondary'), tw = ctx.measureText(m.name).width + 8 * k;
+    ctx.fillStyle = col;
     ctx.beginPath(); ctx.moveTo(x, 22 * k); ctx.lineTo(x - 3 * k, 26 * k); ctx.lineTo(x + 3 * k, 26 * k); ctx.fill();
     let x0 = x - 4 * k, x1 = x + 4 * k;
-    const cx0 = Math.min(x - 2 * k, w - tw);
-    if (cx0 > lastEnd) {
-      ctx.fillStyle = token('--chip'); ctx.fillRect(cx0, 26 * k, tw, 11 * k);
-      ctx.fillStyle = m.kind === 'mine' ? token('--accent2') : token('--text-soft'); ctx.fillText(m.name, cx0 + 4 * k, 34.5 * k);
-      lastEnd = cx0 + tw; x0 = Math.min(x0, cx0); x1 = Math.max(x1, cx0 + tw);
+    const cx0 = Math.max(0, Math.min(x - 4 * k, w - tw));
+    if (m.name && !taken.some(([a, b]) => cx0 < b + 3 * k && cx0 + tw > a - 3 * k)) {
+      ctx.fillStyle = token('--chip'); ctx.fillRect(cx0, 26 * k, tw, 14 * k);
+      ctx.fillStyle = m.kind === 'saved' ? col : token('--text-soft'); ctx.fillText(m.name, cx0 + 4 * k, 36.8 * k);
+      taken.push([cx0, cx0 + tw]); x0 = Math.min(x0, cx0); x1 = Math.max(x1, cx0 + tw);
     }
-    bookmarkHits.push({ x0, x1, m });
+    markHits.push({ x0, x1, m });
   }
-  // Band plan: a line under each band, named at its middle while that is in view.
+  // Band plan: a line under each band, named in the middle of what is in view of it; of two bands, the narrower keeps its name.
   ctx.textAlign = 'center';
-  for (const b of BANDS) {
-    const r0 = xOf(b.low_bound), r1 = xOf(b.high_bound), x0 = Math.max(0, r0), x1 = Math.min(w, r1);
+  const names = [];
+  for (const b of [...PLAN].sort((a, b) => (a.hi - a.lo) - (b.hi - b.lo))) {
+    const x0 = Math.max(0, xOf(b.lo)), x1 = Math.min(w, xOf(b.hi));
     if (x1 - x0 < 2) continue;
     ctx.strokeStyle = token('--accent2'); ctx.globalAlpha = .6; ctx.lineWidth = 2 * k; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(x0 + k, 55 * k); ctx.lineTo(x1 - k, 55 * k); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0 + k, 57 * k); ctx.lineTo(x1 - k, 57 * k); ctx.stroke();
     ctx.globalAlpha = 1; ctx.lineCap = 'butt';
-    const cx = (r0 + r1) / 2;
-    if (cx < 0 || cx > w || ctx.measureText(b.name).width > r1 - r0 - 6 * k) continue;
-    ctx.fillStyle = token('--cv-axis-text'); ctx.fillText(b.name, cx, 50 * k);
+    const cx = (x0 + x1) / 2, tw = ctx.measureText(b.name).width;
+    if (tw > x1 - x0 - 6 * k || names.some(([a, c]) => cx - tw / 2 < c + 8 * k && cx + tw / 2 > a - 8 * k)) continue;
+    names.push([cx - tw / 2, cx + tw / 2]);
+    ctx.fillStyle = token('--cv-axis-text'); ctx.fillText(b.name, cx, 52 * k);
   }
   renderScaleMarks();
 }
-// The receiver's bookmarks in view, as buttons (the marks on the scale are mouse-only).
+// What is on the scale and not saved, as buttons (the scale itself is mouse-only).
 function renderScaleMarks() {
-  const marks = showBands ? bookmarkHits.map(b => b.m).filter(m => m.kind !== 'mine').slice(0, 16) : [];
-  const key = marks.map(m => m.f + m.name).join();
-  if ($('bm-scale').dataset.k === key) return;
-  $('bm-scale').dataset.k = key;
-  $('bm-scale').innerHTML = marks.map((m, i) => `<button data-s="${i}" title="Tune to ${esc(fmtHz(m.f, 4))}">${esc(m.name)}</button>`).join('');
-  $('bm-scale-none').hidden = marks.length > 0;
-  $('bm-scale-none').textContent = showBands ? 'The receiver has no bookmarks in view here.' : 'Band plan is off (View → Band plan).';
-  $('bm-scale').onclick = e => { const b = e.target.closest('[data-s]'); if (b) { stopScan(); tuneBookmark(marks[+b.dataset.s]); togglePop('bm-btn', false); } };
+  const marks = markHits.map(h => h.m).filter(m => m.kind !== 'saved').sort((a, b) => a.f - b.f).slice(0, 24), key = marks.map(m => m.f + m.name).join();
+  $('sv-scale-sec').hidden = !marks.length;
+  if ($('sv-scale').dataset.k === key) return;
+  $('sv-scale').dataset.k = key;
+  $('sv-scale').innerHTML = marks.map((m, i) => `<button data-s="${i}" title="Tune to ${esc(fmtHz(m.f, 4))}">${esc(m.name || fmtHz(m.f, 4))}</button>`).join('');
+  $('sv-scale').onclick = e => { const b = e.target.closest('[data-s]'); if (b) { stopScan(); tuneMark(marks[+b.dataset.s]); togglePop('sv-btn', false); } };
 }
-// The scale: a bookmark tunes to it; anywhere else tunes there, as on the waterfall.
+// The scale: a name tunes to it; anywhere else tunes there, as on the waterfall.
 axisC.addEventListener('click', e => {
   const r = axisC.getBoundingClientRect(), x = (e.clientX - r.left) * dpr();
-  const hit = bookmarkHits.find(b => x >= b.x0 && x <= b.x1);
+  const hit = markHits.find(b => x >= b.x0 && x <= b.x1);
   stopScan();
-  if (hit) tuneBookmark(hit.m); else setOffset(landing(offAt(e), 0), { still: true });
+  if (hit) tuneMark(hit.m); else setOffset(landing(offAt(e), 0), { still: true });
 });
-function tuneBookmark(m) {
+function tuneMark(m) {
+  if (m.kind === 'saved') return tuneChannel(m.c);
+  if (m.kind === 'signal') { // in the mode that fits it, as wide as it was logged
+    const [mode, dec] = (window.Heard?.mode(m.logged, m.attrs, m.f) || '').split('+');
+    if (mode && modeOf(mode)) setMode(mode, dec && modeOf(dec) ? dec : '');
+    tuneTo(m.f);
+    return fitWidth(signalWidth(m));
+  }
   const mode = modeOf(m.mod);
   if (mode?.type === 'digimode') setMode(m.under?.[0] || mode.underlying[0], m.mod); else if (mode) setMode(m.mod, '');
   tuneTo(m.f);
+}
+// The passband as wide as given, in modes centred on the carrier.
+function fitWidth(bw) {
+  const ifr = modeOf(demod.digi || demod.mod)?.ifRate;
+  if (!(bw > 0) || !hasFilter() || demod.low >= 0 || demod.high <= 0) return;
+  const half = Math.round(Math.max(250, Math.min(bw, ifr || Infinity) / 2));
+  demod.low = -half; demod.high = half; renderDemod(); pushDsp();
 }
 
 // Passband on the display: drag its edges to resize it, its body to move it.
@@ -1030,7 +1204,7 @@ function drawOverlay() {
 let hover = null; // { off, y } while the mouse is over the display
 function drawHover(ctx, w, h, k) {
   if (!hover || drag || !avgDb) return;
-  const off = landing(hover.off, clickReach()), x = xOfOff(off), f = CFG.center_freq + off, known = channelAt(f)?.name;
+  const off = landing(hover.off, clickReach()), x = xOfOff(off), f = CFG.center_freq + off, known = knownAt(f)?.name;
   const text = (f / 1e6).toFixed(4) + (known ? `  ${known}` : '');
   ctx.save();
   ctx.strokeStyle = token('--cv-cursor'); ctx.lineWidth = k; ctx.setLineDash([3 * k, 4 * k]);
@@ -1126,7 +1300,7 @@ function stepChannels(n) {
   if (Math.abs(here - f) > 1 && (here - f) * n > 0) n -= Math.sign(n); // off the channels: the first step is onto one
   const to = snap(here + n * st), off = to - CFG.center_freq, sr = CFG.samp_rate;
   if (Math.abs(off) <= sr * 0.45) return setOffset(off);
-  moveRadio(to + Math.sign(off) * sr * 0.3, to);
+  if (mayMove()) moveRadio(to + Math.sign(off) * sr * 0.3, to);
 }
 function tuneTo(f) {
   if (!CFG.samp_rate || !demod) return;
@@ -1170,11 +1344,23 @@ let panTimer = null;
 function panTo(mid) {
   const over = Math.abs(mid) + spanHz() / 2 - CFG.samp_rate / 2;
   viewMid = mid;
-  if (over > 0 && listeners > 1) { // the radio is shared: looking around does not take it from the others
+  if (over > 0 && shared()) { // the radio is shared: looking around does not take it from the others
     clampView();
     if (over > spanHz() * 0.1) onceShared();
   }
   redrawView();
+}
+// Others on this radio: they move with it.
+const shared = () => listeners > 1 && (RADIOS.find(r => r.sdr_id === CFG.sdr_id)?.status.rows ?? 2) > 1;
+// Scrolling past the edge of a shared radio stops there; scrolling again, after a pause, moves it.
+let edgeAsked = 0, edgeLast = 0;
+function mayMove() {
+  if (!shared()) return true;
+  const now = Date.now(), again = now - edgeLast > 500, asked = now - edgeAsked < 15000;
+  edgeLast = now;
+  if (again && asked) { edgeAsked = 0; return true; }
+  if (!asked) { edgeAsked = now; notice('', 'Someone else is listening. Scroll again to move the radio for everyone.'); }
+  return false;
 }
 let sharedTold = 0;
 function onceShared() {
@@ -1314,7 +1500,9 @@ $('dial').addEventListener('wheel', e => {
   e.preventDefault();
   const d = e.target.closest('.d'); if (!d || !demod) return;
   stopScan();
-  if (e.deltaY) tuneTo((pending?.f ?? dialHz()) - Math.sign(e.deltaY) * +d.dataset.p);
+  if (!e.deltaY) return;
+  const to = (pending?.f ?? dialHz()) - Math.sign(e.deltaY) * +d.dataset.p;
+  if (Math.abs(to - CFG.center_freq) <= CFG.samp_rate * 0.45 || mayMove()) tuneTo(to);
 }, { passive: false });
 $('dial').addEventListener('click', () => {
   if (!demod) return;
@@ -1355,7 +1543,7 @@ function seekSignal(dir) {
     i = j;
   }
   const edge = CFG.center_freq + dir * sr / 2;
-  if (listeners > 1) return notice('', `No more signals up to ${fmtHz(edge, 2)}, where the radio stops hearing. Someone else is listening too: scroll past the edge to move it.`);
+  if (shared()) return notice('', `No more signals up to ${fmtHz(edge, 2)}, where the radio stops hearing. Someone else is listening too: scroll past the edge to move it.`);
   const centre = Math.max(lowest(), CFG.center_freq + dir * sr * 0.8);
   if (centre === CFG.center_freq) return notice('', 'No more signals this way');
   notice('', `No more signals up to ${fmtHz(edge, 2)}: the radio moved on. Press again to look there.`);
@@ -1482,7 +1670,6 @@ function renderDemod() {
     $('bw-note').textContent = wide + ' wide';
   } else { $('bw-lo').value = $('bw-hi').value = ''; $('bw-note').textContent = 'filter set by the decoder'; }
   $('ft-steps').querySelector('.zero').disabled = Math.round(dialHz()) % 1000 === 0;
-  $('mode-note').innerHTML = `<b>${esc(modeName())}</b>${wide ? ` · ${esc(wide)}` : ''}`;
   $('dmr-row').hidden = demod.mod !== 'dmr';
   for (const b of $('dmr').children) press(b, +b.dataset.f === demod.dmr);
   $('dab-row').hidden = demod.mod !== 'dab';
@@ -1498,7 +1685,7 @@ function renderDemod() {
   renderDecState();
   if ($('dial-edit').hidden) renderDial();
   renderStep(); renderBandName();
-  renderGate(); saveLink(); renderChannel();
+  renderGate(); saveLink(); renderChannel(); renderNow();
   drawOverlay();
 }
 
@@ -1529,11 +1716,7 @@ function applyLink() {
   if (dec && modeOf(dec)?.type === 'digimode') setMode(modeOf(mod)?.type === 'analog' ? mod : modeOf(dec).underlying?.[0] || 'usb', dec);
   else if (mod && modeOf(mod)?.type === 'analog') setMode(mod, '');
   if (f > 0) { tuneTo(f * 1e6); showBand(f * 1e6); }
-  const bw = parseFloat(link.get('bw')), ifr = modeOf(demod.digi || demod.mod)?.ifRate;
-  if (bw > 0 && hasFilter() && demod.low < 0 && demod.high > 0) {
-    const half = Math.round(Math.max(250, Math.min(bw, ifr || Infinity) / 2));
-    demod.low = -half; demod.high = half; renderDemod(); pushDsp();
-  }
+  fitWidth(parseFloat(link.get('bw')));
 }
 let linkTimer = null;
 function saveLink() {
@@ -1777,39 +1960,80 @@ $('sec-wrap').addEventListener('click', e => {
   pushDsp();
 });
 
-// ============================================================ bookmarks (yours, kept in this browser) and the scanner
-const localBookmarks = () => store.get('bookmarks', []);
-function renderBookmarks() {
-  const list = localBookmarks().sort((a, b) => a.frequency - b.frequency);
-  $('bm-list').innerHTML = list.length ? list.map((b, i) => `<div class="bm"><button class="go" data-i="${i}" title="Tune to ${esc(b.name)}">${esc(b.name)}</button>
-      <i>${esc(fmtHz(b.frequency, 4))} ${esc(modeOf(b.modulation)?.name || b.modulation || '')}</i>
-      <button class="sm" data-del="${i}" aria-label="Delete bookmark ${esc(b.name)}">✕</button></div>`).join('')
-    : 'Bookmarks you add are kept in this browser. The marks on the frequency scale are the receiver\'s own.';
-  drawAxis();
+// ============================================================ what is tuned
+// The saved channel, the logged signal or the known frequency the dial is on: { name, m?, id?, kind }.
+function knownAt(f) {
+  const c = channelAt(f);
+  if (c) return { name: c.name, id: c.id, kind: 'channel' };
+  let best = null;
+  for (const m of MARKS) {
+    const d = Math.abs(m.f - f);
+    if (m.kind === 'rf.signal' && d <= Math.max(signalWidth(m) / 2, 1000) && (!best || d < Math.abs(best.f - f))) best = m;
+  }
+  if (best) return { name: best.name, id: best.id, kind: 'signal' };
+  const mark = allMarks().find(m => (m.kind === 'dial' || m.kind === 'server') && Math.abs(m.f - f) < 100);
+  return mark ? { name: mark.name, kind: mark.kind } : null;
 }
-$('bm-add').onclick = () => {
+function whenText(t) {
+  const d = new Date(t), now = new Date(), days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  return days <= 0 ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : days === 1 ? 'yesterday' : d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+}
+function renderNow() {
   if (!demod || !CFG.center_freq) return;
-  const f = Math.round(CFG.center_freq + demod.offset), name = $('bm-name').value.trim() || fmtHz(f, 4);
-  const list = localBookmarks().filter(b => b.frequency !== f);
-  list.push({ name, frequency: f, modulation: demod.digi || demod.mod, underlying: demod.digi ? [demod.mod] : undefined });
-  store.set('bookmarks', list); $('bm-name').value = ''; renderBookmarks();
-};
-$('bm-name').addEventListener('keydown', e => { if (e.key === 'Enter') $('bm-add').click(); });
-$('bm-list').addEventListener('click', e => {
-  const list = localBookmarks().sort((a, b) => a.frequency - b.frequency);
-  const d = e.target.closest('[data-del]'), t = e.target.closest('[data-i]');
-  if (d) { list.splice(+d.dataset.del, 1); store.set('bookmarks', list); renderBookmarks(); }
-  else if (t) { const b = list[+t.dataset.i]; stopScan(); tuneBookmark({ f: b.frequency, mod: b.modulation, under: b.underlying }); }
-});
+  const f = dialHz(), known = knownAt(f), band = planAt(f), mark = known?.id && MARKS.find(m => m.id === known.id);
+  const use = plain(bandDoc(band)?.use), wide = hasFilter() ? fmtHz(demod.high - demod.low, 1) : '';
+  const name = known && (known.id ? `<a href="/logbook/?id=${known.id}" title="Open in the Logbook">${esc(known.name || 'Logged signal')}</a>` : `<b>${esc(known.name)}</b>`);
+  const what = known ? `${name}${band ? ` · ${esc(band.name)}` : ''}` : band ? `<b>${esc(band.name)}</b> ${esc(use)}` : '<b>No known band here</b>';
+  const heard = !mark ? '' : !mark.heard ? ' · nothing logged on it yet' : ` · heard ${mark.heard === 1 ? 'once' : mark.heard + ' times'}, last ${esc(whenText(mark.last))}`;
+  const how = `<b>${esc(modeName())}</b>${wide ? ` · ${esc(wide)}` : ''}${heard}`;
+  if ($('now-what').dataset.k !== what) { $('now-what').innerHTML = what; $('now-what').dataset.k = what; $('now-what').title = band ? `${band.name}: ${use}` : ''; }
+  if ($('now-how').dataset.k !== how) { $('now-how').innerHTML = how; $('now-how').dataset.k = how; }
+}
 
-// Scanner: steps through the bookmarks in view, staying on one while it is above the
+// ============================================================ saved channels (in the Logbook) and the scanner
+function renderSaved() {
+  if ($('sv-pop').hidden) return;
+  const list = [...CHANNELS].sort((a, b) => a.freq_hz - b.freq_hz), on = demod && CFG.center_freq ? channelAt(dialHz())?.key : '';
+  $('sv-list').innerHTML = list.map((c, i) => `<div class="bm${c.key === on ? ' on' : ''}"><button class="go" data-i="${i}" title="Tune to ${esc(c.name)}">${esc(c.name)}</button>
+      <i>${esc(fmtHz(c.freq_hz, 4))} ${esc(MODE_INFO[c.mode]?.[0] || c.mode.toUpperCase())}</i>
+      <a href="${esc(logbookHref(c))}" title="Its entry in the Logbook: what was heard on it, rename or remove it" aria-label="${esc(c.name)} in the Logbook">open</a></div>`).join('')
+    || '<p class="hintline" style="margin:0">Nothing saved yet. Tune to something worth keeping, give it a name under Logbook and press Save.</p>';
+  $('sv-list').onclick = e => { const b = e.target.closest('[data-i]'); if (b) { stopScan(); tuneChannel(list[+b.dataset.i]); togglePop('sv-btn', false); } };
+}
+$('sv-add').onclick = () => { togglePop('sv-btn', false); $('ch-name').scrollIntoView({ block: 'center' }); $('ch-name').focus(); };
+// Bookmarks used to be kept in this browser only: they go to the Logbook once, where everyone on the station has them.
+// Nothing is logged on them until asked for. A copy stays in this browser ("bookmarksMoved").
+let bookmarksBusy = false;
+async function moveBookmarks() {
+  const old = store.get('bookmarks', []);
+  if (!old.length || bookmarksBusy || !channelsLoaded || !MODES.length) return;
+  bookmarksBusy = true;
+  const left = [], tenth = f => Math.round(f / 10);
+  let moved = 0;
+  for (const b of old) {
+    if (!(b.frequency > 0) || CHANNELS.some(c => tenth(c.freq_hz) === tenth(b.frequency))) continue; // saved there already
+    const m = modeOf(b.modulation), digi = m?.type === 'digimode' ? b.modulation : '', mod = digi ? b.underlying?.[0] || m.underlying?.[0] || 'usb' : b.modulation || 'nfm';
+    const bp = bandpassFor(mod, digi), low = bp.low ?? -(bp.ifHalf || 6000), high = bp.high ?? (bp.ifHalf || 6000);
+    try {
+      const j = await postChannel({ name: String(b.name || '').slice(0, 128), freq_hz: b.frequency, lo_hz: b.frequency + low, hi_hz: b.frequency + high, mode: mod, decoder: digi, log_decodes: false, log_recordings: false });
+      CHANNELS = CHANNELS.filter(c => c.key !== j.key).concat(j); moved++;
+    } catch { left.push(b); }
+  }
+  store.set('bookmarksMoved', [...store.get('bookmarksMoved', []), ...old.filter(b => !left.includes(b))]);
+  store.set('bookmarks', left);
+  bookmarksBusy = false;
+  if (moved) { notice('', `Your ${moved === 1 ? 'bookmark is' : moved + ' bookmarks are'} in the Logbook now, under Saved, for everyone on this station.`); renderChannel(true); drawAxis(); setTimeout(loadChannels, 4000); }
+  if (left.length) notice('error', `Could not move ${left.length === 1 ? 'a bookmark' : left.length + ' bookmarks'} to the Logbook. ${left.length === 1 ? 'It is' : 'They are'} still in this browser; the next visit tries again.`);
+}
+
+// Scanner: steps through the saved channels the radio hears, staying on one while it is above the
 // squelch and for 2 s after it goes quiet.
 const scan = { on: false, timer: null, i: -1, quiet: 0, heard: false };
 function stopScan() { if (!scan.on) return; scan.on = false; clearTimeout(scan.timer); press($('scan'), false); drawOverlay(); }
-function scanList() { const sr = CFG.samp_rate || 0; return allBookmarks().filter(m => Math.abs(m.f - CFG.center_freq) < sr * 0.45); }
+function scanList() { const sr = CFG.samp_rate || 0; return CHANNELS.filter(c => Math.abs(c.freq_hz - CFG.center_freq) < sr * 0.45).sort((a, b) => a.freq_hz - b.freq_hz); }
 function startScan() {
   if (!demod || !CFG.samp_rate) return;
-  if (!scanList().length) return notice('', 'No bookmarks in view to scan');
+  if (!scanList().length) return notice('', 'No saved channels in what the radio hears now. Save some, or move to where they are.');
   if (demod.squelch <= -150) autoSquelch();
   scan.on = true; scan.i = -1; press($('scan'), true);
   scanNext();
@@ -1819,7 +2043,7 @@ function scanNext() {
   const list = scanList();
   if (!list.length) return stopScan();
   scan.i = (scan.i + 1) % list.length; scan.quiet = 0; scan.heard = false;
-  tuneBookmark(list[scan.i]);
+  tuneChannel(list[scan.i]);
   scan.timer = setTimeout(scanCheck, 700);
 }
 function scanCheck() {
@@ -1834,7 +2058,7 @@ $('scan').onclick = () => scan.on ? stopScan() : startScan();
 // A channel is the tuned frequency and its passband, in the mode (and decoder) in use. While
 // tuned inside a saved one, the server logs what the decoder reads on it (if it logs decodes),
 // and recordings started there go to it (if it keeps recordings).
-let CHANNELS = [], keepRecordings = true;
+let CHANNELS = [], channelsLoaded = false, keepRecordings = true;
 const dialHz = () => CFG.center_freq + (demod?.offset || 0);
 function passbandHz() { // [lo, hi] in Hz; without a filter, the decoder's IF
   const f = dialHz();
@@ -1852,9 +2076,9 @@ const logbookHref = c => c.id ? `/logbook/?id=${c.id}` : '/logbook/?kind=channel
 async function loadChannels() {
   try {
     const j = await (await fetch('api/channels', { cache: 'no-store' })).json();
-    CHANNELS = j.channels || []; keepRecordings = j.recordings !== false;
+    CHANNELS = j.channels || []; keepRecordings = j.recordings !== false; channelsLoaded = Array.isArray(j.channels);
   } catch { return; }
-  renderChannel(true);
+  renderChannel(true); renderNow(); drawAxis(); loadMarks(); moveBookmarks();
 }
 let chShown = null; // the channel the panel shows (its name stays as typed until another one)
 function renderChannel(fresh) {
@@ -1876,15 +2100,17 @@ function renderChannel(fresh) {
   $('ch-what').innerHTML = ch
     ? `<b>${esc(ch.name)}</b> · ${esc(fmtHz(ch.freq_hz, 4))}, ${esc(fmtHz(ch.hi_hz - ch.lo_hz, 1))} wide · <a href="${esc(logbookHref(ch))}">in the Logbook</a>`
     : `${esc(fmtHz(dialHz(), 4))}, ${esc(fmtHz(hi - lo, 1))} wide, ${esc(modeName())}: not saved`;
-  // every saved channel, by frequency: one off the waterfall retunes the radio
-  const saved = [...CHANNELS].sort((a, b) => a.freq_hz - b.freq_hz);
-  $('ch-list').innerHTML = saved.map((c, i) => `<button type="button" data-ch="${i}" title="Tune to ${esc(c.name)}, ${esc(fmtHz(c.freq_hz, 4))}"${c.key === key ? ' class="on" aria-pressed="true"' : ''}>${esc(c.name)}</button>`).join('');
-  $('ch-list').onclick = e => { const b = e.target.closest('[data-ch]'); if (b) { stopScan(); tuneChannel(saved[+b.dataset.ch]); } };
+  renderSaved();
 }
 function tuneChannel(c) {
   if (c.mode && modeOf(c.decoder || c.mode)) setMode(c.mode, c.decoder || '');
   tuneTo(c.freq_hz);
   if (hasFilter() && c.hi_hz > c.lo_hz) { demod.low = Math.round(c.lo_hz - c.freq_hz); demod.high = Math.round(c.hi_hz - c.freq_hz); renderDemod(); pushDsp(); }
+}
+async function postChannel(body) {
+  const r = await fetch('api/channels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
 }
 async function saveChannel() {
   if (!demod || !CFG.center_freq) return;
@@ -1897,12 +2123,10 @@ async function saveChannel() {
   Object.assign(body, { name: $('ch-name').value.trim(), log_decodes: $('ch-dec').checked, log_recordings: $('ch-rec').checked && keepRecordings });
   $('ch-save').disabled = true;
   try {
-    const r = await fetch('api/channels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error || r.statusText);
+    const j = await postChannel(body);
     CHANNELS = CHANNELS.filter(c => c.key !== j.key).concat(j);
     notice('', `${ch ? 'Updated' : 'Saved'} “${j.name}” in the Logbook`);
-    renderChannel(true);
+    renderChannel(true); renderNow(); drawAxis();
     setTimeout(loadChannels, 4000); // its Logbook entry, once Labs has it
   } catch (err) { notice('error', `Could not save the channel: ${err.message}`); }
   $('ch-save').disabled = false;
@@ -2138,6 +2362,7 @@ document.addEventListener('keydown', e => {
     case 'b': case 'B': $('t-bands').click(); break;
     case 'w': case 'W': $('t-big').click(); break;
     case 'f': case 'F': switchVfo(); break;
+    case 'j': case 'J': case '/': togglePop('bands-btn', true); break;
     case ' ': listening ? $('mute').click() : setListening(true); break;
     case 'n': case 'N': toggleNr(); break;
     case 'r': case 'R': if (e.shiftKey) $('rec').click(); else done = false; break; // R alone: the radios (ui/diphy.js)
@@ -2161,12 +2386,13 @@ setInterval(() => { netRate = Math.round(netBytes / 1024); netBytes = 0; $('st-n
 new ResizeObserver(redrawView).observe($('stack'));
 document.fonts?.ready.then(() => { drawAxis(); drawSpectrum(); }); // canvas text in Red Hat once it has loaded
 Diphy.onTheme(redrawView);
-renderBookmarks();
 // The bands' channels first, so the page opens on the right step; without them each mode has its own.
-fetch('api/spacings').then(r => r.json()).then(j => { SPACINGS = j.bands || []; }).catch(() => {}).finally(() => {
+fetch('api/spacings').then(r => r.json()).then(j => { SPACINGS = j.bands || []; PRESETS = j.presets || []; }).catch(() => {}).finally(() => {
   loadRadios();
   setInterval(loadRadios, 5000);
 });
+fetch('/api/labs/bands').then(r => r.json()).then(j => { PLAN = j.bands || []; renderBandName(); renderNow(); drawAxis(); }).catch(() => {});
+setInterval(loadMarks, 60000);
 loadChannels();
 setInterval(loadChannels, 30000);
 </script>

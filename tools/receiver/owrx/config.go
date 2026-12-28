@@ -27,12 +27,12 @@ type Radio struct {
 
 // Band is a preset offered as an OpenWebRX+ profile.
 type Band struct {
-	ID     string
-	Name   string
-	Centre float64 // Hz
-	Start  float64 // Hz, the first tuned frequency
-	Mode   string  // OpenWebRX+ modulation: wfm, nfm, am, usb, lsb ...
-	HF     bool    // below 30 MHz
+	ID     string  `json:"id"`
+	Name   string  `json:"name"`
+	Centre float64 `json:"-"`     // Hz
+	Start  float64 `json:"start"` // Hz, the first tuned frequency
+	Mode   string  `json:"mode"`  // OpenWebRX+ modulation: wfm, nfm, am, usb, lsb ...
+	HF     bool    `json:"-"`     // below 30 MHz
 }
 
 // Bands are the presets every radio gets (after its own start profile).

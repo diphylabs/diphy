@@ -514,7 +514,7 @@ ENTRYPOINT ["/usr/local/bin/satellites"]
 #      Its Debian lags behind security updates (ImageMagick, apt, expat), so they are taken
 #      here. BASE_DATE, as for runtime above, runs them again each week and on each release:
 #      without it the layer stays cached and never takes a new fix.
-FROM slechev/openwebrxplus:1.2.133 AS receiver
+FROM slechev/openwebrxplus:1.2.135 AS receiver
 ARG BASE_DATE=unset
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* && echo "base: Debian updates ($BASE_DATE)"
